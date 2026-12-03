@@ -53,6 +53,7 @@ const opsConfig = require('./ops-config');           // 白名单 / 推荐位 / 
 const accountSync = require('./account-sync');       // 1.7.95 设备码账号 / 云同步 / 手机遥控
 const watchlist = require('./watchlist').watchlist;  // 追剧订阅（本机维度）
 const aiAdvisor = require('./ai-advisor');            // AI 辅助诊断（开发端，OpenAI 兼容协议，仅给建议）
+const aiConfigStore = require('./ai-config-store');   // AI 模型配置：环境变量 > 本机落盘，密钥加密存 data
 // 已安装客户端没有 dist/，校验值与新版本必须来自公网清单：启动拉一次并按周期刷新（失败静默回退）。
 try { distribute.startAutoRefresh(Number(process.env.KH_PUBLIC_REFRESH_MS || 5 * 60 * 1000)); } catch (e) {}
 
@@ -364,6 +365,7 @@ function cleanReport(r) {
   return {
     id: crypto.createHash('sha1').update(clip(r.deviceId, 48) + '|' + clip(r.sentAt, 24)).digest('hex').slice(0, 16),
     deviceId: clip(r.deviceId, 48), version: clip(r.version, 20), device: clip(r.device, 140),
+    edition: clip(r.edition, 8), customer: clip(r.customer, 40),
     sentAt: Number(r.sentAt) || Date.now(), receivedAt: Date.now(),
     summary: {
       total: Number(s.total) || 0, day: Number(s.day) || 0, channels: Number(s.channels) || 0,
@@ -1276,7 +1278,7 @@ const BOARD = [
   'var s=d.stats||{},c=document.getElementById("cards");',
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=(s.top||[]).map(x=>"<div class=item><div class=t>"+esc(x.kind)+" · "+x.n+" 次</div></div>").join("")||"<div class=empty>暂无数据</div>";',
-  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
+  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
   'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));all.sort((a,b)=>b.i.ts-a.i.ts);',
   'document.getElementById("detail").innerHTML=all.slice(0,80).map(x=>{var i=x.i;return "<div class=item><div class=t><span class=\\""+(i.sev==="error"?"tag e":"tag w")+"\\">"+esc(i.kind)+"</span>"+esc(i.code||"")+" ×"+(i.n||1)+"</div><div class=m>"+esc(i.msg)+"</div><div class=m>"+tm(i.ts)+" · "+esc(i.view||"-")+" · "+esc(i.host||"-")+" · "+esc(x.d.deviceId)+"</div></div>"}).join("")||"<div class=empty>暂无问题明细</div>";',
   'document.getElementById("upd").textContent="更新于 "+tm(Date.now())+(s.writable?"":" · 只读模式");',
@@ -1499,7 +1501,11 @@ function handleRequest(req, res) {
   }
   // 可选局域网访问口令（默认关闭）：开启后只有带正确口令的 /api 与 /download 请求可通行，
   // /health 与看板页面仍放行，保证设备端能先发现中枢再输入口令。
-  if (ACCESS_TOKEN && (u.pathname.indexOf('/api/') === 0 || u.pathname.indexOf('/download/') === 0)) {
+  // 本机回环（127.0.0.1 / ::1）放行：开发端运维页与中枢同机，口令只用于约束局域网外来设备，
+  // 否则一旦开启局域网模式，本机自己的面板会被自己挡成 401（页面一直「加载中」）。
+  const _ra = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+  const _isLoopback = _ra === '127.0.0.1' || _ra === '::1' || _ra === '';
+  if (ACCESS_TOKEN && !_isLoopback && (u.pathname.indexOf('/api/') === 0 || u.pathname.indexOf('/download/') === 0)) {
     const t = req.headers['x-kh-access-token'] || u.searchParams.get('token') || '';
     if (t !== ACCESS_TOKEN) { send(res, 401, { ok: false, error: '访问口令错误，请在「中枢设置」里填写口令' }); return; }
   }
@@ -1508,7 +1514,7 @@ function handleRequest(req, res) {
      客户端页面也不再提供这些入口，这里做第二道闸，防止有人手拼 URL 直接调用。
      运维数据类接口（审计 / 趋势 / 告警 / 运维总览 / 站点表 / 设备台账 / 回传清单）同样只给开发端：
      客户端页面本身并不调用它们，暴露出去等于把运维数据摊给客户。 */
-  if (!DEV_MODE && /^\/api\/(publish|update-publish|automation|automation\/run|govern|govern\/run|bugfix|bugfix\/run|aibugfix|aibugfix\/run|feature\/run|batch|rollout|update\/rollback|update\/rollback\/apply|hap\/smoke|audit|metrics|alerts|ops|sites|devices(?!\/queue\/next|\/queue\/ack)|reports|issues\/run|ai\/(diagnose|analyze|translate))(\/|$)/.test(u.pathname)) {
+  if (!DEV_MODE && /^\/api\/(publish|update-publish|automation|automation\/run|govern|govern\/run|bugfix|bugfix\/run|aibugfix|aibugfix\/run|feature\/run|batch|rollout|update\/rollback|update\/rollback\/apply|hap\/smoke|audit|metrics|alerts|ops|sites|devices(?!\/queue\/next|\/queue\/ack)|reports|issues\/run|ai\/(diagnose|analyze|translate|config))(\/|$)/.test(u.pathname)) {
     send(res, 404, { ok: false, error: 'not found' });
     return;
   }
@@ -2286,6 +2292,22 @@ function handleRequest(req, res) {
   }
   /* AI 辅助诊断（#98，仅开发端）：服务端代理调用兼容 OpenAI 协议的模型，只回建议文本；
      密钥不下发前端。未配置 KH_AI_BASE_URL / KH_AI_API_KEY / KH_AI_MODEL 时如实返回 not-configured。 */
+  /* AI 模型配置（开发端）：看板读取/填写；视图不回显明文密钥。 */
+  if (u.pathname === '/api/ai/config' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    send(res, 200, aiConfigStore.publicView());
+    return;
+  }
+  if (u.pathname === '/api/ai/config' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, (raw) => {
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch (e) { body = {}; }
+      const out = aiConfigStore.saveConfig(body);
+      send(res, out.ok ? 200 : 400, out);
+    });
+    return;
+  }
   if (u.pathname === '/api/ai/diagnose' && req.method === 'GET') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
     send(res, 200, { ok: true, configured: aiAdvisor.isConfigured() });

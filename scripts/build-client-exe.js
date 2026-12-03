@@ -32,7 +32,17 @@ const OUT = path.join(DIST, 'client');
 /* 1.7.108 商店纯净变体：KH_STORE=1 出 -store 包（x64）。在客户净化基础上再清空
    预置源 / 影视仓 / 直播 / 采集，注入 window.KH_STORE=true，剔除 kh-src.js。私发版不受影响。 */
 const STORE = process.env.KH_STORE === '1';
-const SUFFIX = STORE ? '-store' : (ARCH === 'arm64' ? '-arm64' : '');
+/* 1.7.117 P1：私发三档。KH_EDITION=A 亲友（默认，产物名与主链不变）/ B 客户 / C 演示。
+   - B 档必须给 KH_EDITION_CUSTOMER=<客户代号>，写进包内 edition.json，可追溯；
+   - C 档复用 store 净化（关聚合源，只留本地播放与投屏），但 edition.json 标 C，走独立交付；
+   - B/C 产物带 -B/-C 后缀、只留 dist/client，不碰 dist 根别名与主版清单（与 store 同规矩）；
+   - 与 KH_STORE 正交：KH_STORE=1 时强制 store 档，忽略 KH_EDITION。 */
+const EDITION = STORE ? 'store' : String(process.env.KH_EDITION || 'A').toUpperCase();
+if (!['A', 'B', 'C', 'store'].includes(EDITION)) throw new Error('KH_EDITION 只认 A / B / C，收到：' + EDITION);
+const EDITION_CUSTOMER = String(process.env.KH_EDITION_CUSTOMER || '').trim();
+if (EDITION === 'B' && !EDITION_CUSTOMER) throw new Error('B 档（客户版）必须提供 KH_EDITION_CUSTOMER=<客户代号>');
+if (EDITION_CUSTOMER && !/^[\w\u4e00-\u9fa5-]{1,32}$/.test(EDITION_CUSTOMER)) throw new Error('客户代号只允许中英文/数字/-/_，≤32 字');
+const SUFFIX = (STORE ? '-store' : (ARCH === 'arm64' ? '-arm64' : '')) + (EDITION === 'B' ? '-B' : EDITION === 'C' ? '-C' : '');
 const CLI = path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js');
 const SEVEN = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -210,7 +220,7 @@ try {
   /* 1.7.108 商店变体二次净化（在备份之后、打包之前；finally 会还原 win-unpacked 为开发端）：
      清空 kh-sources 预置 JSON、剔除 kh-src.js 解析器、注入 window.KH_STORE=true。
      运行时 kh-config/kh-core/kh-app 的 KH_STORE 闸再清硬编码预置与隐藏入口。 */
-  if (STORE) {
+  if (STORE || EDITION === 'C') {
     let pg = fs.readFileSync(pagePath, 'utf8');
     pg = pg.replace(/(<script id="kh-sources" type="application\/json">)[\s\S]*?(<\/script>)/,
       '$1{"v":0,"updatedAt":"","count":0,"sites":[],"channels":[],"parses":[]}$2');
@@ -235,8 +245,29 @@ try {
       t = t.replace(/api\.php\/provide\/vod/g, '（接口示例已移除）').replace(/api\?ac=videolist/g, '（接口示例已移除）');
       if (t !== b) fs.writeFileSync(p, t);
     }
-    log('[store] 已清空预置源 JSON / 剔除 kh-src.js / 注入 window.KH_STORE=true / 静态移除预置数组');
+    log('[store] 已清空预置源 JSON / 剔除 kh-src.js / 注入 window.KH_STORE=true / 静态移除预置数组' + (EDITION === 'C' ? '（C 演示档复用 store 净化）' : ''));
   }
+
+  /* 1.7.117 P1-01/02：私发档位标识随包。
+     edition.json 放 resources/app 根（主进程可读），页面注入 window.KH_EDITION*（关于页水印用）。
+     打包结束 finally 里删除，绝不留在开发端 win-unpacked。 */
+  const editionInfo = {
+    schema: 1, edition: EDITION, customer: EDITION_CUSTOMER,
+    version: VER, arch: ARCH, issuedAt: new Date().toISOString(),
+    channel: EDITION === 'store' ? 'store' : 'private'
+  };
+  const editionPath = path.join(UNPACKED, 'resources', 'app', 'edition.json');
+  fs.writeFileSync(editionPath, JSON.stringify(editionInfo, null, 2) + '\n', 'utf8');
+  {
+    let pg2 = fs.readFileSync(pagePath, 'utf8');
+    /* KH_REPORT_HUB：仅自测/开发构建通过环境变量注入局域网收集中枢；对外包不设该变量，页面回落默认口径。 */
+    const reportHub = (typeof process.env.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(process.env.KH_REPORT_HUB)) ? process.env.KH_REPORT_HUB : '';
+    const flag = '<script>window.KH_EDITION=' + JSON.stringify(EDITION) + ';window.KH_EDITION_CUSTOMER=' + JSON.stringify(EDITION_CUSTOMER) + (reportHub ? ';window.KH_REPORT_HUB=' + JSON.stringify(reportHub) : '') + ';</script>';
+    pg2 = pg2.replace('<script src="kh-hap-bridge.js"></script>', flag + '\n<script src="kh-hap-bridge.js"></script>');
+    if (!pg2.includes('window.KH_EDITION=')) throw new Error('edition 旗标注入失败');
+    fs.writeFileSync(pagePath, pg2);
+  }
+  log('[edition] 档位 ' + EDITION + (EDITION_CUSTOMER ? '（客户 ' + EDITION_CUSTOMER + '）' : '') + ' · edition.json 已随包');
 
   // 2) 主程序先签名，再打免安装 zip：否则 zip 里躺的是未签名 exe，解压后照样被 SmartScreen 拦。
   //    未配置证书时 scripts/sign-windows.js 自己写 skipped 且不阻断，报告见 dist/codesign.json。
@@ -346,7 +377,7 @@ try {
   //    否则 electron-builder 还原后的旧哈希会让"发布校验"误报不一致。
   /* desktop-setup.exe 是 x64 专属别名（服务端下载直链与 verify 都认它），
      arm64 只同步带后缀的文件，绝不能覆盖 x64 别名。 */
-  if (!STORE && ARCH === 'x64') {
+  if (EDITION === 'A' && ARCH === 'x64') {
     fs.copyFileSync(dest, path.join(DIST, 'desktop-setup.exe'));
     /* 权威哈希随客户版一起落盘：desktop-setup.exe.sha256 此前只在 ship 阶段重算，
        中间任何一步（archive-release / auto-release / 验收）读到的都还是上一版或开发端的旧值，
@@ -356,7 +387,7 @@ try {
   }
   /* 商店变体不碰 dist 根别名 / release.json / archs / 指纹——那些是私发主版的单一真相，
      store 只是附加变体，产物留在 dist/client 带 -store 后缀即可。 */
-  if (!STORE) {
+  if (EDITION === 'A') {
     fs.copyFileSync(dest, path.join(DIST, setupName));
     fs.copyFileSync(zipPath, path.join(DIST, '鸿汇影桌面版 Setup ' + VER + SUFFIX + '.zip'));
     const stamp = clientStamp.write(DIST, ARCH, VER, dest, zipPath);
@@ -366,7 +397,7 @@ try {
     syncManifests(dest);
     log('[5/5] dist 根产物已同步为纯净版（体检/清单读真实哈希）');
   } else {
-    log('[5/5] store 变体：产物仅留 dist/client（-store），不改动私发主版清单/别名');
+    log('[5/5] ' + EDITION + ' 变体：产物仅留 dist/client（' + SUFFIX + '），不改动私发主版清单/别名');
   }
 
   log('\n客户版产物目录: ' + OUT + '（dist 根别名亦为纯净版，与交付夹一致）');
@@ -376,6 +407,8 @@ try {
   if (pageBak) restore(pagePath);
   for (const it of pageScriptBaks) if (it.bak) restore(it.path);
   if (updBak) restore(updPath);
+  /* edition.json 只属于本次客户包，开发端目录不留 */
+  try { const ep2 = path.join(UNPACKED, 'resources', 'app', 'edition.json'); if (fs.existsSync(ep2)) fs.unlinkSync(ep2); } catch (e) {}
   /* 运维页还原：客户包已剥离，开发端目录必须补齐，否则打一次客户包就把开发端运维台弄残 */
   for (const it of adminBaks) {
     try { fs.writeFileSync(path.join(serverDirPacked, it.name), it.buf); } catch (e) { log('[警告] 运维页还原失败：' + it.name + ' · ' + (e && e.message)); }

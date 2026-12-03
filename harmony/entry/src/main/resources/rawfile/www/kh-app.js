@@ -455,10 +455,16 @@ els.main.addEventListener('keydown', function(e){
     khOpenLocalVideo();
   } else if(act === 'store-privacy'){
     if(typeof khStorePrivacyShow === 'function') khStorePrivacyShow(true);
+  } else if(act === 'store-privacy-agree'){
+    if(typeof khStoreSetMode === 'function') khStoreSetMode('agree');
+  } else if(act === 'store-privacy-local'){
+    if(typeof khStoreSetMode === 'function') khStoreSetMode('local');
   } else if(act === 'store-privacy-full'){
     if(typeof khStorePrivacyFullShow === 'function') khStorePrivacyFullShow();
   } else if(act === 'store-feedback'){
     if(typeof khStoreFeedback === 'function') khStoreFeedback();
+  } else if(act === 'receive-file'){
+    khStartUpload();
   } else if(act === 'scan-library'){
     khScanLibrary();
   } else if(act === 'show-stats'){
@@ -1372,8 +1378,8 @@ setDiag('state','ready');
 /* ===================== 深开鸿 KaihongOS / OpenHarmony 端适配 ===================== */
 (function () {
   if (!window.KH_HARMONY) return;
-  var KH_HUB_DEFAULT = 'http://192.168.188.152:8787';
-  var KH_HUB_CANDIDATES = ["http://192.168.188.152:8787", "http://192.168.188.152:8788", "http://192.168.188.152:8890", "http://172.25.64.1:8787", "http://172.25.64.1:8788", "http://172.25.64.1:8890"];   // 构建时写入的本机所有可达地址
+  var KH_HUB_DEFAULT = 'http://192.168.1.5:8787';
+  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://192.168.1.5:8788", "http://192.168.1.5:8890", "http://172.20.240.1:8787", "http://172.20.240.1:8788", "http://172.20.240.1:8890"];   // 构建时写入的本机所有可达地址
   var KH_HUB = (function () {
     try { return (localStorage.getItem('khHub') || KH_HUB_DEFAULT || '').replace(/\/+$/, ''); }
     catch (e) { return (KH_HUB_DEFAULT || ''); }
@@ -1788,8 +1794,8 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000228;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
-window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.70';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
+var KH_APP_CODE = 1000232;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
 /* 更新源多路的可读文案（#158）：把服务端返回的 attempts 明说给用户，
@@ -1898,7 +1904,7 @@ function khShowUpdateBanner(lat) {
 /* 功能快照：发版时由 harmony/build_hap.py 注入真实功能清单，
    开发者端 / 深开鸿设备端即使中枢离线也能看到自动添加的新功能；在线清单随后覆盖。 */
 var KH_FEATURE_SNAPSHOT = [{"id": "board", "name": "远程问题看板", "desc": "查看所有用户自动上报的脱敏问题摘要与高频类别 Top", "action": "open", "url": "/"}, {"id": "report", "name": "生成诊断报告", "desc": "汇总设备 / 源清单 / 问题明细并复制到剪贴板，便于反馈", "action": "builtin:report"}, {"id": "sourcespeed", "name": "源线路排行", "desc": "按可用线路数对所有直播频道排序，快速定位弱信号频道", "action": "builtin:sourcespeed"}, {"id": "fix", "name": "一键自愈", "desc": "触发源体检重排并刷新线上清单（修复坏源 / 降级失效线路）", "action": "builtin:fix"}, {"id": "updatepublish", "name": "同步更新发布", "desc": "一键同时重排源（更新）+ 升级版本号（发布），所有桌面端实时拉取新版本", "action": "builtin:updatepublish"}, {"id": "automation", "name": "自动化运行", "desc": "查看定时更新+发布状态、运行历史，并立即触发一次自动化（与看板「⚙️ 自动化运行」一致）", "action": "builtin:automation"}, {"id": "updatecheck", "name": "检查新版本", "desc": "立即向服务查询是否有新版本，若有则弹出「下载并安装」横幅（自动更新）", "action": "builtin:updatecheck"}, {"id": "govern", "name": "智能自治", "desc": "一键运行自治循环：提取问题→修复坏源→优化清单→发布新版本→自动补装缺失的预设功能", "action": "builtin:govern"}, {"id": "preset-open-dashboard", "name": "打开在线看板", "desc": "一键打开远程问题看板（收集 / 自愈 / 自动化 / 功能管理），免记地址", "action": "open", "icon": "📊", "enabled": false, "confirm": false, "url": "/"}, {"id": "preset-dingtalk", "name": "钉钉通知", "desc": "向钉钉群机器人推送「自治完成 / 问题告警」消息。点「编辑」把机器人地址里的“在此粘贴”换成你的 Webhook 即可用。", "action": "webhook", "icon": "📨", "enabled": false, "confirm": false, "url": "https://oapi.dingtalk.com/robot/send?access_token=在此粘贴", "payload": {"msgtype": "text", "text": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-wecom", "name": "企业微信通知", "desc": "向企业微信群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 key。", "action": "webhook", "icon": "💬", "enabled": false, "confirm": false, "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=在此粘贴", "payload": {"msgtype": "text", "content": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-feishu", "name": "飞书通知", "desc": "向飞书群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 Webhook。", "action": "webhook", "icon": "📲", "enabled": false, "confirm": false, "url": "https://open.feishu.cn/open-apis/bot/v2/hook/在此粘贴", "payload": {"msg_type": "text", "content": {"text": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-backup", "name": "每日自动备份清单", "desc": "运行一条命令把当前 manifest 源清单备份到 server/backup/（建议配合「自动化运行」一起用）。", "action": "script", "icon": "💾", "enabled": false, "confirm": true, "cmd": "node -e \"const fs=require('fs');fs.mkdirSync('server/backup',{recursive:true});fs.copyFileSync('server/manifest.json','server/backup/manifest.'+Date.now()+'.json');console.log('已备份清单到 server/backup')\""}, {"id": "preset-broadcast", "name": "定时播报可看内容", "desc": "运行命令生成本次可播放频道数摘要（可接自动化，或改成推到你自己的通知渠道）。", "action": "script", "icon": "📣", "enabled": false, "confirm": true, "cmd": "node -e \"const m=require('./server/manifest.json');const c=m.sources.channels.length;const s=m.sources.channels.reduce((a,b)=>a+(b.sources?b.sources.length:0),0);console.log('可播放：'+c+' 频道 / '+s+' 条线路')\""}, {"id": "feature-mine", "name": "反馈建议自动提取新功能", "desc": "自动从反馈 / 建议 / 上报里提取新功能诉求，去重后自动加入功能清单并随发版同步", "action": "builtin:mine", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.574Z"}, {"id": "auto-batch", "name": "自动批量下发", "desc": "自动生成本次发版的批量分发清单（多架构安装包 / 开鸿 HAP / 校验值），两端自动按架构取包", "action": "builtin:batch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "arch-adaptive", "name": "全架构自适应", "desc": "自动识别 x64 / ia32 / arm64 并选择对应安装包；无原生包时回退通用包，弱机自动降档播放", "action": "builtin:arch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "play-smooth", "name": "自适应流畅播放", "desc": "按 CPU / 内存 / 架构自动调整缓冲与码率上限，卡顿自动降档与切换备用源", "action": "builtin:playback", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "mem-adaptive", "name": "不限内存大小都能看", "desc": "自动下发按内存档选免安装轻量版或完整安装包；播放缓冲字节数与码率按内存设硬上限，小内存机器也能流畅看", "action": "builtin:memory", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "auto-update", "name": "成品自动更新", "desc": "两端启动自动比对版本，自动拉取最新功能 / 播放档位 / 成品校验值；低内存免安装通道永远最新，不制造假更新", "action": "builtin:update", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "os-follow", "name": "跟随所有操作系统版本", "desc": "自动检测并回传 OS 版本 / API / 架构 / 内存，按系统版本自动优化兼容策略、自动修复漂移后下发同步更新", "action": "builtin:os", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:19:13.749Z"}, {"id": "ops-audit", "name": "开发者端审计日志", "desc": "自愈 / 发布 / 功能增删 / 回滚 / 自动化全部留痕，可按条数与结果查询", "action": "builtin:audit", "enabled": true}, {"id": "ops-trend", "name": "数据趋势报表", "desc": "按天累积源可用率、更新成功率、设备回传与失败 Top，趋势面板直读", "action": "builtin:trend", "enabled": true}, {"id": "ops-rollout", "name": "灰度分批放量", "desc": "按匿名设备 ID 稳定落组（权重切片），失败率超阈值自动暂停，人工确认后恢复", "action": "builtin:rollout", "enabled": true}, {"id": "ops-publish", "name": "发布并校验闭环", "desc": "上传（配置上传命令才真传）→ 回读远端清单核对版本与 SHA256，不一致明确报「仅本地就绪」", "action": "builtin:publish", "enabled": true}, {"id": "ops-smoke", "name": "真机冒烟结果", "desc": "读取真机冒烟与热插拔巡检结果；没跑过就明确报 no-run，绝不假装通过", "action": "builtin:smoke", "enabled": true}, {"id": "ops-alerts", "name": "告警分级", "desc": "critical / warn / info 归并去重，同码同窗口合并计数，不再重复播报", "action": "builtin:alerts", "enabled": true}, {"id": "ops-catalog", "name": "全量资源目录与自动探测", "desc": "频道 + 网络平台统一成带版本号的目录，定时探测可达性；客户端按增量热更新，源修好不用发新版", "action": "builtin:catalog", "enabled": true}, {"id": "ops-play", "name": "播放回传与失败聚合", "desc": "客户端播放失败自动回传（只记资源与结果，不记内容与 IP），按资源聚合失败率与错误码", "action": "builtin:play", "enabled": true}, {"id": "ops-issues", "name": "问题自动建单与自动修复", "desc": "探测失败或失败率超阈值自动建单 → 频道自动换可用源 → 复检通过自动关单，全程无人工", "action": "builtin:issues", "enabled": true}, {"id": "kid-mode", "name": "儿童时段模式", "desc": "按时段屏蔽成人分组，带 4 位解锁码，家长可随时关闭", "action": "builtin:kidmode"}, {"id": "handoff", "name": "双端接力·推送", "desc": "把桌面端收藏打包成 6 位接力码，开鸿设备输码即可取回", "action": "builtin:handoff"}, {"id": "handoff-take", "name": "双端接力·接收", "desc": "输入接力码取回另一台设备推送的收藏，一次性 10 分钟有效", "action": "builtin:handofftake"}, {"id": "search-all", "name": "全网聚合搜索", "desc": "一个框搜遍 300+ 条目与 200+ 平台的远端全目录，可直开线路", "action": "builtin:searchall"}, {"id": "rank-sources", "name": "智能选源", "desc": "按成功率 60% + 时延 40% 给每条线路评分，首选线路自动置顶", "action": "builtin:rank"}, {"id": "upgrade-telemetry", "name": "升级状态上报", "desc": "检查/安装升级的结果自动上报，后台可看谁升成功谁卡住", "action": "builtin:updatecheck"}];
-var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.114", "versionCode": 1000228, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
+var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.118", "versionCode": 1000232, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
 
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
@@ -2312,6 +2318,13 @@ function khLoadRollbackOptions(){
 /* TV / 键盘方向键导航：播放器关闭且不在输入框时，方向键在可聚焦元素间按几何最近移动；
    Enter/空格打开卡片由既有键盘处理负责，这里只管焦点移动 */
 function khTvNavInstall(){
+  /* 2026-12-02：这个函数 1.7.95 就写好了，但从来没被调用过——真机上方向键不走焦点，
+     根源就在这里。现在装上，并加两处约束：
+       · 只装一次，避免重复绑定；
+       · 桌面形态且当前没有任何焦点元素时，方向键还给浏览器滚动（不然按 ↓ 会跳焦点），
+         电视形态（body.kh-tv）或已有焦点时才接管。 */
+  if(window.__khTvNavBound) return;
+  window.__khTvNavBound = 1;
   document.addEventListener('keydown', function(e){
     try{
       var k = e.key;
@@ -2320,6 +2333,9 @@ function khTvNavInstall(){
       if(pl && pl.classList.contains('show')) return;               /* 播放器有自己的按键逻辑 */
       var t = e.target, tag = (t && t.tagName || '').toLowerCase();
       if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      var tv = document.body.classList.contains('kh-tv');
+      var ae = document.activeElement;
+      if(!tv && (!ae || ae === document.body)) return;              /* 桌面无焦点：保留原生滚动 */
       var main = document.getElementById('main') || document.body;
       var items = [].slice.call(main.querySelectorAll('button, [tabindex="0"], a[href], select')).filter(function(el){
         var r = el.getBoundingClientRect();
@@ -2388,12 +2404,14 @@ var KH_SUB_POS = [4, 8, 12, 18, 26];
 var KH_SUB_POS_OLD = { low: 4, mid: 8, high: 18 };
 function khSubStyle(){
   var d = { size: 'm', pos: 8, font: 'system', stroke: 'thin' };
+  /* 兜底：极少数运行环境里 KH_SUB_POS 尚未就绪（脚本注入顺序差异），不能让它把整页初始化打断 */
+  var KH_POS = (typeof KH_SUB_POS !== 'undefined' && KH_SUB_POS && KH_SUB_POS.length) ? KH_SUB_POS : [4, 8, 12, 18, 26];
   try{
     var v = getStore('kh_sub_style', null);
     if(v && typeof v === 'object'){
       d.size = KH_SUB_SIZES[v.size] ? v.size : 'm';
       var pv = v.pos;
-      if (typeof pv === 'number' && KH_SUB_POS.indexOf(pv) >= 0) d.pos = pv;
+      if (typeof pv === 'number' && KH_POS.indexOf(pv) >= 0) d.pos = pv;
       else if (KH_SUB_POS_OLD[String(pv)]) d.pos = KH_SUB_POS_OLD[String(pv)];
       if (window.KHP2) {
         var ex = KHP2.subExtra({ subFont: v.font, subStroke: v.stroke });
@@ -2403,7 +2421,7 @@ function khSubStyle(){
   }catch(e){}
   if (window.KHP2) {
     var c = khP2Cfg();   // 设置页存 kh_p2，位置与字体描边都以这里为准
-    if (KH_SUB_POS.indexOf(Number(c.subPos)) >= 0) d.pos = Number(c.subPos);
+    if (KH_POS.indexOf(Number(c.subPos)) >= 0) d.pos = Number(c.subPos);
     if (d.font === 'system' && d.stroke === 'thin') {
       d.font = c.subFont; d.stroke = c.subStroke;
     }
@@ -3058,14 +3076,29 @@ function khPlayUrlInApp(url, title, hdr){
 /* 本机文件目录白名单（台账 #161 / 清单 62）：
    只在授权目录内可播。白名单为空时，用户亲手选中的文件所在目录自动授权并提示，
    之后可在「设置 › 安全与权限」撤销 —— 既不挡住正常使用，也不会让任意路径任意可读。 */
+/* 设备端选择器回传的路径常是 "docs/storage/Users/..." 或 "file://docs/..."——
+   没有前导斜杠时白名单会判成"不是绝对路径"直接拒绝（真机实测：同目录 bad.mp4 能进、
+   test.mp4 被拒）。这里统一归一成绝对路径再进白名单判断。 */
+function khLocalPathAbs(p){
+  var s = String(p == null ? '' : p).trim();
+  s = s.replace(/^file:\/\//i, '').replace(/^docs:\/\//i, '/docs/').replace(/^docs:\//i, '/docs/');
+  s = s.replace(/\\/g, '/');
+  if(!s) return s;
+  if(s.charAt(0) !== '/' && !/^[A-Za-z]:\//.test(s)) s = '/' + s;
+  return s;
+}
 function khEnsureLocalAllowed(p){
   if(!window.KHP2) return { ok: true };
+  var abs = khLocalPathAbs(p) || p;
   var c = khP2Cfg();
-  var r = KHP2.pathAllowed(p, c.localDirs);
+  /* 旧版本可能已把 "docs/storage/..." 这种非绝对目录存进白名单，一起归一后再比对，
+     免得修好路径反而被历史记录挡住。 */
+  var knownDirs = (c.localDirs || []).map(function(d){ return khLocalPathAbs(d) || d; });
+  var r = KHP2.pathAllowed(abs, knownDirs);
   if(r.ok) return r;
-  var dirs = (c.localDirs || []).slice();
+  var dirs = knownDirs.slice();
   if(!dirs.length){
-    var np = KHP2.normPath(p);
+    var np = KHP2.normPath(abs);
     var cut = np.lastIndexOf('/');
     if(cut > 0){
       var dir = KHP2.normPath(np.slice(0, cut));
@@ -3097,15 +3130,28 @@ function khOpenLocalVideo(){
     khPlayLocalFile(r);
   }).catch(function(e){ toast('打开失败：' + ((e && e.message) || e)); });
 }
+/* 设备端文件管理器的选择结果给的是 file://docs/storage/Users/... 这种「逻辑地址」，
+   它对应真实路径 /storage/media/<uid>/local/files/...。WebView 拿 file://docs/... 去加载
+   必然报 MEDIA_ERR_SRC_NOT_SUPPORTED（真机实测 code 4）。这里换成真实 file:// 地址。 */
+function khLocalFileUrl(f){
+  var rawUrl = String((f && f.url) || '');
+  var rawPath = String((f && f.path) || '') || rawUrl;
+  if(!/^(file:\/\/docs\/|docs:)/i.test(rawPath) && !/^file:\/\/docs\//i.test(rawUrl)) return rawUrl;
+  var abs = khLocalPathAbs(rawPath);
+  var real = abs.replace(/^\/docs\/storage\/Users\//i, '/storage/media/100/local/files/');
+  if(real === abs) return rawUrl;          /* 没匹配到已知映射就保持原样，不乱改 */
+  return 'file://' + real;                  /* abs 以 / 开头，拼出 file:///storage/... */
+}
 function khPlayLocalFile(f){
   try{
+    var playUrl = khLocalFileUrl(f);
     var m = {
       id: 'local_' + String(f.name || Date.now()), custom: true,
       title: f.name || '本机视频', subtitle: '', year: (new Date()).getFullYear(), rating: 0,
       category: '本机', tags: ['本机文件'],
       desc: '正在播放本机文件：' + String(f.path || ''),
       cast: '—', color: '#2A3550', accent: '#5B7BC4',
-      sources: [{ label: '本机文件', url: f.url, local: true }]
+      sources: [{ label: '本机文件', url: playUrl, local: true }]
     };
     if(typeof openPlayer === 'function') openPlayer(m);
     toast('已打开本机文件：' + (f.name || ''));
@@ -3144,6 +3190,28 @@ function khScanLibrary(){
     toast('媒体库已入库 ' + added + ' 部（共扫到 ' + r.count + '）· ' + r.dir);
     render();
   }).catch(function(e){ toast('扫描失败：' + ((e && e.message) || e)); });
+}
+/* ---------------- 局域网收文件（1.7.114-F12） ----------------
+   设备端起本机 HTTP 上传页；同 Wi-Fi 手机浏览器打开页面直传。
+   收到的文件落沙箱 uploads 目录，回推文件名/大小；前端仅提示，入库由「扫描媒体库」统一做。 */
+var khUploadStop = null;
+var khUploadCount = 0;
+function khStartUpload(){
+  if(!window.khUpload || typeof window.khUpload.start !== 'function'){
+    toast('当前环境不支持局域网收文件（仅设备端可用）'); return;
+  }
+  toast('正在开启本机收文件服务…');
+  window.khUpload.start().then(function(r){
+    if(!r || !r.ok){ toast('开启失败：' + ((r && r.reason) || '未知原因')); return; }
+    khUploadCount = 0;
+    if(khUploadStop){ khUploadStop(); khUploadStop = null; }
+    khUploadStop = window.khUpload.onReceive(function(ev){
+      khUploadCount++;
+      var sz = (ev.size && typeof khDlFmt === 'function') ? ' · ' + khDlFmt(ev.size) : '';
+      toast('已收到：' + (ev.name || '文件') + sz + '（本轮 ' + khUploadCount + ' 个）');
+    });
+    toast('手机浏览器打开：' + (r.url || ('http://' + r.ip + ':' + r.port)));
+  }).catch(function(e){ toast('开启失败：' + ((e && e.message) || e)); });
 }
 /* 按文件夹/剧季分组的海报墙（媒体库视图用） */
 function khLibraryHtml(){
@@ -3751,6 +3819,33 @@ function khFeaturePlayback(){
 /* ---------------- 设置页交互 ---------------- */
 function khBindSettings(){
   function byId(id){ return document.getElementById(id); }
+  /* 2026-12-02：设置页顶部「跳到」分区导航。设置页在 1366×768 上要滑三四屏，
+     用户找不到备份 / 中枢；这里按 data-to 滚到锚点，并留出粘性条的 56px 高度。
+     滚动容器可能是窗口也可能是内部 main，先向外找最近的可滚祖先。 */
+  (function(){
+    function scrollToAnchor(el, pad){
+      var p = el.parentNode;
+      while(p && p !== document.body && p !== document.documentElement){
+        var st = null;
+        try{ st = window.getComputedStyle(p); }catch(e){}
+        if(st && /(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 4) break;
+        p = p.parentNode;
+      }
+      var box = (p && p !== document.body && p !== document.documentElement)
+        ? p : (document.scrollingElement || document.documentElement);
+      var top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - pad;
+      if(top < 0) top = 0;
+      try{ box.scrollTo({ top: top, behavior: 'smooth' }); }
+      catch(e){ box.scrollTop = top; }
+    }
+    var js = document.querySelectorAll('[data-act="set-jump"]');
+    for(var i = 0; i < js.length; i++){
+      js[i].onclick = function(){
+        var el = document.getElementById(this.getAttribute('data-to') || '');
+        if(el) scrollToAnchor(el, 56);
+      };
+    }
+  })();
   /* 1.7.94 配置总览搜索（清单 #63）：停顿 220ms 再重绘，光标回到输入框末尾，边打字边筛 */
   var cq = byId('cfgQ');
   if(cq){
@@ -4009,7 +4104,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.114-desktop', appCode: 1000228
+      densityDPI: 96, appVersion: '1.7.118-desktop', appCode: 1000232
     });
   } catch (e) {}
   function deskUpdate() {
@@ -4197,6 +4292,7 @@ try {
       window.KHTV.bind();
       window.addEventListener('resize', function(){ try{ window.KHTV.apply(); }catch(e){} });
     }
+    khTvNavInstall();   /* 方向键焦点导航（此前只定义未安装） */
   }catch(e){}
   // 1.7.95 账号与遥控（P1-02/P2-B09）：启动后排空一次云端（默认开，可在设置里关），
   // 再启动遥控轮询——手机发来的指令只走白名单，落到播放器动作上。

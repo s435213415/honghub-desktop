@@ -134,6 +134,61 @@ function buildArch(arch, ver) {
   return { ok: true, internal: true, file: path.basename(dst), size: size(dst) };
 }
 
+/* 自动更新清单按架构分开写（1.7.117 修）：
+   electron-builder 每跑一次都会往输出目录写同一份 latest.yml，arm64 后出就把 latest.yml
+   改指到 arm64 包——x64 客户端拿到 arm64 安装包，装不上且没有明确报错。
+   这里不再沿用构建器留下的文件，而是按 archs.json 的真实产物重写：
+   x64 → latest.yml，arm64 → latest-arm64.yml；url 用发布目录里的真实相对路径。 */
+function sha512b64(p) {
+  const h = crypto.createHash('sha512');
+  const fd = fs.openSync(p, 'r');
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n));
+  } finally { fs.closeSync(fd); }
+  return h.digest('base64');
+}
+function writeLatestYml(snap, ver, pubDir) {
+  const pub = pubDir || path.join(ROOT, 'dist', 'public');
+  const plan = [
+    { arch: 'x64', yml: 'latest.yml', verDir: 'desktop-setup.exe' },
+    { arch: 'arm64', yml: 'latest-arm64.yml', verDir: '鸿汇影桌面版 Setup ' + ver + '-arm64.exe' }
+  ];
+  const done = [];
+  for (const t of plan) {
+    const a = snap.archs && snap.archs[t.arch];
+    if (!a || a.status !== 'ready' || !a.file) continue;
+    const src = path.join(ROOT, 'dist', a.file);
+    if (!fs.existsSync(src)) continue;
+    /* 哈希一律按 dist 根的最新产物算（public 由 auto-release 回灌，可能是上一轮的旧文件）；
+       url 仍写发布目录里的相对路径，客户端按 baseUrl 解析。 */
+    const vp = path.join(pub, 'honghub', 'v' + ver, t.verDir);
+    const target = src;
+    const url = 'honghub/v' + ver + '/' + (fs.existsSync(vp) ? path.basename(vp) : path.basename(target));
+    const sha = sha512b64(target);
+    const body = [
+      'version: ' + ver,
+      'files:',
+      '  - url: ' + url,
+      '    sha512: ' + sha,
+      '    size: ' + fs.statSync(target).size,
+      'path: ' + url,
+      'sha512: ' + sha,
+      "releaseDate: '" + new Date().toISOString() + "'",
+      ''
+    ].join('\n');
+    fs.writeFileSync(path.join(ROOT, 'dist', t.yml), body);
+    const pubYml = path.join(pub, t.yml);
+    if (fs.existsSync(pub) && pub !== path.dirname(pubYml)) {
+      try { fs.writeFileSync(pubYml, body); } catch (e) { /* 发布目录未就绪时由 auto-release 复制 */ }
+    }
+    done.push(t.arch + ' → ' + t.yml + '（' + path.basename(target) + ' · ' + fs.statSync(target).size + ' B）');
+  }
+  if (done.length) console.log('  自动更新清单：' + done.join(' · '));
+  return done;
+}
+
 function main() {
   const ver = json(path.join(ROOT, 'package.json'), {}).version;
   console.log('=== 自动批量下发清单 v' + ver + ' ===');
@@ -161,6 +216,7 @@ function main() {
   console.log('  开鸿 HAP：' + (snap.hap ? snap.hap.size + ' B' : '未生成'));
   console.log('  功能清单：' + snap.features.count + ' 项 · ' + (snap.features.hash || '-'));
   console.log('  已写出 dist/archs.json（供 /api/batch 批量分发）');
+  writeLatestYml(snap, ver);
   // OS 版本检测 → 自动优化 → 自动修复 → 写入适配矩阵，随本次发版一起下发
   const opt = deviceOptimizer.run();
   console.log('  系统版本适配：' + opt.summary.families + ' 个系统家族 / ' + opt.summary.osVersions +

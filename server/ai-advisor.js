@@ -20,23 +20,15 @@
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
+const aiStore = require('./ai-config-store');
 
-function config() {
-  return {
-    base: String(process.env.KH_AI_BASE_URL || '').replace(/\/+$/, ''),
-    apiKey: process.env.KH_AI_API_KEY || '',
-    model: process.env.KH_AI_MODEL || '',
-    timeoutMs: Number(process.env.KH_AI_TIMEOUT_MS || 20000)
-  };
-}
-function isConfigured() {
-  const c = config();
-  return !!(c.base && c.apiKey && c.model);
-}
+/* 配置读取：环境变量 > 本机落盘（见 ai-config-store）；env 优先，文件兜底。 */
+function config() { return aiStore.loadConfig(); }
+function isConfigured() { return aiStore.isConfigured(); }
 
 function postChat(messages, c, opts) {
   opts = opts || {};
-  const maxTokens = opts.maxTokens || 600;
+  const maxTokens = opts.maxTokens || 1600;
   return new Promise((resolve) => {
     let u;
     try { u = new URL(c.base + '/chat/completions'); } catch (e) { resolve({ ok: false, reason: 'bad endpoint' }); return; }
@@ -60,8 +52,13 @@ function postChat(messages, c, opts) {
         if (res.statusCode < 200 || res.statusCode >= 300) { resolve({ ok: false, reason: 'HTTP ' + res.statusCode }); return; }
         try {
           const j = JSON.parse(chunks);
-          const reply = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
-          resolve(reply.trim() ? { ok: true, reply: String(reply).slice(0, 2000) } : { ok: false, reason: 'empty reply' });
+          const msg = (j.choices && j.choices[0] && j.choices[0].message) || {};
+          let reply = String(msg.content || '').trim();
+          if (!reply && msg.reasoning_content) {
+            /* 推理模型思考占满正文额度时，兜底取思考片段末尾，避免界面空回复 */
+            reply = String(msg.reasoning_content || '').trim().slice(-800);
+          }
+          resolve(reply ? { ok: true, reply: String(reply).slice(0, 2000) } : { ok: false, reason: 'empty reply' });
         } catch (e) { resolve({ ok: false, reason: 'bad model response' }); }
       });
     });
@@ -115,7 +112,7 @@ async function analyze(ctx) {
     { role: 'user', content: '本机诊断摘要：\n' + summary }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 1200 });
+    const r = await postChat(messages, c, { maxTokens: 2400 });
     if (!r.ok) return Object.assign({ configured: true }, r);
     let parsed = null;
     try { parsed = JSON.parse(stripFence(r.reply)); } catch (e) { parsed = null; }
@@ -136,7 +133,7 @@ async function translate(text, targetLang) {
     { role: 'user', content: '把下面内容翻译成' + lang + '：\n' + String(text || '').slice(0, 2000) }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 400 });
+    const r = await postChat(messages, c, { maxTokens: 800 });
     return Object.assign({ configured: true }, r);
   } catch (e) {
     return { ok: false, configured: true, reason: String(e && e.message || 'error').slice(0, 120) };

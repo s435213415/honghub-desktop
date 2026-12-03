@@ -205,6 +205,24 @@ function adminPath() {
 // 应用名（影响窗口/任务栏默认名称）设为中文
 app.setName(APP_TITLE);
 
+/* 开发端专用：影视页（/index.html）没有回运维面板的入口，切过去就像"回不来"。
+   这里在页面左上角注入一个悬浮按钮，点一下回 /admin（本机回环免口令，仍带 token 兼容旧中枢）。 */
+function injectDevBackButton(win) {
+  if (!DEV_BUILD || !win || win.isDestroyed()) return;
+  let cur = '';
+  try { cur = win.webContents.getURL(); } catch (e) { return; }
+  if (!cur || cur.indexOf('/index.html') < 0) return;
+  const href = 'http://127.0.0.1:' + HUB_PORT + adminPath();
+  const js = '(function(){try{if(document.getElementById("khDevBack"))return;' +
+    'var a=document.createElement("a");a.id="khDevBack";a.href=' + JSON.stringify(href) + ';' +
+    'a.textContent="\\u2039 \\u5f00\\u53d1\\u7aef";a.title="\\u56de\\u8fd0\\u7ef4\\u9762\\u677f\\uff08Ctrl+1 / Alt+\\u2190\\uff09";' +
+    'a.style.cssText="position:fixed;z-index:2147483647;left:14px;bottom:14px;padding:6px 12px;border-radius:999px;' +
+    'background:rgba(22,26,40,.88);color:#fff;font:600 13px/1.2 system-ui,-apple-system,\'Microsoft YaHei\',sans-serif;' +
+    'text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.28);cursor:pointer;";' +
+    'document.documentElement.appendChild(a);}catch(e){}})();';
+  try { win.webContents.executeJavaScript(js, true).catch(function () {}); } catch (e) {}
+}
+
 let serverProc = null;
 
 /* 1.7.104：局域网访问开关（默认关闭，仅绑 127.0.0.1）。
@@ -1127,6 +1145,81 @@ ipcMain.handle('kh:play-hdr-list', () => ({ ok: true, hosts: Array.from(playHdrR
    客户提得最多的用法是「把我硬盘里的片子丢进来播」。这里只做选择文件与转 file:// 地址，
    解码仍走内置播放器；不做文件关联注册，避免改动用户系统默认程序。 */
 const VIDEO_EXT = ['mp4', 'mkv', 'ts', 'm4v', 'avi', 'mov', 'webm', 'flv', 'wmv', 'mpg', 'mpeg', 'rmvb', '3gp', 'ogv'];
+
+/* ---------------- 本机文件流服务（1.7.117） ----------------
+   1.7.82 起把 file:/// 地址直接交给页面播放，但页面本身由 http://127.0.0.1:8787 加载，
+   Chromium 的地址安全检查会拒绝 http 页面加载 file:// 资源（桌面端实测：
+   error.code=4 · MEDIA_ELEMENT_ERROR: Media load rejected by URL safety check）。
+   这里在回环地址起一个只读流服务，按 Range 分片返回，页面拿 http 地址即可正常解码与拖动进度。
+   安全边界：只监听 127.0.0.1（局域网不可达）；只服务本进程登记过的绝对路径（token 换路径，
+   12 小时过期）；不接受任何路径参数，杜绝 ../ 穿越。 */
+const MEDIA_MIME = {
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg',
+  '.mkv': 'video/x-matroska', '.ts': 'video/mp2t', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo',
+  '.flv': 'video/x-flv', '.wmv': 'video/x-ms-wmv', '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
+  '.rmvb': 'application/vnd.rn-realmedia-vbr', '.3gp': 'video/3gpp',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif'
+};
+const MEDIA_ALLOW = new Map();   // token -> { fp, exp }
+let MEDIA_PORT = 0;
+let MEDIA_SRV = null;
+function mediaToken(fp) {
+  const key = String(fp);
+  const now = Date.now();
+  for (const [t, v] of MEDIA_ALLOW) { if (v.fp === key && v.exp > now) return t; }
+  if (MEDIA_ALLOW.size > 800) { for (const [t2, v2] of MEDIA_ALLOW) { if (v2.exp < now) MEDIA_ALLOW.delete(t2); } }
+  const token = require('crypto').randomBytes(9).toString('hex');
+  MEDIA_ALLOW.set(token, { fp: key, exp: now + 12 * 3600 * 1000 });
+  return token;
+}
+/* 拿不到流服务端口时返回空串，调用方退回旧的 file:// 地址（至少不会更坏） */
+function mediaStreamUrl(fp) {
+  if (!MEDIA_PORT || !fp) return '';
+  return 'http://127.0.0.1:' + MEDIA_PORT + '/m/' + mediaToken(fp);
+}
+function startMediaServer() {
+  return new Promise((resolve) => {
+    if (MEDIA_SRV && MEDIA_PORT) { resolve(MEDIA_PORT); return; }
+    const srv = http.createServer((req, res) => {
+      try {
+        const m = /^\/m\/([a-f0-9]{18})(?:\/|$)/.exec(req.url || '');
+        const rec = m && MEDIA_ALLOW.get(m[1]);
+        if (!rec || rec.exp < Date.now()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+        let st = null;
+        try { st = fs.statSync(rec.fp); } catch (e) { st = null; }
+        if (!st || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('gone'); return; }
+        const type = MEDIA_MIME[path.extname(rec.fp).toLowerCase()] || 'application/octet-stream';
+        const total = st.size;
+        const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
+        const rm = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ''));
+        if (rm) {
+          let s = rm[1] ? parseInt(rm[1], 10) : 0;
+          let e = rm[2] ? parseInt(rm[2], 10) : total - 1;
+          if (!isFinite(s) || s < 0) s = 0;
+          if (!isFinite(e) || e >= total) e = total - 1;
+          if (s > e || total === 0) { res.writeHead(416, { 'Content-Range': 'bytes */' + total }); res.end(); return; }
+          res.writeHead(206, Object.assign({}, base, { 'Content-Range': 'bytes ' + s + '-' + e + '/' + total, 'Content-Length': e - s + 1 }));
+          if (req.method === 'HEAD') { res.end(); return; }
+          fs.createReadStream(rec.fp, { start: s, end: e })
+            .on('error', () => { try { res.destroy(); } catch (x) {} }).pipe(res);
+          return;
+        }
+        res.writeHead(200, Object.assign({}, base, { 'Content-Length': total }));
+        if (req.method === 'HEAD') { res.end(); return; }
+        fs.createReadStream(rec.fp).on('error', () => { try { res.destroy(); } catch (x) {} }).pipe(res);
+      } catch (e) {
+        try { res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('stream error'); } catch (x) { /* 已断开 */ }
+      }
+    });
+    srv.on('error', (e) => { console.warn('[本机文件] 流服务启动失败：', e && e.message); resolve(0); });
+    srv.listen(0, '127.0.0.1', () => {
+      MEDIA_SRV = srv;
+      MEDIA_PORT = (srv.address() && srv.address().port) || 0;
+      if (MEDIA_PORT) console.log('[本机文件] 流服务已就绪 127.0.0.1:' + MEDIA_PORT);
+      resolve(MEDIA_PORT);
+    });
+  });
+}
 ipcMain.handle('kh:pick-video', async () => {
   try {
     const r = await dialog.showOpenDialog(mainWin && !mainWin.isDestroyed() ? mainWin : undefined, {
@@ -1138,14 +1231,19 @@ ipcMain.handle('kh:pick-video', async () => {
     const fp = r.filePaths[0];
     let size = 0;
     try { size = fs.statSync(fp).size; } catch (e) { size = 0; }
-    const url = 'file:///' + fp.replace(/\\/g, '/').split('/').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/');
-    return { ok: true, path: fp, name: path.basename(fp), size: size, url: url };
+    /* 优先走本机流服务（http，可 Range 拖动）；服务未就绪才退回 file://（会被安全检查拦，但至少可诊断） */
+    const stream = mediaStreamUrl(fp);
+    const url = stream || ('file:///' + fp.replace(/\\/g, '/').split('/').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/'));
+    return { ok: true, path: fp, name: path.basename(fp), size: size, url: url, stream: !!stream };
   } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
 });
 /* ---------------- 本地媒体库扫描（1.7.111-A） ----------------
    选一个文件夹，递归扫出视频（含子目录），按相对目录分组，顺带找本地封面与 nfo 标题。
    只读枚举，不写盘、不改系统；上限 2000 条 / 深度 5，避免超大目录卡死。 */
 function mediaFileUrl(fp) {
+  /* 媒体库海报与视频同样走流服务：http 页面加载 file:// 图片也会被安全检查拦 */
+  const stream = mediaStreamUrl(fp);
+  if (stream) return stream;
   return 'file:///' + fp.replace(/\\/g, '/').split('/').map((seg, i) => i === 0 ? seg : encodeURIComponent(seg)).join('/');
 }
 function findCover(dir, base) {
@@ -1940,7 +2038,27 @@ function createWindow() {
       'style="margin-top:12px;padding:8px 18px;border-radius:8px;border:0;background:#2E86C1;color:#fff;font-size:14px;cursor:pointer">重新载入</button></body>'));
   });
   // 加载成功后复位失败计数与崩溃计数，后续偶发失败仍能重试
-  mainWin.webContents.on('did-finish-load', () => { failed = 0; crashReloads = 0; });
+  mainWin.webContents.on('did-finish-load', () => { failed = 0; crashReloads = 0; injectDevBackButton(mainWin); });
+  /* 开发端从「开发端 → 影视页」切进来后，页面里没有回运维面板的入口，
+     只能靠菜单 Ctrl+1，容易被当成"卡死回不来"。三条退路：悬浮按钮 / Alt+← / 鼠标侧键返回。 */
+  mainWin.on('app-command', (e, cmd) => {
+    if (!DEV_BUILD || !mainWin || mainWin.isDestroyed()) return;
+    if (cmd !== 'browser-backward') return;
+    let cur = '';
+    try { cur = mainWin.webContents.getURL(); } catch (err) { return; }
+    if (cur.indexOf('/index.html') < 0) return;
+    e.preventDefault();
+    mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + adminPath());
+  });
+  mainWin.webContents.on('before-input-event', (e, input) => {
+    if (!DEV_BUILD || !mainWin || mainWin.isDestroyed()) return;
+    if (input.type !== 'keyDown' || !input.alt || input.key !== 'ArrowLeft') return;
+    let cur = '';
+    try { cur = mainWin.webContents.getURL(); } catch (err) { return; }
+    if (cur.indexOf('/index.html') < 0) return;
+    e.preventDefault();
+    mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + adminPath());
+  });
   /* 崩溃自恢复：渲染进程崩掉或页面无响应时，以前只剩白屏、用户只能自己结束进程重开。
      这里自动重载，最多连试 3 次；仍不行就给出可读提示，不再无限抖动。 */
   /* 崩溃上报：复用中枢 /api/report 脱敏通道，只报事件类型与原因，不含用户数据；
@@ -2080,6 +2198,8 @@ app.whenReady().then(async () => {
   if (sysProf.oldSystem) console.warn('[兼容] 系统版本低于 Win10（' + sysProf.sysVersion + '）：桌面内核可能不兼容，建议引导在线影站');
   if (diskFree != null && diskFree < DISK_MIN_BYTES) console.warn('[存储] 可用空间不足：' + Math.round(diskFree / 1024 / 1024) + 'MB');
   registerPlayHeaders();
+  /* 本机文件流服务要先于窗口就绪，否则首屏「打开本机视频」会退回被拦的 file:// */
+  try { await startMediaServer(); } catch (e) { console.warn('[本机文件] 流服务未启动：', e && e.message); }
   startServer();
   createWindow();
   createTray();

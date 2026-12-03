@@ -455,10 +455,16 @@ els.main.addEventListener('keydown', function(e){
     khOpenLocalVideo();
   } else if(act === 'store-privacy'){
     if(typeof khStorePrivacyShow === 'function') khStorePrivacyShow(true);
+  } else if(act === 'store-privacy-agree'){
+    if(typeof khStoreSetMode === 'function') khStoreSetMode('agree');
+  } else if(act === 'store-privacy-local'){
+    if(typeof khStoreSetMode === 'function') khStoreSetMode('local');
   } else if(act === 'store-privacy-full'){
     if(typeof khStorePrivacyFullShow === 'function') khStorePrivacyFullShow();
   } else if(act === 'store-feedback'){
     if(typeof khStoreFeedback === 'function') khStoreFeedback();
+  } else if(act === 'receive-file'){
+    khStartUpload();
   } else if(act === 'scan-library'){
     khScanLibrary();
   } else if(act === 'show-stats'){
@@ -1242,8 +1248,8 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000228;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
-window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.70';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
+var KH_APP_CODE = 1000232;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
 /* 更新源多路的可读文案（#158）：把服务端返回的 attempts 明说给用户，
@@ -1779,6 +1785,13 @@ function khLoadRollbackOptions(){
 /* TV / 键盘方向键导航：播放器关闭且不在输入框时，方向键在可聚焦元素间按几何最近移动；
    Enter/空格打开卡片由既有键盘处理负责，这里只管焦点移动 */
 function khTvNavInstall(){
+  /* 2026-12-02：这个函数 1.7.95 就写好了，但从来没被调用过——真机上方向键不走焦点，
+     根源就在这里。现在装上，并加两处约束：
+       · 只装一次，避免重复绑定；
+       · 桌面形态且当前没有任何焦点元素时，方向键还给浏览器滚动（不然按 ↓ 会跳焦点），
+         电视形态（body.kh-tv）或已有焦点时才接管。 */
+  if(window.__khTvNavBound) return;
+  window.__khTvNavBound = 1;
   document.addEventListener('keydown', function(e){
     try{
       var k = e.key;
@@ -1787,6 +1800,9 @@ function khTvNavInstall(){
       if(pl && pl.classList.contains('show')) return;               /* 播放器有自己的按键逻辑 */
       var t = e.target, tag = (t && t.tagName || '').toLowerCase();
       if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      var tv = document.body.classList.contains('kh-tv');
+      var ae = document.activeElement;
+      if(!tv && (!ae || ae === document.body)) return;              /* 桌面无焦点：保留原生滚动 */
       var main = document.getElementById('main') || document.body;
       var items = [].slice.call(main.querySelectorAll('button, [tabindex="0"], a[href], select')).filter(function(el){
         var r = el.getBoundingClientRect();
@@ -1855,12 +1871,14 @@ var KH_SUB_POS = [4, 8, 12, 18, 26];
 var KH_SUB_POS_OLD = { low: 4, mid: 8, high: 18 };
 function khSubStyle(){
   var d = { size: 'm', pos: 8, font: 'system', stroke: 'thin' };
+  /* 兜底：极少数运行环境里 KH_SUB_POS 尚未就绪（脚本注入顺序差异），不能让它把整页初始化打断 */
+  var KH_POS = (typeof KH_SUB_POS !== 'undefined' && KH_SUB_POS && KH_SUB_POS.length) ? KH_SUB_POS : [4, 8, 12, 18, 26];
   try{
     var v = getStore('kh_sub_style', null);
     if(v && typeof v === 'object'){
       d.size = KH_SUB_SIZES[v.size] ? v.size : 'm';
       var pv = v.pos;
-      if (typeof pv === 'number' && KH_SUB_POS.indexOf(pv) >= 0) d.pos = pv;
+      if (typeof pv === 'number' && KH_POS.indexOf(pv) >= 0) d.pos = pv;
       else if (KH_SUB_POS_OLD[String(pv)]) d.pos = KH_SUB_POS_OLD[String(pv)];
       if (window.KHP2) {
         var ex = KHP2.subExtra({ subFont: v.font, subStroke: v.stroke });
@@ -1870,7 +1888,7 @@ function khSubStyle(){
   }catch(e){}
   if (window.KHP2) {
     var c = khP2Cfg();   // 设置页存 kh_p2，位置与字体描边都以这里为准
-    if (KH_SUB_POS.indexOf(Number(c.subPos)) >= 0) d.pos = Number(c.subPos);
+    if (KH_POS.indexOf(Number(c.subPos)) >= 0) d.pos = Number(c.subPos);
     if (d.font === 'system' && d.stroke === 'thin') {
       d.font = c.subFont; d.stroke = c.subStroke;
     }
@@ -2525,14 +2543,29 @@ function khPlayUrlInApp(url, title, hdr){
 /* 本机文件目录白名单（台账 #161 / 清单 62）：
    只在授权目录内可播。白名单为空时，用户亲手选中的文件所在目录自动授权并提示，
    之后可在「设置 › 安全与权限」撤销 —— 既不挡住正常使用，也不会让任意路径任意可读。 */
+/* 设备端选择器回传的路径常是 "docs/storage/Users/..." 或 "file://docs/..."——
+   没有前导斜杠时白名单会判成"不是绝对路径"直接拒绝（真机实测：同目录 bad.mp4 能进、
+   test.mp4 被拒）。这里统一归一成绝对路径再进白名单判断。 */
+function khLocalPathAbs(p){
+  var s = String(p == null ? '' : p).trim();
+  s = s.replace(/^file:\/\//i, '').replace(/^docs:\/\//i, '/docs/').replace(/^docs:\//i, '/docs/');
+  s = s.replace(/\\/g, '/');
+  if(!s) return s;
+  if(s.charAt(0) !== '/' && !/^[A-Za-z]:\//.test(s)) s = '/' + s;
+  return s;
+}
 function khEnsureLocalAllowed(p){
   if(!window.KHP2) return { ok: true };
+  var abs = khLocalPathAbs(p) || p;
   var c = khP2Cfg();
-  var r = KHP2.pathAllowed(p, c.localDirs);
+  /* 旧版本可能已把 "docs/storage/..." 这种非绝对目录存进白名单，一起归一后再比对，
+     免得修好路径反而被历史记录挡住。 */
+  var knownDirs = (c.localDirs || []).map(function(d){ return khLocalPathAbs(d) || d; });
+  var r = KHP2.pathAllowed(abs, knownDirs);
   if(r.ok) return r;
-  var dirs = (c.localDirs || []).slice();
+  var dirs = knownDirs.slice();
   if(!dirs.length){
-    var np = KHP2.normPath(p);
+    var np = KHP2.normPath(abs);
     var cut = np.lastIndexOf('/');
     if(cut > 0){
       var dir = KHP2.normPath(np.slice(0, cut));
@@ -2564,15 +2597,28 @@ function khOpenLocalVideo(){
     khPlayLocalFile(r);
   }).catch(function(e){ toast('打开失败：' + ((e && e.message) || e)); });
 }
+/* 设备端文件管理器的选择结果给的是 file://docs/storage/Users/... 这种「逻辑地址」，
+   它对应真实路径 /storage/media/<uid>/local/files/...。WebView 拿 file://docs/... 去加载
+   必然报 MEDIA_ERR_SRC_NOT_SUPPORTED（真机实测 code 4）。这里换成真实 file:// 地址。 */
+function khLocalFileUrl(f){
+  var rawUrl = String((f && f.url) || '');
+  var rawPath = String((f && f.path) || '') || rawUrl;
+  if(!/^(file:\/\/docs\/|docs:)/i.test(rawPath) && !/^file:\/\/docs\//i.test(rawUrl)) return rawUrl;
+  var abs = khLocalPathAbs(rawPath);
+  var real = abs.replace(/^\/docs\/storage\/Users\//i, '/storage/media/100/local/files/');
+  if(real === abs) return rawUrl;          /* 没匹配到已知映射就保持原样，不乱改 */
+  return 'file://' + real;                  /* abs 以 / 开头，拼出 file:///storage/... */
+}
 function khPlayLocalFile(f){
   try{
+    var playUrl = khLocalFileUrl(f);
     var m = {
       id: 'local_' + String(f.name || Date.now()), custom: true,
       title: f.name || '本机视频', subtitle: '', year: (new Date()).getFullYear(), rating: 0,
       category: '本机', tags: ['本机文件'],
       desc: '正在播放本机文件：' + String(f.path || ''),
       cast: '—', color: '#2A3550', accent: '#5B7BC4',
-      sources: [{ label: '本机文件', url: f.url, local: true }]
+      sources: [{ label: '本机文件', url: playUrl, local: true }]
     };
     if(typeof openPlayer === 'function') openPlayer(m);
     toast('已打开本机文件：' + (f.name || ''));
@@ -2611,6 +2657,28 @@ function khScanLibrary(){
     toast('媒体库已入库 ' + added + ' 部（共扫到 ' + r.count + '）· ' + r.dir);
     render();
   }).catch(function(e){ toast('扫描失败：' + ((e && e.message) || e)); });
+}
+/* ---------------- 局域网收文件（1.7.114-F12） ----------------
+   设备端起本机 HTTP 上传页；同 Wi-Fi 手机浏览器打开页面直传。
+   收到的文件落沙箱 uploads 目录，回推文件名/大小；前端仅提示，入库由「扫描媒体库」统一做。 */
+var khUploadStop = null;
+var khUploadCount = 0;
+function khStartUpload(){
+  if(!window.khUpload || typeof window.khUpload.start !== 'function'){
+    toast('当前环境不支持局域网收文件（仅设备端可用）'); return;
+  }
+  toast('正在开启本机收文件服务…');
+  window.khUpload.start().then(function(r){
+    if(!r || !r.ok){ toast('开启失败：' + ((r && r.reason) || '未知原因')); return; }
+    khUploadCount = 0;
+    if(khUploadStop){ khUploadStop(); khUploadStop = null; }
+    khUploadStop = window.khUpload.onReceive(function(ev){
+      khUploadCount++;
+      var sz = (ev.size && typeof khDlFmt === 'function') ? ' · ' + khDlFmt(ev.size) : '';
+      toast('已收到：' + (ev.name || '文件') + sz + '（本轮 ' + khUploadCount + ' 个）');
+    });
+    toast('手机浏览器打开：' + (r.url || ('http://' + r.ip + ':' + r.port)));
+  }).catch(function(e){ toast('开启失败：' + ((e && e.message) || e)); });
 }
 /* 按文件夹/剧季分组的海报墙（媒体库视图用） */
 function khLibraryHtml(){
@@ -3218,6 +3286,33 @@ function khFeaturePlayback(){
 /* ---------------- 设置页交互 ---------------- */
 function khBindSettings(){
   function byId(id){ return document.getElementById(id); }
+  /* 2026-12-02：设置页顶部「跳到」分区导航。设置页在 1366×768 上要滑三四屏，
+     用户找不到备份 / 中枢；这里按 data-to 滚到锚点，并留出粘性条的 56px 高度。
+     滚动容器可能是窗口也可能是内部 main，先向外找最近的可滚祖先。 */
+  (function(){
+    function scrollToAnchor(el, pad){
+      var p = el.parentNode;
+      while(p && p !== document.body && p !== document.documentElement){
+        var st = null;
+        try{ st = window.getComputedStyle(p); }catch(e){}
+        if(st && /(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 4) break;
+        p = p.parentNode;
+      }
+      var box = (p && p !== document.body && p !== document.documentElement)
+        ? p : (document.scrollingElement || document.documentElement);
+      var top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - pad;
+      if(top < 0) top = 0;
+      try{ box.scrollTo({ top: top, behavior: 'smooth' }); }
+      catch(e){ box.scrollTop = top; }
+    }
+    var js = document.querySelectorAll('[data-act="set-jump"]');
+    for(var i = 0; i < js.length; i++){
+      js[i].onclick = function(){
+        var el = document.getElementById(this.getAttribute('data-to') || '');
+        if(el) scrollToAnchor(el, 56);
+      };
+    }
+  })();
   /* 1.7.94 配置总览搜索（清单 #63）：停顿 220ms 再重绘，光标回到输入框末尾，边打字边筛 */
   var cq = byId('cfgQ');
   if(cq){
@@ -3476,7 +3571,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.114-desktop', appCode: 1000228
+      densityDPI: 96, appVersion: '1.7.118-desktop', appCode: 1000232
     });
   } catch (e) {}
   function deskUpdate() {
@@ -3664,6 +3759,7 @@ try {
       window.KHTV.bind();
       window.addEventListener('resize', function(){ try{ window.KHTV.apply(); }catch(e){} });
     }
+    khTvNavInstall();   /* 方向键焦点导航（此前只定义未安装） */
   }catch(e){}
   // 1.7.95 账号与遥控（P1-02/P2-B09）：启动后排空一次云端（默认开，可在设置里关），
   // 再启动遥控轮询——手机发来的指令只走白名单，落到播放器动作上。

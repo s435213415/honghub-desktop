@@ -19,10 +19,18 @@
       {
         "name": "default",
         "compileSdkVersion": "26.0.1",
-        "compatibleSdkVersion": "4.1.0(11)",
-        "targetSdkVersion": "5.0.2(14)",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "26.0.1",
         "runtimeOS": "OpenHarmony",
-        "buildOption": {}
+        "buildOption": {
+          /* 关键：必须走规范化 OHMUrl（ESModule 打包）。旧式 Single-file abc 下
+             module.json 的 srcEntry 会被当成独立 EntryAbility.abc 去读，
+             真机启动直接 ReferenceError: Cannot find module ... EntryAbility。
+             API 12 起默认开启，这里显式写死，避免换工具链又退回旧模式。 */
+          "strictMode": {
+            "useNormalizedOHMUrl": true
+          }
+        }
       }
     ],
     "buildModeSet": [{ "name": "debug" }, { "name": "release" }]

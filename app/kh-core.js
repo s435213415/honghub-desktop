@@ -1239,9 +1239,10 @@ function khStoreHomeHtml(){
     '<p>本应用不预置任何在线内容。打开本机视频、添加你自己持有的直链，或通过局域网投屏到大屏；收藏、历史与续播都会留在本机。</p>' +
     '<button class="btn-primary" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
     '<button class="btn-ghost" style="margin-left:10px" data-act="scan-library" title="选一个文件夹，递归扫出视频按目录分组（仅桌面版）">🗂 扫描媒体库</button>' +
+    '<button class="btn-ghost" style="margin-left:10px" data-act="receive-file" title="设备端起本机上传页，同 Wi-Fi 手机浏览器直传文件（仅设备端）">📥 局域网传片</button>' +
     '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="resources">📦 我的资源</button>' +
     '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="favorites">⭐ 我的收藏</button>' +
-    '<button class="btn-ghost" style="margin-left:10px" data-act="store-privacy">🔒 隐私与权限</button>' +
+    '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="store-privacy">🔒 隐私与权限</button>' +
     '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="about" title="版本、包名、开源许可、隐私全文与意见反馈">ℹ️ 关于</button>' +
     '<button class="btn-ghost" style="margin-left:10px" data-act="show-stats">📊 观看周报</button>' +
   '</div></div>';
@@ -1320,7 +1321,12 @@ function khStorePrivacyGate(){ if(KH_STORE && !khStorePrivacyConsented()) khStor
 /* ---------------- 商店版审核件（1.7.113 批次 A：F04 关于页 / F05 隐私全文 / F06 反馈入口） ----------------
    审核三问：关于页在哪、隐私全文在哪、怎么联系开发者。全部只 KH_STORE 生效，纯前端、无网络请求。 */
 var KH_STORE_META = {
-  name: '鸿汇影（商店版）', bundle: 'com.honghub.store', ver: '1.7.113', code: 1000227,
+  name: '鸿汇影（商店版）', bundle: 'com.honghub.store',
+  get ver(){
+    var v = String((typeof window !== 'undefined' && window.KH_APP_VERSION) || '');
+    return v.split('-')[0] || '1.7.116';
+  },
+  get code(){ return (typeof KH_APP_CODE !== 'undefined' && KH_APP_CODE) ? KH_APP_CODE : 1000230; },
   vendor: '个人开发者', contact: (typeof KH_ABUSE_MAIL !== 'undefined' && KH_ABUSE_MAIL) ? KH_ABUSE_MAIL : '',
   oss: [
     ['hls.js', 'Apache-2.0', 'HTTPS/HLS 播放'],
@@ -1367,6 +1373,32 @@ function khStorePrivacyModeText(){
     if(!rec) return '尚未选择';
     return rec.limited ? '仅本地使用（上报永久关闭）' : '已同意（上报默认关闭，可自行开启）';
   }catch(e){ return '未知'; }
+}
+/* F02 隐私模式在页面内可见可切：同意 / 仅本地使用，写入同一持久化键，与首启弹窗口径一致 */
+function khStoreSetMode(mode){
+  var rec = { agreed: mode === 'agree', limited: mode === 'local', at: new Date().toISOString(), ver: KH_STORE_META.ver };
+  try{ localStorage.setItem(KH_PRIVACY_KEY, JSON.stringify(rec)); }catch(e){}
+  window.KH_LIMITED = (mode === 'local');
+  if(mode === 'local'){ try{ khP2CfgSave({ enabled:false }); }catch(e){} }
+  try{ render(); }catch(e){}
+  try{ toast(mode === 'local' ? '已切换为仅本地使用：诊断上报已关闭，本地播放照常可用' : '已切换为同意模式：本地播放与投屏照常，诊断上报仍默认关闭'); }catch(e){}
+}
+/* F02 「隐私与权限」页：当前模式可见 + 页内切换，附隐私全文与反馈入口 */
+function khStorePrivacyHtml(){
+  var rec = null;
+  try{ rec = JSON.parse(localStorage.getItem(KH_PRIVACY_KEY) || 'null'); }catch(e){}
+  var limited = !!(rec && rec.limited);
+  return '<div class="section-head"><h2>隐私与权限</h2><span>本机设置 · 不上传</span></div>' +
+    '<div class="sitebox"><h3>当前模式：' + esc(khStorePrivacyModeText()) + '</h3>' +
+    '<p>两种选择都不影响本地播放、投屏与字幕；区别仅在于诊断上报是否允许被开启。选择「仅本地使用」后上报永久关闭，不做任何在线校验。</p>' +
+    '<div class="sitetools">' +
+    '<button class="qbtn" data-act="store-privacy-agree"' + (rec && !limited ? ' disabled' : '') + '>同意（上报默认关闭，可自行开启）</button>' +
+    '<button class="qbtn" data-act="store-privacy-local"' + (limited ? ' disabled' : '') + '>仅本地使用（上报永久关闭）</button>' +
+    '</div>' +
+    '<div class="sitetools" style="margin-top:10px">' +
+    '<button class="qbtn" data-act="store-privacy-full">查看隐私政策全文</button>' +
+    '<button class="qbtn" data-act="store-feedback">意见反馈</button>' +
+    '</div></div>';
 }
 function khStoreClipboard(text){
   try{
@@ -1455,13 +1487,26 @@ function khStoreAboutHtml(){
   h += '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 16px">' +
     '<button class="qbtn" data-act="store-privacy-full">查看隐私政策全文</button>' +
     '<button class="qbtn" data-act="store-feedback">意见反馈</button>' +
-    '<button class="qbtn" data-act="store-privacy">隐私与权限</button></div>';
+    '<button class="qbtn" data-act="view" data-view="store-privacy">隐私与权限</button></div>';
   h += '<h3 style="margin:14px 0 6px;font-size:15px">开源许可</h3><ul style="padding-left:20px;margin:4px 0;font-size:13px;opacity:.9">';
   for(var j=0;j<m.oss.length;j++) h += '<li><b>' + m.oss[j][0] + '</b> — ' + m.oss[j][1] + '（' + m.oss[j][2] + '）</li>';
   h += '</ul>';
   h += '<h3 style="margin:14px 0 6px;font-size:15px">免责声明</h3><p style="font-size:13px;opacity:.85">本应用仅提供播放、媒体库管理与局域网投屏能力，不托管、不上传、不破解、不聚合任何在线影视内容。你所播放的本机文件与自行添加的直链应由你自行确保合法授权。资源可用性取决于第三方服务，本应用不对第三方内容承担责任。</p>';
   h += '</div>';
   return h;
+}
+/* 1.7.117 P1-03：私发档位水印。旗标由 build-client-exe.js 打包时注入（window.KH_EDITION / KH_EDITION_CUSTOMER），
+   开发端与网页版无旗标则不显示；B 档把客户代号亮在关于页顶部，转发出去也能追溯是谁的包。 */
+function khEditionBanner(){
+  var ed = String(window.KH_EDITION || '');
+  if(!ed || ed === 'store') return '';
+  var cust = String(window.KH_EDITION_CUSTOMER || '');
+  var txt = '', color = '#4FA3E3';
+  if(ed === 'A'){ txt = '发放档位：亲友版（A）· 全功能 · 仅限个人使用，请勿转售或公开分发'; }
+  else if(ed === 'B'){ txt = '发放档位：客户版（B）' + (cust ? ' · 专属客户：' + esc(cust) : '') + ' · 本包已登记发放记录，请勿转售或公开分发'; color = '#FFB74D'; }
+  else if(ed === 'C'){ txt = '发放档位：演示版（C）· 聚合源已关闭，仅本机播放与局域网投屏'; color = '#9575CD'; }
+  else return '';
+  return '<div style="margin:16px 18px 0;padding:10px 14px;border:1px solid ' + color + ';border-radius:10px;font-size:13px;color:' + color + ';max-width:744px">' + txt + '</div>';
 }
 function render(){
   state.renderCount++;
@@ -1490,6 +1535,7 @@ function render(){
         '<button class="btn-primary" data-act="play" data-id="' + hero.id + '">▶ 立即播放</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="category">浏览全部片单</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
+        '<button class="btn-ghost" style="margin-left:10px" data-act="receive-file" title="设备端起本机上传页，同 Wi-Fi 手机浏览器直传文件（仅设备端）">📥 局域网传片</button>' +
       '</div></div>';
     } else {
       html += '<div class="hero"><div class="hero-inner">' +
@@ -1500,6 +1546,7 @@ function render(){
         '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="resources">② 添加一条直链</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="live">③ 看直播（' + LIVE_CHANNELS.length + ' 个）</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
+        '<button class="btn-ghost" style="margin-left:10px" data-act="receive-file" title="设备端起本机上传页，同 Wi-Fi 手机浏览器直传文件（仅设备端）">📥 局域网传片</button>' +
       '</div></div>' +
       '<div class="section-head"><h2>第一次用？按这个顺序</h2><span>不连中枢也能做完</span></div>' +
       '<div class="sitebox"><p>' +
@@ -2131,8 +2178,20 @@ if(MOVIES.length){
   } else if(state.view === 'settings'){
     var _sv = window.KH_SERVICE || {}, _rel = (_sv.release && _sv.release.versionName) || '';
     var _iss = window.KH_ISSUES && window.KH_ISSUES.summary;
+    /* 2026-12-02：设置页太长（真机上要滑三四屏才找得到备份 / 中枢），顶部加一条粘性分区跳转；
+       只在设置视图出现，不占其它页面的位置。 */
+    html += '<div class="sitetools set-jump" role="navigation" aria-label="设置分区跳转" ' +
+      'style="position:sticky;top:0;z-index:6;background:rgba(13,18,32,.96);backdrop-filter:blur(6px);' +
+      'padding:8px 0;margin:0 0 6px;border-bottom:1px solid var(--line)">' +
+      '<span class="syncstat" style="margin-right:2px">跳到</span>' +
+      '<button class="qbtn" data-act="set-jump" data-to="setNet">网络更新</button>' +
+      '<button class="qbtn" data-act="set-jump" data-to="setVer">版本状态</button>' +
+      '<button class="qbtn" data-act="set-jump" data-to="setBak">备份恢复</button>' +
+      '<button class="qbtn" data-act="set-jump" data-to="setHub">中枢地址</button>' +
+      '<button class="qbtn" data-act="set-jump" data-to="setMisc">播放与显示</button>' +
+      '</div>';
     /* 1.7.104：局域网访问开关 + 检查更新（默认只对本机开放） */
-    html += '<div class="section-head"><h2>设置 · 网络与更新</h2><span>默认只对本机开放</span></div>' +
+    html += '<div class="section-head" id="setNet"><h2>设置 · 网络与更新</h2><span>默认只对本机开放</span></div>' +
       '<div class="sitebox"><h3>局域网访问（默认关闭）</h3>' +
       (typeof khLanHtml === 'function' ? khLanHtml() : '<p class="platnote">开关只在桌面端可用</p>') +
       '<div class="sitetools">' +
@@ -2167,7 +2226,7 @@ if(MOVIES.length){
       '</div>' +
       '<div class="sitetools" style="margin-top:10px"><button class="qbtn" data-act="scene-reset">↺ 重新应用当前档</button>' +
       '<span class="syncstat">' + (getScene().id ? '当前档位：' + esc((sceneById(getScene().id) || {}).name || '') : '尚未选择档位（下方各设置项独立生效）') + '</span></div></div>' +
-      '<div class="sitebox"><h3>版本与服务状态</h3>' +
+      '<div class="sitebox" id="setVer"><h3>版本与服务状态</h3>' +
       '<p>客户端版本号 <b>#' + esc(String(KH_APP_CODE)) + '</b> · 服务构建 <b>' + esc(_sv.buildId || '读取中…') + '</b>' +
       (_rel ? ' · 下发版本 v' + esc(_rel) : '') + '</p>' +
       '<p class="platnote">频道 ' + ((window.LIVE_CHANNELS || []).length) + ' 个 · 平台 ' + (BUILTIN_SITES || []).length +
@@ -2178,7 +2237,7 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetCheck">🔄 检查更新</button>' +
       '<button class="qbtn" id="khSetDiag">📋 复制诊断报告</button>' +
       '</div></div>' +
-      '<div class="sitebox"><h3>备份与恢复</h3>' +
+      '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
       '加密包（.khbak）用 PBKDF2-SHA256 + AES-256-GCM 保护，密码只在本机内存里用，不写进文件，忘了无法找回。</p>' +
       '<div class="sitetools">' +
@@ -2189,11 +2248,15 @@ if(MOVIES.length){
       (function(){
         var cfg = (typeof khBakAutoCfg === 'function') ? khBakAutoCfg() : { on: false, every: 'daily', dir: '', keep: 3 };
         var last = (typeof khBakAutoLast === 'function') ? khBakAutoLast() : '';
+        /* 设备端（HAP）没有静默写盘能力，没法真正跑自动备份：面板只留说明，控件禁用，
+           免得用户以为开着就在备份（2026-12-02 真机：每次启动都会弹系统保存框）。 */
+        var devWeb = (typeof khIsDeviceWeb === 'function') && khIsDeviceWeb();
         var dirText = cfg.dir ? cfg.dir : '默认：文档 · 鸿汇影·备份（首次写入时自动创建）';
         return '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)">' +
           '<div style="font-weight:600;font-size:13px;margin-bottom:6px">自动备份</div>' +
+          (devWeb ? '<p class="platnote">本机是设备端，没有静默写盘能力，自动备份不生效；请用上方「导出备份」手动保存到本机目录。</p>' : '') +
           '<div class="siteform">' +
-            '<select id="bakAutoOn" aria-label="自动备份开关">' +
+            '<select id="bakAutoOn" aria-label="自动备份开关"' + (devWeb ? ' disabled' : '') + '>' +
               '<option value="1"' + (cfg.on ? ' selected' : '') + '>开启自动备份</option>' +
               '<option value="0"' + (!cfg.on ? ' selected' : '') + '>关闭</option>' +
             '</select>' +
@@ -2207,7 +2270,7 @@ if(MOVIES.length){
                 return '<option value="' + k + '"' + (cfg.keep === k ? ' selected' : '') + '>保留 ' + k + ' 份</option>';
               }).join('') +
             '</select>' +
-            '<button class="btn-primary" data-act="bak-auto-save">保存</button>' +
+            '<button class="btn-primary" data-act="bak-auto-save"' + (devWeb ? ' disabled' : '') + '>保存</button>' +
           '</div>' +
           '<div class="sitetools" style="margin-top:8px">' +
             '<button class="qbtn" data-act="bak-dir-pick">选择目录</button>' +
@@ -2252,7 +2315,7 @@ if(MOVIES.length){
       '<button class="btn-primary" id="khSetTokenSave">保存口令</button>' +
       '<button class="btn-ghost" id="khSetTokenClear">清除</button>' +
       '</div></div>' +
-      '<div class="sitebox"><h3>中枢地址（多机部署）</h3>' +
+      '<div class="sitebox" id="setHub"><h3>中枢地址（多机部署）</h3>' +
       '<p>桌面本机模式留空即可。一台机器起中枢、其他机器看片时，填那台机器的地址（如 http://192.168.1.10:8890）；保存后需重启页面生效。</p>' +
       '<p class="platnote">设备端（深开鸿 / HAP）这一栏填中枢那台机器的 <b>WLAN 地址</b>，并且两台要在同一网段、中枢已开启局域网访问；填完仍不通，先查网段和入站放行，再回头查地址。</p>' +
       '<div class="siteform">' +
@@ -2261,7 +2324,7 @@ if(MOVIES.length){
         '<button class="btn-ghost" data-act="hub-test">测试连接</button>' +
       '</div>' +
       '<p class="platnote">当前生效：' + (window.KH_HUB ? esc(String(window.KH_HUB)) : '本机（同源）') + '</p></div>' +
-    '<div class="sitebox"><h3>定时关闭</h3>' +
+    '<div class="sitebox" id="setMisc"><h3>定时关闭</h3>' +
       '<p>从开始播放起计时，到点自动暂停，适合睡前看直播。</p>' +
       '<div class="siteform"><select id="khSleepSel" aria-label="定时关闭">' +
         [0, 30, 60, 90, 120].map(function(n){
@@ -2948,8 +3011,11 @@ if(MOVIES.length){
         '<div id="dlList" style="margin-top:10px"><p class="platnote">正在读取队列…</p></div>'
       : '<p class="platnote">当前环境没有主进程下载桥，离线下载只在桌面版可用；网页版 / 鸿蒙版不做本地文件落盘。</p>') +
     '</div>';
+  } else if(state.view === 'store-privacy'){
+    if(KH_STORE){ html += khStorePrivacyHtml(); }
   } else if(state.view === 'about'){
     if(KH_STORE){ html += khStoreAboutHtml(); } else {
+    html += khEditionBanner();
     html += '<div style="padding:20px 18px;line-height:1.95;font-size:14px;max-width:780px">';    html += '<h2 style="margin:0 0 10px">关于「影视资源」</h2>';    html += '<p>本应用为本地自签名应用，内容由你自行提供，内置能力如下：</p>';    html += '<ul style="padding-left:20px;margin:8px 0">';    html += '<li><b>电视直播</b>：内置各大卫视与央视频道等公开 IPTV 直播源（m3u8），可直接观看；</li>';    html += '<li><b>自定义网址</b>：在「网址」页粘贴视频直链播放，或粘贴影视网站在应用内直接打开；</li>';    html += '<li><b>自建资源</b>：在「资源」页添加你自己的影视直链，「直播」页可添加 m3u8 频道或导入 M3U；</li>';    html += '<li><b>平台入口</b>：各视频平台官方网站，点击在应用内打开，内容版权归平台所有。</li>';    html += '</ul>';    html += '<p style="color:#FFB74D;margin-top:12px">所有内容版权归原作者 / 平台所有。本应用不托管、不破解、不聚合任何未授权片源；请仅使用你拥有合法授权的资源。</p>';    html += '<p style="opacity:.7;margin-top:6px">签名类型：本地自签名（release，无设备绑定），仅供学习与个人使用。</p>';
     html += '<h2 style="margin:22px 0 8px">隐私政策 · 用户协议 · 免责声明</h2>' +
       '<details style="margin:10px 0"><summary style="cursor:pointer;color:#4FA3E3">隐私政策（摘要）</summary>' +

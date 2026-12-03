@@ -24,6 +24,10 @@
   button:disabled { opacity:.5; cursor:default; }
   .ok { color:#6BE3A0; } .bad { color:#FF9B9B; } .warn { color:#FFD48A; } .mut { color:#7E93B4; }
   .bar { display:flex; gap:10px; align-items:center; margin-top:16px; flex-wrap:wrap; }
+  input[type=text],input[type=password]{ background:#08111C; border:1px solid #1B3149; border-radius:8px; color:#E8F1FF; padding:8px 10px; font:13px/1.4 Consolas,monospace; width:100%; }
+  input:focus{ outline:none; border-color:#3B82F6; }
+  .field{ display:flex; flex-direction:column; gap:6px; }
+  .field label{ color:#7E93B4; font-size:12px; }
 </style>
 </head>
 <body>
@@ -48,6 +52,21 @@
     <div class="bar" style="margin-top:10px">
       <button class="primary" id="aiRun">跑一轮 AI 修 Bug</button>
       <span class="sub" id="aiHint"></span>
+    </div>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <div class="h"><span class="t">🔑 模型通道配置</span><span id="cfgState" class="mut">—</span></div>
+    <div class="d">兼容 OpenAI 协议端点；密钥仅本机加密落盘、不回显、不入成品包。环境变量优先级高于本配置。</div>
+    <div class="field"><label>接口地址（base）</label><input id="cfgBase" type="text" placeholder="https://api.deepseek.com/v1"></div>
+    <div class="field"><label>模型名（model）</label><input id="cfgModel" type="text" placeholder="deepseek-chat"></div>
+    <div class="field"><label>API Key（留空保留已有；勾选清空则删除）</label><input id="cfgKey" type="password" placeholder="sk-..."></div>
+    <label class="mut" style="font-size:12px"><input type="checkbox" id="cfgClear"> 清空已保存密钥</label>
+    <div class="bar">
+      <button class="primary" id="cfgSave">保存配置</button>
+      <span class="sub" id="cfgHint"></span>
     </div>
   </div>
 </div>
@@ -140,6 +159,37 @@ document.getElementById('aiRun').onclick = function(){
     }).catch(function(e){ hint.textContent = '调用失败：' + e.message; b.disabled = false; });
 };
 aiLoad();
+
+/* ---- 模型通道配置（看板填写，本机加密落盘） ---- */
+function cfgLoad(){
+  fetch('/api/ai/config',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!d || !d.ok) return;
+    document.getElementById('cfgBase').value = d.base || '';
+    document.getElementById('cfgModel').value = d.model || '';
+    document.getElementById('cfgKey').value = '';
+    var st = document.getElementById('cfgState');
+    st.textContent = d.configured ? '模型已配置' : '未配置模型';
+    st.className = d.configured ? 'ok' : 'warn';
+    document.getElementById('cfgHint').textContent = d.source === 'env' ? '（来源：环境变量）' : (d.source === 'file' ? '（来源：本机配置）' : '（未配置）');
+  }).catch(function(){});
+}
+document.getElementById('cfgSave').onclick = function(){
+  var b = this, hint = document.getElementById('cfgHint');
+  var body = {
+    base: document.getElementById('cfgBase').value.trim(),
+    model: document.getElementById('cfgModel').value.trim(),
+    apiKey: document.getElementById('cfgKey').value.trim(),
+    clearKey: document.getElementById('cfgClear').checked
+  };
+  b.disabled = true; hint.textContent = '保存中…';
+  fetch('/api/ai/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json();}).then(function(d){
+      if(d && d.ok){ hint.textContent = '已保存'; document.getElementById('cfgClear').checked = false; cfgLoad(); aiLoad(); }
+      else { hint.textContent = '保存失败：' + ((d && d.error) || ''); }
+      b.disabled = false;
+    }).catch(function(e){ hint.textContent = '调用失败：' + e.message; b.disabled = false; });
+};
+cfgLoad();
 </script>
 </body>
 </html>

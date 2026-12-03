@@ -991,6 +991,43 @@ def inject_sites(html):
     return html
 
 
+def inject_edition(www_dir):
+    """把私发档位写进 HAP 前端（1.7.118）。
+    此前只有桌面链 scripts/build-client-exe.js 注入 window.KH_EDITION，
+    HAP 前端零命中，设备上报的 edition / customer 恒为空串，中枢分不清是哪一档的机器。
+    口径与桌面一致：KH_STORE=1 → store；开发端变体 KH_DEVUI=1 → dev；否则 KH_EDITION（默认 A）。"""
+    if os.environ.get('KH_STORE') == '1':
+        edition = 'store'
+    elif os.environ.get('KH_DEVUI') == '1':
+        edition = 'dev'
+    else:
+        edition = (os.environ.get('KH_EDITION') or 'A').strip().upper()
+    if edition not in ('A', 'B', 'C', 'store', 'dev'):
+        sys.exit('KH_EDITION 只认 A / B / C（store / dev 由构建开关决定），收到：' + edition)
+    customer = (os.environ.get('KH_EDITION_CUSTOMER') or '').strip()
+    if edition == 'B' and not customer:
+        sys.exit('B 档（客户版）必须提供 KH_EDITION_CUSTOMER=<客户代号>')
+    idx = os.path.join(www_dir, 'index.html')
+    with open(idx, 'r', encoding='utf-8') as f:
+        html = f.read()
+    if 'window.KH_EDITION=' in html:
+        print('   [档位] index.html 已有 edition 旗标，跳过重复注入')
+        return edition, customer
+    anchor = '<script src="kh-hap-bridge.js"></script>'
+    if anchor not in html:
+        sys.exit('档位注入失败：index.html 里找不到 kh-hap-bridge.js 锚点')
+    flag = ('<script>window.KH_EDITION=' + json.dumps(edition) +
+            ';window.KH_EDITION_CUSTOMER=' + json.dumps(customer) + ';</script>\n')
+    html = html.replace(anchor, flag + anchor, 1)
+    if 'window.KH_EDITION=' not in html:
+        sys.exit('档位注入失败：写回后仍无旗标')
+    with open(idx, 'w', encoding='utf-8') as f:
+        f.write(html)
+    print('   [档位] HAP 前端已写入 edition=%s%s'
+          % (edition, (' / 客户 ' + customer) if customer else ''))
+    return edition, customer
+
+
 def main():
     if os.path.isdir(SRC_APP) and os.path.exists(os.path.join(SRC_APP, 'index.html')):
         src = SRC_APP
@@ -1017,6 +1054,7 @@ def main():
         if dropped:
             print('   客户包已剔除随包文档：', ', '.join(dropped))
     hit, touched = inject_main(WWW, hub)
+    inject_edition(WWW)
     mods = [t for t in touched if t != 'index.html']
 
     print('OK 深开鸿 HAP 前端构建完成')

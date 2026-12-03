@@ -8,7 +8,10 @@ import fs from '@ohos.file.fs';
 import notificationManager from '@ohos.notificationManager';
 import picker from '@ohos.file.picker';
 import util from '@ohos.util';
+import http from '@ohos.net.http';
 import { KhBridgeStore } from '../common/KhBridgeStore';
+import { DlnaNative } from '../common/DlnaNative';
+import { UploadNative } from '../common/UploadNative';
 
 /* 原生 → JS 的窗口能力桥：
    1) 全屏 + 安全区（刘海 / 状态栏 / 手势条）实时注入，网页据此避让
@@ -149,11 +152,73 @@ class KaihongBridge {
     this.reportState('failed', '设备端暂未接入包体安装器，请在中枢下载 HAP 后手动安装');
   }
 
+  /* F03 把原生侧攒下的页面 / 播放错误回推 Web 问题中心；Web 侧 __khPushNativeIssues 落本机诊断。
+     队列已在原生侧去重截断，回推只带类别 / 错误码 / 文案 / 域名，不含片名与完整链接。 */
+  pullIssues(): void {
+    try {
+      const arr: string[] = KhBridgeStore.drainIssues();
+      if (!arr.length) {
+        return;
+      }
+      const payload: string = JSON.stringify(arr);
+      this.controller.runJavaScript(
+        "try{if(window.__khPushNativeIssues)window.__khPushNativeIssues(" + JSON.stringify(payload) + ");}catch(e){}"
+      );
+    } catch (e) {
+    }
+  }
+
   private reportState(stage: string, message: string): void {
     try {
       const payload: string = JSON.stringify({ stage: stage, message: message });
       this.controller.runJavaScript(
         "try{if(window.__khUpgradeState)window.__khUpgradeState(" + JSON.stringify(payload) + ");}catch(e){}"
+      );
+    } catch (e) {
+    }
+  }
+
+  /* 问题上报原生通道（1.7.118）：网页侧 fetch 受 CORS / 混合内容限制，走原生 http。
+     中枢开启局域网口令后必须带 X-KH-Access-Token，否则一律 401；token 由网页传入。
+     结果回推 window.__khRemoteState，前端据此记发送成功 / 失败与退避。 */
+  reportIssues(url: string, body: string, token: string): void {
+    if (!url || !/^https?:\/\//i.test(url)) {
+      this.remoteState(false, '上报地址无效');
+      return;
+    }
+    try {
+      let header: Record<string, string> = { 'Content-Type': 'application/json' };
+      let tk: string = String(token || '');
+      if (tk.length > 0) {
+        header['X-KH-Access-Token'] = tk;
+      }
+      const req: http.HttpRequest = http.createHttp();
+      req.request(url, {
+        method: http.RequestMethod.POST,
+        header: header,
+        extraData: String(body || ''),
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 8000,
+        readTimeout: 8000
+      }).then((resp: http.HttpResponse) => {
+        const code: number = Number(resp.responseCode) || 0;
+        const ok: boolean = code >= 200 && code < 300;
+        req.destroy();
+        this.remoteState(ok, ok ? '' : ('HTTP ' + code));
+      }).catch((e: Error) => {
+        req.destroy();
+        this.remoteState(false, this.errText(e));
+      });
+    } catch (e) {
+      this.remoteState(false, this.errText(e));
+    }
+  }
+
+  private remoteState(ok: boolean, msg: string): void {
+    try {
+      const payload: string = JSON.stringify({ ok: ok, at: Date.now(), n: 0, error: msg });
+      this.controller.runJavaScript(
+        "try{if(window.__khRemoteState)window.__khRemoteState(" + JSON.stringify(payload) + ");}catch(e){}"
       );
     } catch (e) {
     }
@@ -199,10 +264,54 @@ class HapBridge {
   private seq: number = 0;
   private fileSeq: number = 0;
   private dirCache: string = '';
+  private dlna: DlnaNative;
+  private upload: UploadNative;
 
   constructor(controller: webview.WebviewController, ctx: common.UIAbilityContext | null) {
     this.controller = controller;
     this.ctx = ctx;
+    this.dlna = new DlnaNative((evtJson: string) => { this.pushCast(evtJson); });
+    this.upload = new UploadNative(ctx ? ctx.filesDir : '', (evtJson: string) => { this.pushUpload(evtJson); });
+  }
+
+  /* ===== F07 DLNA 投屏桥：detect / discover / cast，结果经 __KH_CAST_EVT 异步回推 ===== */
+  castDetect(): string {
+    return this.dlna.detect();
+  }
+
+  castDiscover(timeoutMs: string): string {
+    return this.dlna.discover(timeoutMs);
+  }
+
+  castCast(argJson: string): string {
+    return this.dlna.cast(argJson);
+  }
+
+  /* ===== F12 局域网收文件桥：起 / 停本机上传服务，收到文件经 __KH_UPLOAD_EVT 回推 ===== */
+  uploadStart(): string {
+    return this.upload.start();
+  }
+
+  uploadStop(): string {
+    return this.upload.stop();
+  }
+
+  private pushCast(evtJson: string): void {
+    try {
+      this.controller.runJavaScript(
+        'try{if(window.__KH_CAST_EVT)window.__KH_CAST_EVT(' + evtJson + ');}catch(e){}'
+      );
+    } catch (e) {
+    }
+  }
+
+  private pushUpload(evtJson: string): void {
+    try {
+      this.controller.runJavaScript(
+        'try{if(window.__KH_UPLOAD_EVT)window.__KH_UPLOAD_EVT(' + evtJson + ');}catch(e){}'
+      );
+    } catch (e) {
+    }
   }
 
   /* 环境信息：桌面端 khEnvInfo 的同名能力 */
@@ -687,6 +796,16 @@ struct Index {
     }
   }
 
+  /* F03 回到主页（含从「平台浏览」页返回）即把原生侧攒下的错误回推问题中心；队列空则直接返回 */
+  onPageShow(): void {
+    try {
+      if (this.kaihongBridge) {
+        this.kaihongBridge.pullIssues();
+      }
+    } catch (e) {
+    }
+  }
+
   /* 把系统版本交给前端，前端据此自动切换适配策略（深开鸿 6.x / 旧系统同一套包） */
   injectOsInfo() {
     let info: Record<string, string> = {
@@ -742,11 +861,12 @@ struct Index {
       }
       if (this.kaihongBridge) {
         this.controller.registerJavaScriptProxy(this.kaihongBridge, 'KaihongBridge',
-          ['openUpdatePage', 'retryUpgrade', 'openSiteMode', 'openExternal', 'openVideo']);
+          ['openUpdatePage', 'retryUpgrade', 'openSiteMode', 'openExternal', 'openVideo', 'pullIssues', 'reportIssues']);
       }
       if (this.hapBridge) {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
-          ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos']);
+          ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
+            'castDetect', 'castDiscover', 'castCast', 'uploadStart', 'uploadStop']);
       }
       this.proxiesReady = true;
     } catch (e) {
@@ -779,6 +899,38 @@ struct Index {
               this.uiCtx.eventHub.emit('khRequestCaps', '');
             }
           } catch (e) {
+          }
+        })
+        /* F03 原生页面加载 / HTTP 错误先攒进共享队列，回主页后由 pullIssues 推给 Web 问题中心落诊断 */
+        .onErrorReceive((event) => {
+          if (event && event.error) {
+            let main: boolean = true;
+            try {
+              main = event.request.isMainFrame();
+            } catch (e) {
+            }
+            if (!main) {
+              return;
+            }
+            let info: string = '';
+            let code: number = 0;
+            try {
+              info = String(event.error.getErrorInfo() || '');
+              code = Number(event.error.getErrorCode()) || 0;
+            } catch (e) {
+            }
+            KhBridgeStore.pushIssue('原生页面', String(code), info || ('错误码 ' + String(code)), '');
+          }
+        })
+        .onHttpErrorReceive((event) => {
+          if (event && event.response) {
+            const code: number = Number(event.response.getResponseCode()) || 0;
+            let url: string = '';
+            try {
+              url = String(event.request.getRequestUrl() || '');
+            } catch (e) {
+            }
+            KhBridgeStore.pushIssue('原生HTTP', String(code), '站点返回 HTTP ' + String(code), url);
           }
         })
         // 接管前端 JS 的弹窗，让「一键自愈 / 自治 / 播报」等需 confirm/prompt 的功能在深开鸿端可用

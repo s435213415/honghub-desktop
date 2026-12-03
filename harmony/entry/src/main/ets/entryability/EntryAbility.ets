@@ -17,10 +17,12 @@ export default class EntryAbility extends UIAbility {
   /* 深开鸿桌面版（x86 / 2in1）与平板、TV 的窗口策略不同：
      桌面版保留系统标题栏并最大化，不能铺满全屏、更不能隐藏系统栏，
      否则窗口没有关闭/拖动入口，用户只能靠任务管理器退出。 */
-  private isDesktop: boolean = (function () {
+  private isDesktop: boolean = EntryAbility.computeDesktop();
+
+  private static computeDesktop(): boolean {
     let t: string = String(deviceInfo.deviceType || '').toLowerCase();
     return t === '2in1' || t === 'pc' || t === 'default';
-  })();
+  }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'HongHub', '%{public}s', 'HongHub-Harmony onCreate');

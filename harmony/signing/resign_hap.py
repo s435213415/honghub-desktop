@@ -16,7 +16,7 @@
 口令只从环境变量 OH_KEY_PWD 或工程根 .env 读取，不写入任何文件。
 用法（在工程根执行）：python harmony/signing/resign_hap.py [未签名壳包路径]
 """
-import os, sys, json, zipfile, shutil, hashlib, subprocess, glob
+import os, re, sys, json, zipfile, shutil, hashlib, subprocess, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -252,6 +252,88 @@ def pick_shell():
         if src and src > os.path.getmtime(picked):
             print("  ⚠ ArkTS 源码比构建产物新：原生改动未编译，需重跑 hvigor assembleHap 才会进包")
     return picked
+
+
+APP_JSON5 = os.path.join(ROOT, "harmony", "AppScope", "app.json5")
+
+
+def find_hvigorw():
+    """定位 hvigorw（命令行工具自带）。可用 KH_HVIGORW 显式指定。"""
+    env_hv = (os.environ.get("KH_HVIGORW") or "").strip()
+    if env_hv and os.path.isfile(env_hv):
+        return env_hv
+    home = os.path.expanduser("~")
+    for p in (
+        os.path.join(home, "Desktop", "软件开发工具", "command-line-tools", "bin", "hvigorw.bat"),
+        os.path.join(home, "Desktop", "command-line-tools", "bin", "hvigorw.bat"),
+        os.path.join(home, "Desktop", "开发工具", "command-line-tools", "bin", "hvigorw.bat"),
+        r"C:\Program Files\Huawei\command-line-tools\bin\hvigorw.bat",
+    ):
+        if os.path.isfile(p):
+            return p
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        for n in ("hvigorw.bat", "hvigorw"):
+            p = os.path.join(d, n)
+            if os.path.isfile(p):
+                return p
+    return ""
+
+
+def shell_bundle(shell):
+    """读壳包 module.json 里的 bundleName（判断壳包是按哪个身份编译的）。"""
+    try:
+        with zipfile.ZipFile(shell) as z:
+            return str(json.loads(z.read("module.json").decode("utf-8"))["app"]["bundleName"])
+    except Exception:
+        return ""
+
+
+def ensure_shell_bundle(shell):
+    """壳包必须按本次变体的 bundle 编译，否则改了 module.json 也起不来。
+
+    坑（1.7.114 商店版 exit 254 的根因）：useNormalizedOHMUrl 下 abc 里的模块记录
+    携带编译期 bundle 身份，出包时只把 module.json / pack.info 的 bundleName 改成
+    com.honghub.store，安装能过、启动却 `page not found / Cannot find module`。
+    所以出包前先把 AppScope/app.json5 写成本变体 bundle，重跑 hvigor assembleHap。"""
+    need = not os.path.isfile(shell) or shell_bundle(shell) != BUNDLE
+    src = newest_ets_mtime()
+    if not need and src and os.path.getmtime(shell) < src:
+        need = True   # 原生源码比壳包新，必须重编
+    if not need:
+        return shell
+    if not os.path.isfile(APP_JSON5):
+        fail("缺少 " + APP_JSON5)
+    raw = open(APP_JSON5, encoding="utf-8").read()
+    cur = re.search(r'"bundleName"\s*:\s*"([^"]+)"', raw)
+    cur_bundle = cur.group(1) if cur else ""
+    if cur_bundle != BUNDLE:
+        print("  壳包身份对齐：app.json5 bundle %s → %s" % (cur_bundle or "(空)", BUNDLE))
+        open(APP_JSON5, "w", encoding="utf-8").write(
+            re.sub(r'("bundleName"\s*:\s*")[^"]*(")', r"\g<1>" + BUNDLE + r"\g<2>", raw, count=1))
+    hv = find_hvigorw()
+    if not hv:
+        fail("找不到 hvigorw，无法按变体重编壳包（可设 KH_HVIGORW 指向 hvigorw.bat）")
+    tools = os.path.dirname(os.path.dirname(os.path.abspath(hv)))
+    env = os.environ.copy()
+    node_dir = os.path.join(tools, "tool", "node")
+    if os.path.isdir(node_dir):
+        env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
+    sdk = os.path.join(tools, "sdk")
+    if os.path.isdir(sdk):
+        env["DEVECO_SDK_HOME"] = sdk
+    print("  重编壳包（hvigor assembleHap · release · bundle=" + BUNDLE + "）…")
+    rc = subprocess.call([hv, "--mode", "module", "-p", "product=default",
+                          "-p", "buildMode=release", "assembleHap", "--no-daemon"],
+                         cwd=os.path.join(ROOT, "harmony"), env=env)
+    if rc != 0:
+        fail("壳包重编失败（hvigor 返回 %d）" % rc)
+    if not os.path.isfile(UNSIGNED_BUILD):
+        fail("重编后找不到壳包：" + UNSIGNED_BUILD)
+    got = shell_bundle(UNSIGNED_BUILD)
+    if got != BUNDLE:
+        fail("重编后壳包 bundle 仍为 %s（期望 %s）" % (got, BUNDLE))
+    print("  壳包已就绪：%s · %d B" % (got, os.path.getsize(UNSIGNED_BUILD)))
+    return UNSIGNED_BUILD
 
 
 def www_files():
@@ -551,6 +633,7 @@ def main():
         # 必须先备料再走前置校验，否则 dev 首次出包会被「Profile 不存在」直接拦掉。
         ensure_official_keys(find_java(), find_jar())
     shell = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else pick_shell()
+    shell = ensure_shell_bundle(shell)
     BASE = shell
     vn, vc = read_versions()
     if IS_DEV:

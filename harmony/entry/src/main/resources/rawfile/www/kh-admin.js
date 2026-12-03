@@ -2,7 +2,7 @@
    由 app/index.html 单文件版拆分（1.7.72 模块化），按 <script> 顺序加载，顶层函数/常量共享全局作用域。 */
 /* 1.7.96 分发口径：侵权投诉入口。分发前必须填真实可达的邮箱；空着时界面如实提示「未配置」，
    不做假地址，也不假装有投诉通道。只用于内容/入口下架请求，不收集其他信息。 */
-var KH_ABUSE_MAIL = '';
+var KH_ABUSE_MAIL = '435213415@qq.com';
 var KH_ABUSE_SLA_HOURS = 72;
 function khAbuseLine(){
   if (KH_ABUSE_MAIL) {
@@ -1403,13 +1403,10 @@ function khExportUserData(opt){
             return r || { ok: false, reason: '主进程未返回结果' };
           });
       }
-      if(khIsDeviceWeb() && window.khFile && typeof window.khFile.saveText === 'function'){
-        return window.khFile.saveText(name, text).then(function(r){
-          if(r && r.ok){ try{ setStore(KH_BAK_LAST_KEY, new Date().toISOString()); }catch(e){} }
-          return r || { ok: false, reason: '未返回结果' };
-        }).catch(function(e){ return { ok: false, reason: String((e && e.message) || e) }; });
-      }
-      return Promise.resolve({ ok: false, reason: '当前环境没有写盘能力，自动备份已跳过' });
+      /* 设备端（HAP）没有静默写盘能力：khFile.saveText 会拉起系统文件选择框，
+         每次启动都弹一次保存框挡在首页前面（2026-12-02 真机实测）。
+         自动备份在设备端一律跳过，只保留用户手点的「导出备份」。 */
+      return Promise.resolve({ ok: false, reason: '设备端不支持自动备份，请用「导出备份」手动保存' });
     }
     if(khIsDeviceWeb()){
       /* 第十一轮：设备端有原生文件桥时先选路径真正落盘（备份 JSON 常见上百 KB，

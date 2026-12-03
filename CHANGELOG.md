@@ -2,6 +2,14 @@
 
 版本号与 #code 以 `server/manifest.json` 的 `release.latest` 为唯一真相源，`scripts/version.js --check` 核对 16 处一致性。
 
+## 1.7.118 / #1000232（证实）— 2026-12-03
+
+- **开发端影视页补返回入口**：开发端默认开 `/admin`，影视页只能从菜单 Ctrl+4 进，进去后页内没有任何回面板的入口。现由主进程在 `did-finish-load` 注入「‹ 开发端」悬浮按钮（左下角，带 token），并加 `Alt+←` 与鼠标侧键返回；三者在 `DEV_BUILD && /index.html` 才生效，客户成品不受影响。
+- **中枢口令放行本机回环**：`server.js` 的口令闸门此前对本机也生效，一开局域网模式，开发端自己的运维页全被挡成 401、界面卡在「加载中」。现 `127.0.0.1 / ::1` 免口令，局域网外来设备照旧校验。
+- **HAP 上报补档位**：`window.KH_EDITION` / `KH_EDITION_CUSTOMER` 以前只在桌面链注入，HAP 前端零命中，设备上报的 edition / customer 恒为空串。`build_hap.py` 新增注入（A / B / C / dev / store 五档，B 档强制客户代号），`build-store-hap.js` 补 store 档注入；注入失败即中止出包。
+- **HAP 上报补口令头**：`kh-config.js` 的网页通道上报带上 `X-KH-Access-Token`；原生桥 `KaihongBridge.reportIssues(url, body, token)` 用 `@ohos.net.http` 真实现（8s 超时，结果回推 `window.__khRemoteState`），不再每次都先抛异常再回落网页通道。
+- **重出并过门禁**：HAP client 2,405,092 B / dev 2,413,374 B / store 2,376,422 B；桌面包 Setup x64 110,502,197 B / arm64 108,567,560 B，免安装 x64 145,995,689 B / arm64 141,461,487 B；产物一致性总检 16 项通过 / 0 警告 / 0 失败，`verify-release` 交付验收全绿。
+
 ## 补记：1.7.95 – 1.7.112（2026-11-27 追溯补录）
 
 本段为事后补录。1.7.95 起发布时未写入本文件，2026-11-27 依据桌面归档（`桌面\鸿汇影·历史归档`）与当前五夹/私发夹的说明文件回溯整理。

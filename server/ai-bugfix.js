@@ -41,18 +41,9 @@ function exists(p) { try { return fs.statSync(p).isFile(); } catch (e) { return 
 function mkdir(p) { try { fs.mkdirSync(p, { recursive: true }); return true; } catch (e) { return false; } }
 function sha(p) { try { return require('crypto').createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } catch (e) { return ''; } }
 
-function aiConfig() {
-  return {
-    base: String(process.env.KH_AI_BASE_URL || '').replace(/\/+$/, ''),
-    apiKey: process.env.KH_AI_API_KEY || '',
-    model: process.env.KH_AI_MODEL || '',
-    timeoutMs: Math.max(5000, Number(process.env.KH_AI_TIMEOUT_MS || 20000))
-  };
-}
-function aiReady() {
-  const c = aiConfig();
-  return !!(c.base && c.apiKey && c.model);
-}
+const aiStore = require('./ai-config-store');
+function aiConfig() { return aiStore.loadConfig(); }
+function aiReady() { return aiStore.isConfigured(); }
 
 /* 只允许这些相对目录/文件，防止模型指向产物、证书或系统路径 */
 const ALLOW = [
@@ -107,7 +98,7 @@ function postJson(messages, c, maxTokens) {
   return new Promise((resolve) => {
     let u;
     try { u = new URL(c.base + '/chat/completions'); } catch (e) { resolve({ ok: false, reason: 'AI 端点非法' }); return; }
-    const body = JSON.stringify({ model: c.model, messages, temperature: 0.1, max_tokens: maxTokens || 900 });
+    const body = JSON.stringify({ model: c.model, messages, temperature: 0.1, max_tokens: maxTokens || 2000 });
     const lib = u.protocol === 'http:' ? http : https;
     const req = lib.request({
       hostname: u.hostname,
@@ -127,7 +118,9 @@ function postJson(messages, c, maxTokens) {
         if (res.statusCode < 200 || res.statusCode >= 300) { resolve({ ok: false, reason: 'AI 接口 HTTP ' + res.statusCode }); return; }
         try {
           const j = JSON.parse(out);
-          const reply = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+          const msg = (j.choices && j.choices[0] && j.choices[0].message) || {};
+          let reply = String(msg.content || '').trim();
+          if (!reply && msg.reasoning_content) reply = String(msg.reasoning_content || '').trim().slice(-1000);
           resolve(reply ? { ok: true, reply: String(reply) } : { ok: false, reason: 'AI 返回空内容' });
         } catch (e) { resolve({ ok: false, reason: 'AI 返回不是合法 JSON' }); }
       });

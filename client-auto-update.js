@@ -26,6 +26,22 @@ const crypto = require('crypto');
 const DEFAULT_MANIFEST = 'https://wbapp-j8tm07cirj5x0krfyivhfz.app.workbuddy.host/remote-manifest.json?sharecode=E4RJGYDYNW';
 const BACKOFF_MS = [0, 60 * 60 * 1000, 6 * 60 * 60 * 1000, 24 * 60 * 60 * 1000];
 
+/* 1.7.117 P1-04：私发独立更新通道。edition.json 由 build-client-exe.js 写进包根（与本文件同目录）；
+   channel=private → 只认 honghub/private/remote-manifest.json，失败不回退公共通道——
+   回退会让公共 A 包把 B/C 水印包静默覆盖掉，宁可检查失败退避重试。
+   开发端 / 老包没有 edition.json → 维持原公共清单，行为不变。 */
+function channelManifestUrl() {
+  try {
+    const ed = JSON.parse(fs.readFileSync(path.join(__dirname, 'edition.json'), 'utf8'));
+    if (String(ed.channel || '') === 'private') {
+      const u = new URL(DEFAULT_MANIFEST);
+      u.pathname = '/honghub/private/remote-manifest.json';
+      return u.toString();
+    }
+  } catch (e) { /* 无 edition.json = 老包/开发端，走公共通道 */ }
+  return DEFAULT_MANIFEST;
+}
+
 let ctx = null;   // { app, spawn, notify } 由 start() 注入，便于纯 node 单测
 
 /* ---------------- 纯函数（单测入口） ---------------- */
@@ -173,7 +189,7 @@ function checkOnce(opts) {
   const o = opts || {};
   const st = readState();
   st.current = String(o.current || st.current || '');
-  const manifestUrl = String(o.manifestUrl || st.manifestUrl || DEFAULT_MANIFEST);
+  const manifestUrl = String(o.manifestUrl || st.manifestUrl || channelManifestUrl());
   return new Promise((resolve) => {
     fetchJson(manifestUrl, (err, m) => {
       st.lastCheck = new Date().toISOString();
@@ -270,4 +286,4 @@ function start(opts) {
   return { ok: true, intervalMin: Math.round(interval / 60000), mode: st.mode };
 }
 
-module.exports = { cmp, checkDownloadUrl, sha256File, plan, nextDelay, checkOnce, detectInstallNoChange, start, readState, writeState, DEFAULT_MANIFEST };
+module.exports = { cmp, checkDownloadUrl, sha256File, plan, nextDelay, checkOnce, detectInstallNoChange, start, readState, writeState, channelManifestUrl, DEFAULT_MANIFEST };

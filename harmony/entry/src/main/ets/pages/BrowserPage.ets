@@ -420,6 +420,7 @@ struct BrowserPage {
               }
               this.errText = info.length > 0 ? info : ('错误码 ' + String(code));
               this.title = '这个平台没打开';
+              KhBridgeStore.pushIssue('浏览页', String(code), this.errText, this.curUrl || this.startUrl);
             }
           })
           .onHttpErrorReceive((event) => {
@@ -437,6 +438,7 @@ struct BrowserPage {
                 }
                 this.errText = '站点返回 HTTP ' + String(code) + '（多为临时限流或需登录），点「重试」通常能进。';
                 this.title = '这个平台没打开';
+                KhBridgeStore.pushIssue('浏览页HTTP', String(code), this.errText, this.curUrl || this.startUrl);
               }
             }
           })

@@ -89,6 +89,7 @@ if (fs.existsSync(PUB_HUB)) {
   try { fs.mkdirSync(ARCHIVE, { recursive: true }); } catch (e) { }
   for (const name of fs.readdirSync(PUB_HUB)) {
     if (name === 'v' + VER) continue; // 当前版本保留
+    if (!/^v\d/.test(name)) continue; // 非版本目录（如 private 私发通道）不是历史版本，不归档
     const src = path.join(PUB_HUB, name);
     try {
       if (!fs.statSync(src).isDirectory()) continue;
@@ -158,6 +159,23 @@ if (!DRY) {
   } catch (e) { log('  页面热更新端点写入失败：' + e.message); }
 }
 
+/* 1.7.117 P1-04：私发独立更新通道 honghub/private/。
+   私发包（KH_EDITION=A/B/C）只认这个目录的清单，与公共通道物理隔离：
+   公共回滚 / 换通道不牵连私发客户，B/C 水印包也不会被公共 A 包静默覆盖。
+   内容与公共版一致（同一份终版包），只是路径独立，将来可单独回滚。 */
+if (!DRY) {
+  try {
+    const PRIV = path.join(PUB, 'honghub', 'private');
+    fs.mkdirSync(PRIV, { recursive: true });
+    copyKeep(path.join(PUB, 'remote-manifest.json'), path.join(PRIV, 'remote-manifest.json'));
+    for (const n of ['latest.yml', 'latest-arm64.yml']) {
+      const s = path.join(DIST, n);
+      if (fs.existsSync(s)) copyKeep(s, path.join(PRIV, n));
+    }
+    log('  私发更新通道已就位：honghub/private/（清单 + 按架构 latest）');
+  } catch (e) { log('  [警告] 私发更新通道写入失败：' + e.message); }
+}
+
 /* 1.2 随包的下发端点（server/public-endpoint.json，会被打进 exe）只更新版本与校验值，
    绝不改写 baseUrl / shareQuery / distribution / mirrors——那是正式分发配置，由人工维护。 */
 if (fs.existsSync(ENDPOINT)) {
@@ -208,6 +226,15 @@ if (!NO_MIRROR) {
     copyKeep(path.join(PUB, 'remote-manifest.json'), path.join(MIRROR, 'remote-manifest.json'));
     copyKeep(path.join(PUB, 'app-page.html'), path.join(MIRROR, 'app-page.html'));
     copyPageJs(MIRROR); // 客户页外链 js 同步到镜像，避免镜像站同样是空壳
+    /* 1.7.117 P1-04：私发更新通道同步进镜像站（本机中枢是私发客户的兜底更新源） */
+    if (fs.existsSync(path.join(PUB, 'honghub', 'private', 'remote-manifest.json'))) {
+      const mpriv = path.join(MIRROR, 'honghub', 'private');
+      copyKeep(path.join(PUB, 'honghub', 'private', 'remote-manifest.json'), path.join(mpriv, 'remote-manifest.json'));
+      for (const n of ['latest.yml', 'latest-arm64.yml']) {
+        const s = path.join(PUB, 'honghub', 'private', n);
+        if (fs.existsSync(s)) copyKeep(s, path.join(mpriv, n));
+      }
+    }
     // 下载中心首页版本/链接/体积/哈希
     syncDownloadPage(path.join(MIRROR, 'index.html'), '镜像站首页');
   }

@@ -34,6 +34,14 @@ try {
   pg = pg.replace('<script src="kh-hap-bridge.js"></script>',
     '<script>window.KH_STORE=true;</script>\n<script src="kh-hap-bridge.js"></script>');
   if (!pg.includes('window.KH_STORE=true')) throw new Error('store 旗标注入失败');
+  /* 1.7.118：档位随包。桌面 store 的 edition 由 build-client-exe 注入，HAP store 以前没有，
+     设备上报的 edition / customer 恒为空串。这里补同一口径。 */
+  if (!pg.includes('window.KH_EDITION=')) {
+    pg = pg.replace('<script>window.KH_STORE=true;</script>',
+      '<script>window.KH_STORE=true;</script>\n' +
+      '<script>window.KH_EDITION="store";window.KH_EDITION_CUSTOMER="";</script>');
+    if (!pg.includes('window.KH_EDITION=')) throw new Error('store 档位注入失败');
+  }
   fs.writeFileSync(idxPath, pg);
   const srcJs = path.join(WWW, 'kh-src.js');
   if (fs.existsSync(srcJs)) fs.writeFileSync(srcJs, '/* store: 影视仓解析器已剔除 */\n');

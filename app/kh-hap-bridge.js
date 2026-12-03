@@ -198,4 +198,93 @@
     pick: function () { return callLocal('pickVideo'); },
     scanDir: function () { return callLocal('pickVideos'); }
   };
+
+  /* F07 DLNA 投屏：原生侧做 SSDP 发现 + AVTransport 推送，网页侧包成与桌面 khCast 同形的 Promise。
+     detect 同步探测；discover / cast 原生异步办事，结果经 __KH_CAST_EVT 按事件类型收口。 */
+  var castWait = {};
+  window.__KH_CAST_EVT = function (evt) {
+    try {
+      if (!evt) { return; }
+      var cb = castWait[evt.type];
+      if (cb) { delete castWait[evt.type]; cb(evt); }
+    } catch (e) { /* 单个回调异常不影响其它 */ }
+  };
+  function callCastWait(type, method, arg, timeout) {
+    return new Promise(function (resolve) {
+      if (!has(method)) { resolve({ ok: false, reason: '当前设备没有投屏桥' }); return; }
+      var done = false;
+      function finish(v) { if (!done) { done = true; resolve(v); } }
+      var r = null;
+      try {
+        r = parse(window.KHHap[method](arg), null);
+      } catch (e) {
+        finish({ ok: false, reason: (e && e.message) || String(e) });
+        return;
+      }
+      if (!r || !r.ok) { finish({ ok: false, reason: (r && r.reason) || '投屏桥调用失败' }); return; }
+      castWait[type] = function (evt) {
+        finish(evt);
+      };
+      setTimeout(function () {
+        if (castWait[type]) { delete castWait[type]; }
+        finish({ ok: false, reason: '投屏响应超时（设备未回包）' });
+      }, timeout || 8000);
+    });
+  }
+  window.khCast = {
+    detect: function () {
+      if (!has('castDetect')) { return P({ supported: false, reason: '当前设备没有投屏桥' }); }
+      return P(parse(window.KHHap.castDetect(), { supported: false }));
+    },
+    discover: function (opt) {
+      var t = (opt && opt.timeout) || 3200;
+      return callCastWait('discover', 'castDiscover', String(t), Math.max(t + 2000, 6000));
+    },
+    cast: function (arg) {
+      return callCastWait('cast', 'castCast', JSON.stringify(arg || {}), 8000);
+    }
+  };
+
+  /* F12 局域网收文件：原生起本机 HTTP 上传页；start 返回访问地址，收到文件经订阅回调推送。 */
+  var uploadReady = null;
+  var uploadSubs = [];
+  window.__KH_UPLOAD_EVT = function (evt) {
+    try {
+      if (!evt) { return; }
+      if (evt.type === 'upload-ready' && uploadReady) {
+        var cb = uploadReady; uploadReady = null; cb(evt);
+      } else if (evt.type === 'upload-file') {
+        for (var i = 0; i < uploadSubs.length; i++) {
+          try { uploadSubs[i](evt); } catch (e) { }
+        }
+      }
+    } catch (e) { }
+  };
+  window.khUpload = {
+    start: function () {
+      return new Promise(function (resolve) {
+        if (!has('uploadStart')) { resolve({ ok: false, reason: '当前设备没有收文件桥' }); return; }
+        var r = parse(window.KHHap.uploadStart(), null);
+        if (!r || !r.ok) { resolve({ ok: false, reason: (r && r.reason) || '上传服务启动失败' }); return; }
+        uploadReady = function (evt) { resolve(evt); };
+        setTimeout(function () {
+          if (uploadReady) { uploadReady = null; }
+          resolve({ ok: false, reason: '上传服务地址获取超时' });
+        }, 6000);
+      });
+    },
+    stop: function () {
+      if (!has('uploadStop')) { return P({ ok: false }); }
+      try { window.KHHap.uploadStop(); } catch (e) { }
+      return P({ ok: true });
+    },
+    onReceive: function (cb) {
+      if (typeof cb !== 'function') { return function () { }; }
+      uploadSubs.push(cb);
+      return function () {
+        var i = uploadSubs.indexOf(cb);
+        if (i >= 0) { uploadSubs.splice(i, 1); }
+      };
+    }
+  };
 })();

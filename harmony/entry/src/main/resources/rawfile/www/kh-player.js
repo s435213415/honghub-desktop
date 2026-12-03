@@ -644,15 +644,23 @@ function armWatchdog(s){
 function failReasonText(){
   var v = els.video;
   var code = state.lastVideoErr || (v && v.error ? v.error.code : 0);
+  var src = '';
+  try{ src = String((v && (v.currentSrc || v.src)) || state.curUrl || ''); }catch(e){}
+  var isLocalSrc = /^(file|docs):/i.test(src);
+  var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
   var r = '';
-  if(typeof navigator !== 'undefined' && navigator.onLine === false) r = 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试';
-  else if(code === 1) r = 'E-ABORT · 播放被中断（页面切换或线路中止）：点重试继续播放';
-  else if(code === 2) r = 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
-  else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
+  /* 2026-12-02：以前 offline 排最前，设备端没连外网时任何失败都写成 E-OFFLINE，
+     连本机坏文件（code 4 MEDIA_ERR_SRC_NOT_SUPPORTED）也被标成「离线」，误导排查。
+     改为先按错误码判，只有网络类失败（code 0/2）或无其它线索时才落到 E-OFFLINE；
+     本机 file:/docs: 源一律不算断网。 */
+  if(code === 1) r = 'E-ABORT · 播放被中断（页面切换或线路中止）：点重试继续播放';
   else if(code === 4) r = 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换台并等中枢换源';
+  else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
+  else if(code === 2) r = offline ? 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试' : 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
   else if(state.lastHlsErr === 'networkError') r = 'E-HLS-NET · 直播分片拉取失败：源站不稳定，点重试或换台';
   else if(state.lastHlsErr === 'mediaError') r = 'E-HLS-MEDIA · 分片解码异常：点重试自动降档恢复';
   else if(state.watchdogFired > 0) r = 'E-TIMEOUT · 全部线路加载超时：网络慢或源站限速，点重试，或稍后再看';
+  else if(offline && !isLocalSrc) r = 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试';
   else r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台，中枢会自动收到失败上报并换源';
   try{ khPlayLog(code, r, v); }catch(e){}
   return r;

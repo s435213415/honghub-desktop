@@ -627,9 +627,12 @@ function issueFileName(ext){
    默认端点由发版流水线写入 ISSUE_REMOTE_DEFAULT；用户可在问题中心改成自己的接口。
    只上报脱敏摘要 + 匿名设备 ID，本地完整记录始终保留，可随时暂停。 */
 var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
-var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || 'http://192.168.188.152:8787'; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
+var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || 'http://192.168.1.5:8787'; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
 window.KH_HARMONY = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
+/* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
+   口令统一读 kh_access_token，与 kh-core 的 khFetch 同源；本机回环模式为空，不影响使用。 */
+function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || ''; }catch(e){ return ''; } }
 function issueRemoteCfg(){
   var c = getStore(ISSUE_REMOTE_KEY, null);
   if(!c || typeof c !== 'object') c = {};
@@ -641,8 +644,11 @@ function issueRemoteCfg(){
     /* url：用户手填的优先；否则用清单下发的（1.7.106：客户版也收）。开发端没人下发时回落同源
        /api/report；客户版不回落——空着比指向本机自己更清楚，点了开关会提示「请先填写远程收集地址」，
        不会白攒一堆「上次失败」。商店变体只认用户手填，不接受任何预置/下发地址。 */
+    /* KH_REPORT_HUB：仅自测/开发构建由打包链注入的局域网中枢端点（如 http://192.168.1.5:8787/api/report），
+       对外客户/私发/商店包不注入该旗标，回落下面的默认口径；商店变体一律只认手填、不接受预置端点。 */
     url: (typeof c.url === 'string' && /^https?:\/\//i.test(c.url)) ? c.url
        : (window.KH_STORE ? ''
+          : (typeof window.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(window.KH_REPORT_HUB)) ? window.KH_REPORT_HUB
           : (/^https?:\/\//i.test(ISSUE_REMOTE_DEFAULT) ? ISSUE_REMOTE_DEFAULT
              : (window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT))),
     lastAt: c.lastAt || 0, sent: c.sent || 0, fails: c.fails || 0,
@@ -724,6 +730,8 @@ function issueRemoteSend(manual){
     schema:1, app:'HongHubMovie', deviceId:issueDeviceId(),
     version:(window.KH_DEVICE && window.KH_DEVICE.appVersion) || '?',
     device:issueDevice(), sentAt:at,
+    edition:String(window.KH_EDITION || ''),
+    customer:String(window.KH_EDITION_CUSTOMER || ''),
     summary:{total:issueTotalCount(), day:issueStats().day,
              channels:LIVE_CHANNELS.length, platforms:BUILTIN_SITES.length,
              manifest:m.v || 0, good:st.good, bad:st.bad},
@@ -731,16 +739,19 @@ function issueRemoteSend(manual){
   });
   window.KH_REMOTE_PENDING_N = inc.length;
   if(manual) toast('正在上报 ' + inc.length + ' 条问题摘要…');
-  /* 真机走原生 HTTP，避免 file:// 页面的 CORS / 混合内容限制 */
+  /* 真机走原生 HTTP，避免 file:// 页面的 CORS / 混合内容限制；口令一并交给原生，否则中枢 401 */
+  var _tk = issueAccessToken();
   if(window.KaihongBridge && typeof window.KaihongBridge.reportIssues === 'function'){
-    try{ window.KaihongBridge.reportIssues(c.url, body); return; }
+    try{ window.KaihongBridge.reportIssues(c.url, body, _tk); return; }
     catch(e){ issueRemoteFail('原生通道不可用，改用网页通道'); }
   }
   try{
     var ac = (typeof AbortController === 'function') ? new AbortController() : null;
     var tm = ac ? setTimeout(function(){ try{ ac.abort(); }catch(e){} }, 8000) : null;
+    var hdr = {'Content-Type':'application/json'};
+    if(_tk) hdr['X-KH-Access-Token'] = _tk;
     fetch(c.url, {method:'POST', cache:'no-store', signal: ac ? ac.signal : undefined,
-      headers:{'Content-Type':'application/json'}, body:body})
+      headers:hdr, body:body})
       .then(function(r){
         if(tm) clearTimeout(tm);
         if(!r.ok) throw new Error('HTTP ' + r.status);
