@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server/server.js",
     "desktop": "node server/server.js",
-    "build:app": "python build_desktop.py",
+    "build:app": "node scripts/run-python.js build_desktop.py",
     "pack": "node scripts/build-exe.js && node scripts/auto-release.js",
     "docs:desktop": "node scripts/desktop-docs.js",
     "docs:index": "node scripts/desktop-handover.js",

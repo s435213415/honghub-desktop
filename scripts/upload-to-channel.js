@@ -39,7 +39,8 @@ function findSecrets() {
 }
 const SECRETS = findSecrets();
 const ENDPOINT_FILE = path.join(ROOT, 'server', 'public-endpoint.json');
-const CURRENT_URL = 'C:/Users/admin/HongHubServer/current-url.txt';
+const CURRENT_URL = process.env.KH_CURRENT_URL_FILE ||
+  path.join(require('os').homedir(), 'HongHubServer', 'current-url.txt');
 
 function arg(name, def) {
   const i = process.argv.indexOf('--' + name);

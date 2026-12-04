@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """更新可配置项看板到 v1.7.94：改 14 项状态、重算 meta、追加批次"""
 import json
+import os
 
-P = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·可配置项看板.html'
+P = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·可配置项看板.html')
 html = open(P, encoding='utf-8').read()
 
 key = 'var DATA = '

@@ -12,7 +12,10 @@ const ROOT = path.join(__dirname, '..', '..');
    只认 ROOT/.env 会让每次出包都卡在「缺少 OH_KEY_PWD」。 */
 function envCandidates() {
   const home = os.homedir();
-  const list = [path.join(ROOT, '.env'), path.join(ROOT, '..', 'HongHubMovie', '.env')];
+  /* KH_ENV_FILE 显式指定优先级最高：跨平台机器上不再依赖 WorkBuddy 的目录布局。 */
+  const list = [];
+  if (process.env.KH_ENV_FILE) list.push(process.env.KH_ENV_FILE);
+  list.push(path.join(ROOT, '.env'), path.join(ROOT, '..', 'HongHubMovie', '.env'));
   try {
     for (const d of fs.readdirSync(path.join(home, 'WorkBuddy')) .sort().reverse()) {
       list.push(path.join(home, 'WorkBuddy', d, 'HongHubMovie', '.env'));
@@ -63,7 +66,10 @@ function findHdc() {
   const home = os.homedir();
   const bases = [
     process.env.OH_SDK_HOME, process.env.OHOS_SDK_HOME, process.env.HOS_SDK_HOME,
+    process.env.OH_TOOLCHAIN,
     path.join(home, 'Desktop', 'command-line-tools'),
+    path.join(home, 'command-line-tools'),
+    path.join('/opt', 'ohos', 'command-line-tools'),
     path.join(ROOT, '..', 'command-line-tools'),
     path.join(home, 'AppData', 'Local', 'Huawei', 'Sdk', 'command-line-tools'),
     path.join(home, 'AppData', 'Local', 'OpenHarmony', 'Sdk'),
@@ -90,12 +96,18 @@ function findHdc() {
    优先级：显式 PYTHON_BIN > 系统 PATH(python/py) > 本机稳定 runtime > WorkBuddy 私有。
    返回绝对路径（存在即返回），找不到时回退 'python' 让调用方明确报错。 */
 function findPython() {
-  const explicit = process.env.PYTHON_BIN;
-  if (explicit && fs.existsSync(explicit)) return explicit;
+  /* 显式配置优先。KH_PYTHON 给跨平台使用，PYTHON_BIN 保留旧调用方兼容。 */
+  for (const key of ['KH_PYTHON', 'PYTHON_BIN']) {
+    const v = process.env[key];
+    if (!v) continue;
+    if (fs.existsSync(v)) return v;
+    return v; // 显式配置即使当前不存在也交给调用方明确报错，不偷偷回落
+  }
   const home = os.homedir();
   const candidates = [
     path.join(home, 'HongHubServer', 'runtime', 'python', 'python.exe'),
-    path.join(home, 'HongHubTools', 'python', 'python.exe')
+    path.join(home, 'HongHubTools', 'python', 'python.exe'),
+    path.join(home, 'HongHubTools', 'python', 'bin', 'python3')
   ];
   try {
     for (const d of fs.readdirSync(path.join(home, '.workbuddy', 'binaries', 'python', 'versions')).sort().reverse()) {
@@ -103,15 +115,15 @@ function findPython() {
     }
   } catch (e) {}
   for (const p of candidates) if (fs.existsSync(p)) return p;
-  // PATH 探测（当前 shell 有 python 时）
-  for (const cmd of ['python', 'py']) {
+  /* POSIX 优先 python3：很多 Linux / KaihongOS 已不再提供 python 命令。 */
+  for (const cmd of ['python3', 'python', 'py']) {
     const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8', timeout: 4000, windowsHide: true });
     if (!probe.error && probe.status === 0) {
       const first = String(probe.stdout || '').split(/\r?\n/).map(s => s.trim()).find(Boolean);
       if (first && fs.existsSync(first)) return first;
     }
   }
-  return 'python'; // 兜底，调用方会因找不到而报明确错
+  return 'python3'; /* 兜底命令名；调用方 spawn 失败会明确报错 */
 }
 
 module.exports = { ROOT, loadEnv, apply, findHdc, findPython };

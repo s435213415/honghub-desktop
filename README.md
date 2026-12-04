@@ -99,7 +99,7 @@ Desktop\
 - 签名链固定在 `harmony/signing/`：`sign-keys/app-key.p12`、`profile-key.p12`、`ca.p12`、`app-chain.pem`、`app.p7b`、`profile-chain.pem`、`outprofile.p7b`、`outCertChain.cer`。
 - 口令**只从环境变量**读取：`.env` 的 `OH_KEY_PWD`，源码内无明文。
 - 每次出开发端包，`build-dev-package.js` 自动把整棵 `keys/` 复制到 `鸿汇影·开发端_v<版本>\签名密钥\`，并生成 `说明.txt`、`签名口令.txt`、`密钥与口令清单_v<版本>.txt`。
-- 签名工具链：`C:\Users\admin\Desktop\软件开发工具\command-line-tools`（`sdk\26.0.1\toolchains\lib\hap-sign-tool.jar` + `tool\jre\bin\java.exe`）；`harmony/signing/resign_hap.py` 已按该布局搜索 JRE / jar。
+- 签名工具链：优先读 `OH_SDK_HOME` / `OH_TOOLCHAIN` / `JAVA_HOME`；未配置时按 `~/Desktop/command-line-tools` 等常见布局搜索 JRE / jar。`harmony/signing/resign_hap.py` 已支持跨平台路径。
 - **纪律**：私钥 / 证书 / profile / 口令**只留在本地开发端交付夹**，绝不进客户成品、不进下发通道、不进任何代码仓库；重签 HAP 使用环境变量传口令。
 
 ## 八、下发通道（只发客户成品）
@@ -110,7 +110,7 @@ Desktop\
 | Windows 免安装 | `鸿汇影免安装 <版本>.zip`（站点用 `.bin` 别名） | 解压即用，不写注册表 |
 | 深开鸿 | `HongHubMovie.hap`（已重签） | 系统安装器 / `hdc` 安装 |
 
-镜像站：`C:\Users\admin\HongHubServer\site`（`serve.py` 监听 `127.0.0.1:8099`），`remote-manifest.json` 与桌面客户成品夹保持同版本、同哈希；公网站点走 `KH_DEPLOY_CMD` + `KH_PUBLIC_BASE_URL`。
+镜像站：默认 `~/HongHubServer/site`，可由 `KH_MIRROR_DIR` 覆盖（`serve.py` 监听 `127.0.0.1:8099`），`remote-manifest.json` 与桌面客户成品夹保持同版本、同哈希；公网站点走 `KH_DEPLOY_CMD` + `KH_PUBLIC_BASE_URL`。
 
 **下发只允许客户成品**：开发端 exe、签名私钥、运维口令一律不上传。
 

@@ -14,7 +14,7 @@
  *       node scripts/publish-free.js --json     # 机器可读摘要
  *
  * 零积分原理：
- *   成品写到本机 C:\Users\admin\HongHubServer\site（本地文件写入，无平台 API 消耗），
+ *   成品写到本机镜像站（默认 ~/HongHubServer/site，可由 KH_MIRROR_DIR 覆盖；本地文件写入，无平台 API 消耗），
  *   8099 提供服务，Cloudflare 隧道（current-url.txt）把本机端口暴露成公网 https 直链。
  *   公网下载走隧道流量，不走 WorkBuddy Sites 发布能力，因此不消耗积分。
  *

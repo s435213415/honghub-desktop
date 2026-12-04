@@ -19,7 +19,7 @@ const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const CLIENT = path.join(DIST, 'client');
-const DESK = path.join(process.env.USERPROFILE || 'C:\\Users\\admin', 'Desktop');
+const DESK = process.env.KH_DESKTOP_DIR || path.join(require('os').homedir(), 'Desktop');
 const ARCHIVE = path.join(DESK, '鸿汇影·历史归档');
 const DOCS = path.join(DESK, '鸿汇影·文档资料');
 

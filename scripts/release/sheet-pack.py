@@ -3,9 +3,10 @@
    目标口径：81 已实现 / 0 部分已有 / 0 待做"""
 import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+import os
 
-SRC = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·客户端可配置项清单_v1.7.93.xlsx'
-DST = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·客户端可配置项清单_v1.7.94.xlsx'
+SRC = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·客户端可配置项清单_v1.7.93.xlsx')
+DST = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·客户端可配置项清单_v1.7.94.xlsx')
 
 UPD = {
     37: ('已实现', 'kh_net_family / kh_dns', 'auto / 空',

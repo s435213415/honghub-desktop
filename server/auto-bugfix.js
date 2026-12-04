@@ -26,6 +26,7 @@ const os = require('os');
 const vm = require('vm');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const env = require('../scripts/lib/env');
 
 const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'app', 'index.html');
@@ -63,10 +64,7 @@ function pageModuleFiles(p) {
 }
 function harmonyText() { return pageText(HARMONY); }
 function pythonExe() {
-  const c = [process.env.KH_PYTHON, path.join(ROOT, '..', 'HongHubServer', 'runtime', 'python', 'python.exe'),
-    'C:\\Users\\admin\\HongHubServer\\runtime\\python\\python.exe'];
-  for (const x of c) { try { if (x && fs.existsSync(x)) return x; } catch (e) {} }
-  return process.platform === 'win32' ? 'python' : 'python3';
+  return env.findPython();
 }
 
 let running = false;

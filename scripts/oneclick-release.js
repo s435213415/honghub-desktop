@@ -39,8 +39,13 @@ const ENV = Object.assign({}, process.env, {
   ELECTRON_BUILDER_BINARIES_MIRROR: 'https://registry.npmmirror.com/-/binary/electron-builder-binaries/',
   ELECTRON_MIRROR: 'https://registry.npmmirror.com/-/binary/electron/'
 });
-// 签名口令与 PATH 兜底（Windows 上直接双击 cmd 时 PATH 常常没有 System32）
-ENV.PATH = 'C:\\Windows\\System32;C:\\Windows;C:\\Users\\admin\\Desktop\\command-line-tools\\tool\\jre\\bin;' + (process.env.PATH || '');
+// 签名口令与 PATH 兜底：仅 Windows 需要 System32 / JRE 前置；POSIX 继承原 PATH
+if (process.platform === 'win32') {
+  const jre = process.env.OH_JRE_BIN || path.join(require('os').homedir(), 'Desktop', 'command-line-tools', 'tool', 'jre', 'bin');
+  ENV.PATH = ['C:\\Windows\\System32', 'C:\\Windows', jre, process.env.PATH || ''].join(';');
+} else {
+  ENV.PATH = process.env.PATH || '';
+}
 try { require('./lib/env').apply(); } catch (e) {}
 /* ENV 在第 36 行就已快照 process.env，apply() 之后从 .env 新增的键进不来，
    子进程就永远看不到 KH_KAIHONG_PWD —— 8.2 开鸿官方重签会因此告警失败（2026-11-24 实测）。

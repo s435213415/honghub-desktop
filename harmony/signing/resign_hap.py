@@ -201,10 +201,19 @@ def find_java():
         cand = os.path.join(env, "bin", "java.exe") if os.path.isdir(env) else env
         if os.path.isfile(cand):
             return cand
-    pats = [r"C:/Users/admin/Desktop/软件开发工具/command-line-tools/tool/jre/bin/java.exe",
-            r"C:/Users/admin/Desktop/command-line-tools/tool/jre/bin/java.exe",
-            r"C:/Program Files/Java/jdk*/bin/java.exe",
-            os.path.expanduser("~") + "/toolchain/jdk*/bin/java.exe"]
+    home = os.path.expanduser("~")
+    jre_name = "java.exe" if os.name == "nt" else "java"
+    pats = []
+    toolchain = os.environ.get("OH_TOOLCHAIN", "")
+    if toolchain:
+        pats.append(os.path.join(toolchain, "bin", jre_name))
+    pats += [
+        os.path.join(home, "Desktop", "软件开发工具", "command-line-tools", "tool", "jre", "bin", "java.exe"),
+        os.path.join(home, "Desktop", "command-line-tools", "tool", "jre", "bin", "java.exe"),
+        os.path.join(home, "command-line-tools", "tool", "jre", "bin", jre_name),
+        r"C:/Program Files/Java/jdk*/bin/java.exe",
+        os.path.join(home, "toolchain", "jdk*", "bin", jre_name)
+    ]
     for pat in pats:
         hits = sorted(glob.glob(pat))
         if hits:
@@ -213,9 +222,17 @@ def find_java():
 
 
 def find_jar():
-    pats = [os.environ.get("OH_SDK_HOME", "") + "/sdk/*/toolchains/lib/hap-sign-tool.jar",
-            r"C:/Users/admin/Desktop/软件开发工具/command-line-tools/sdk/*/toolchains/lib/hap-sign-tool.jar",
-            r"C:/Users/admin/Desktop/command-line-tools/sdk/*/toolchains/lib/hap-sign-tool.jar"]
+    home = os.path.expanduser("~")
+    pats = []
+    sdk_home = os.environ.get("OH_SDK_HOME", "")
+    if sdk_home:
+        pats.append(os.path.join(sdk_home, "sdk", "*", "toolchains", "lib", "hap-sign-tool.jar"))
+    pats += [
+        os.path.join(home, "Desktop", "软件开发工具", "command-line-tools", "sdk", "*", "toolchains", "lib", "hap-sign-tool.jar"),
+        os.path.join(home, "Desktop", "command-line-tools", "sdk", "*", "toolchains", "lib", "hap-sign-tool.jar"),
+        os.path.join(home, "command-line-tools", "sdk", "*", "toolchains", "lib", "hap-sign-tool.jar"),
+        os.path.join("/opt", "ohos", "command-line-tools", "sdk", "*", "toolchains", "lib", "hap-sign-tool.jar")
+    ]
     for pat in pats:
         hits = sorted(glob.glob(pat))
         if hits:
@@ -263,12 +280,19 @@ def find_hvigorw():
     if env_hv and os.path.isfile(env_hv):
         return env_hv
     home = os.path.expanduser("~")
-    for p in (
-        os.path.join(home, "Desktop", "软件开发工具", "command-line-tools", "bin", "hvigorw.bat"),
-        os.path.join(home, "Desktop", "command-line-tools", "bin", "hvigorw.bat"),
-        os.path.join(home, "Desktop", "开发工具", "command-line-tools", "bin", "hvigorw.bat"),
+    hv_name = "hvigorw.bat" if os.name == "nt" else "hvigorw"
+    cands = [
+        os.path.join(home, "Desktop", "软件开发工具", "command-line-tools", "bin", hv_name),
+        os.path.join(home, "Desktop", "command-line-tools", "bin", hv_name),
+        os.path.join(home, "Desktop", "开发工具", "command-line-tools", "bin", hv_name),
+        os.path.join(home, "command-line-tools", "bin", hv_name),
+        os.path.join("/opt", "ohos", "command-line-tools", "bin", hv_name),
         r"C:\Program Files\Huawei\command-line-tools\bin\hvigorw.bat",
-    ):
+    ]
+    toolchain = os.environ.get("OH_TOOLCHAIN", "")
+    if toolchain:
+        cands.insert(0, os.path.join(toolchain, "bin", hv_name))
+    for p in cands:
         if os.path.isfile(p):
             return p
     for d in os.environ.get("PATH", "").split(os.pathsep):

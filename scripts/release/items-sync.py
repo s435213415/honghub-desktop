@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 import json, openpyxl
-X = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·客户端可配置项清单_v1.7.94.xlsx'
-J = r'C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop\scripts\config-items.json'
+import os
+X = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·客户端可配置项清单_v1.7.94.xlsx')
+J = os.path.join(os.environ.get('KH_PROJECT_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'scripts', 'config-items.json')
 wb = openpyxl.load_workbook(X)
 ws = wb['可配置项清单']
 print('HEAD:', [ws.cell(1, c).value for c in range(1, 15)])

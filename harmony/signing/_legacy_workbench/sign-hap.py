@@ -41,7 +41,7 @@ import datetime
 PROJ = os.environ.get("OH_PROJECT", os.path.dirname(os.path.abspath(__file__)))
 SDK = os.environ.get("OH_SDK_HOME", "")
 # TOOLCHAIN 默认: OH_TOOLCHAIN 优先; 否则沿用本机已知 toolchain 目录(若存在); 再不行则留空交给自动探测
-_default_tc = r"C:/Users/admin/WorkBuddy/2026-11-12-16-34-57/toolchain"
+_default_tc = os.path.join(os.path.expanduser("~"), "WorkBuddy", "2026-11-12-16-34-57", "toolchain")
 TOOLCHAIN = os.environ.get("OH_TOOLCHAIN", _default_tc if os.path.isdir(_default_tc) else "")
 PWD = os.environ.get("OH_KEY_PWD", "OpenHarmony123")
 CA_SUBJECT = "C=CN,O=OpenHarmony,OU=OpenHarmony Community,CN=OH Local Debug CA"

@@ -101,7 +101,7 @@ const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).dig
     // 三件成品哈希 vs 客户下载说明基线
     const base = path.join(ROOT, '..', '..', '..');
     const dlCandidates = [
-      path.join(process.env.USERPROFILE || 'C:/Users/admin', 'Desktop'),
+      process.env.KH_DESKTOP_DIR || path.join(require('os').homedir(), 'Desktop'),
       path.join(ROOT, 'dist')
     ];
     let baseTxt = null;

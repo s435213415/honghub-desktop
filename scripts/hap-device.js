@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const env = require('./lib/env');
 
 const ROOT = path.join(__dirname, '..');
 const ARG = process.argv.slice(2);
@@ -22,21 +23,12 @@ const BUNDLE = 'com.honghub.harmony';
 const ABILITY = 'EntryAbility';
 const SHOT_DIR = path.join(ROOT, 'dist', '_device-shots');
 
-const HDC_CANDIDATES = [
-  'hdc',
-  'C:/Users/admin/Desktop/command-line-tools/sdk/26.0.1/toolchains/hdc.exe',
-  'C:/Users/admin/Desktop/command-line-tools/sdk/default/openharmony/toolchains/hdc.exe'
-];
+/* hdc 候选统一交给 scripts/lib/env.js：KH_HDC > PATH > OH_SDK_HOME / 平台默认路径 */
 function findHdc() {
-  for (const c of HDC_CANDIDATES) {
-    if (c === 'hdc') {
-      const r = spawnSync('hdc', ['-v'], { encoding: 'utf8', shell: true });
-      if (r.status === 0 && (r.stdout || '').length) return { cmd: 'hdc', via: 'PATH' };
-      continue;
-    }
-    if (fs.existsSync(c)) return { cmd: c, via: c };
-  }
-  return null;
+  const cmd = env.findHdc();
+  const r = spawnSync(cmd, ['-v'], { encoding: 'utf8', timeout: 5000 });
+  if (r.error || r.status !== 0) return null;
+  return { cmd, via: cmd };
 }
 
 const ok = (s) => console.log('  [PASSED] ' + s);

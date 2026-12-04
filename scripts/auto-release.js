@@ -3,7 +3,7 @@
 /* 鸿汇影 · 全自动出包后同步（一条命令干完，不需要手点）
    1) 读 dist 最新产物与版本（真相源 dist/remote-manifest.json）
    2) 补齐 dist/public 发布目录（exe / 免安装 bin / hap / app-page / manifest / latest.yml）
-   3) 同步本机常驻镜像站（默认 C:\Users\admin\HongHubServer\site，可用 KH_MIRROR_DIR 覆盖）
+   3) 同步本机常驻镜像站（默认 ~/HongHubServer/site，可用 KH_MIRROR_DIR 覆盖）
    4) 更新桌面「客户成品」「开发端」两个文件夹，旧版本自动进历史归档
    5) 重新生成客户下载说明（含真实哈希），生成开发端版本说明模板
    用法：node scripts/auto-release.js [--no-desktop] [--no-mirror]
@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const PUB = path.join(DIST, 'public');
-const MIRROR = process.env.KH_MIRROR_DIR || 'C:\\Users\\admin\\HongHubServer\\site';
+const MIRROR = process.env.KH_MIRROR_DIR || path.join(require('os').homedir(), 'HongHubServer', 'site');
 const DESKTOP = process.env.KH_DESKTOP_DIR || path.join(require('os').homedir(), 'Desktop');
 const DRY = process.argv.includes('--dry');
 const NO_DESKTOP = process.argv.includes('--no-desktop');

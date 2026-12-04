@@ -137,7 +137,7 @@ function syncSigningKeys() {
   } catch (e) { /* 用默认口令 */ }
   let token = '';
   for (const p of [path.join(ROOT, 'server', 'data', 'access-token.txt'),
-                   'C:\\Users\\admin\\HongHub-Dev\\resources\\app\\server\\data\\access-token.txt']) {
+                   path.join(os.homedir(), 'HongHub-Dev', 'resources', 'app', 'server', 'data', 'access-token.txt')]) {
     try { token = fs.readFileSync(p, 'utf8').trim(); if (token) break; } catch (e) {}
   }
   fs.writeFileSync(path.join(dst, '签名口令.txt'), 'OH_KEY_PWD=' + pwd + '\r\nkeyAlias=app-key / profile-key\r\n');
@@ -150,7 +150,7 @@ function syncSigningKeys() {
     '  app-chain.pem      应用证书链',
     '  app.p7b            应用 profile（备用 outprofile.p7b）',
     '口令：见同目录「签名口令.txt」或工程根 .env 的 OH_KEY_PWD。',
-    '命令行工具：C:\\Users\\admin\\Desktop\\软件开发工具\\command-line-tools',
+    '命令行工具：' + (process.env.OH_SDK_HOME || path.join(os.homedir(), 'Desktop', '软件开发工具', 'command-line-tools')),
     '  sdk\\26.0.1\\toolchains\\lib\\hap-sign-tool.jar',
     '  tool\\jre\\bin\\java.exe',
     '重签：工程根执行 python harmony\\signing\\resign_hap.py',
@@ -164,7 +164,7 @@ function syncSigningKeys() {
     '  本机：http://127.0.0.1:8787/admin',
     '  局域网：http://<本机IPv4>:8787/admin（ipconfig 查）',
     '  访问口令：' + (token || '见 server/data/access-token.txt'),
-    '  口令文件：C:\\Users\\admin\\HongHub-Dev\\resources\\app\\server\\data\\access-token.txt',
+    '  口令文件：' + path.join(os.homedir(), 'HongHub-Dev', 'resources', 'app', 'server', 'data', 'access-token.txt'),
     '  面板支持 ?token= 自动登录；本机回环可用 /api/dev/access-token 自助读取。',
     '',
     '二、鸿蒙 HAP 签名（仅开发端，绝不外发）',

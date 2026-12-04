@@ -1,6 +1,7 @@
+import os
 # -*- coding: utf-8 -*-
 """开发端文件更新说明：插入真实的 1.7.94 增量段，把原「本版增量 v1.7.94」改回 v1.7.93"""
-P = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·开发端文件更新说明.txt'
+P = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·开发端文件更新说明.txt')
 old = open(P, encoding='utf-8').read()
 
 old_head = '本版增量（v1.7.94 / #1000208，2026-11-23 · #54 关闭行为 + #32 字幕上下位置）'

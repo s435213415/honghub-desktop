@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """重写 文件导航.txt 正文为 1.7.94 现状，保留顶部自动块"""
 import hashlib, os
+import os
 
 DESK = os.path.join(os.path.expanduser('~'), 'Desktop')
 DOC = os.path.join(DESK, '鸿汇影·文档资料')
 NAV = os.path.join(DOC, '鸿汇影·文件导航.txt')
-ROOT = r'C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop'
+ROOT = os.environ.get('KH_PROJECT_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 n_docs = len([f for f in os.listdir(DOC) if os.path.isfile(os.path.join(DOC, f))])
 
 

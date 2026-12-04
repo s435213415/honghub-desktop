@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'app');
 const WWW = path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'resources', 'rawfile', 'www');
 const DIST = path.join(ROOT, 'dist');
-const PY = process.env.KH_PYTHON || 'C:\\Users\\admin\\HongHubServer\\runtime\\python\\python.exe';
+const PY = require('./lib/env').findPython();
 const log = (...a) => console.log(...a);
 if (!fs.existsSync(WWW)) { console.error('www 目录不存在'); process.exit(1); }
 

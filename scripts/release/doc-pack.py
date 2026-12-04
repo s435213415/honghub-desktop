@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """写 1.7.94 更新日志与文档索引（哈希现算，不手抄）"""
 import hashlib, os
+import os
 
-ROOT = r'C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop'
-DOC = r'C:\Users\admin\Desktop\鸿汇影·文档资料'
+ROOT = os.environ.get('KH_PROJECT_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DOC = os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料')
 V = '1.7.94'
 CODE = '1000208'
 DEVCODE = '1000308'

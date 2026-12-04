@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import openpyxl, json
-P = r'C:\Users\admin\Desktop\鸿汇影·文档资料\鸿汇影·客户端可配置项清单_v1.7.93.xlsx'
+import os
+P = os.path.join(os.environ.get('KH_DOC_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop', '鸿汇影·文档资料'), '鸿汇影·客户端可配置项清单_v1.7.93.xlsx')
 wb = openpyxl.load_workbook(P)
 ws = wb['可配置项清单']
 print('rows', ws.max_row, 'cols', ws.max_column)

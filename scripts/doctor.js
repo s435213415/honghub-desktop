@@ -20,6 +20,7 @@ const add = (level, item, detail) => rows.push({ level, item, detail });
 const ok = (i, d) => add('OK', i, d);
 const warn = (i, d) => add('WARN', i, d);
 const err = (i, d) => add('ERR', i, d);
+const skip = (i, d) => add('SKIP', i, d); /* 平台不适用，不是缺配置 */
 
 function versionOf(bin, args) {
   const r = spawnSync(bin, args || ['--version'], { encoding: 'utf8', timeout: 8000 });
@@ -37,8 +38,9 @@ function size(file) { try { return fs.statSync(file).size; } catch (e) { return 
 
 // —— 运行时 ——
 ok('Node.js', process.version);
-const pyVer = versionOf(process.env.PYTHON_BIN || 'python', ['--version']);
-pyVer ? ok('Python', pyVer) : err('Python', '未找到，HAP 注入与影站同步不可用');
+const pyBin = env.findPython();
+const pyVer = versionOf(pyBin, ['--version']);
+pyVer ? ok('Python', pyVer + ' · ' + pyBin) : err('Python', '未找到，HAP 注入与影站同步不可用（可设 KH_PYTHON）');
 const javaVer = versionOf('java', ['-version']);
 javaVer ? ok('Java', javaVer) : warn('Java', 'PATH 中未找到；签名脚本会自动探测 toolchain/JDK8');
 const hdc = env.findHdc();
@@ -121,10 +123,14 @@ ok('dist 体积', (distBytes / 1024 / 1024).toFixed(0) + ' MB（历史 exe/zip �
 // —— 可插拔外部能力 ——
 const csc = process.env.WIN_CSC_FILE || CFG.WIN_CSC_FILE;
 const selfCert = path.join(ROOT, 'certs', 'codesign-selftest.pfx');
-csc && fs.existsSync(csc) ? ok('Windows 代码签名', '证书已配置') :
-  warn('Windows 代码签名', fs.existsSync(selfCert)
-    ? '仅本地自签测试证书（sign:test 链路已通过）；正式分发仍需商业 CA 证书，出包将 SKIP'
-    : '未配置 WIN_CSC_FILE，出包将 SKIP（SmartScreen 可能拦截）');
+if (process.platform !== 'win32') {
+  skip('Windows 代码签名', '非 Windows 平台不适用；Windows 出包请交给 CI windows-latest');
+} else {
+  csc && fs.existsSync(csc) ? ok('Windows 代码签名', '证书已配置') :
+    warn('Windows 代码签名', fs.existsSync(selfCert)
+      ? '仅本地自签测试证书（sign:test 链路已通过）；正式分发仍需商业 CA 证书，出包将 SKIP'
+      : '未配置 WIN_CSC_FILE，出包将 SKIP（SmartScreen 可能拦截）');
+}
 const pub = process.env.KH_PUBLISH_BUCKET || CFG.KH_PUBLISH_BUCKET;
 // 站点模式：随包携带的非敏感端点配置，无需对象存储凭证也能让客户端拿到公网更新
 let site = null;
@@ -153,7 +159,7 @@ function finish() {
   } else {
     console.log('\n=== 环境体检 ===');
     for (const r of rows) console.log('  [' + r.level.padEnd(4) + '] ' + r.item + ' — ' + r.detail);
-    console.log('\n汇总：OK ' + (counts.OK || 0) + ' · WARN ' + (counts.WARN || 0) + ' · ERR ' + (counts.ERR || 0));
+    console.log('\n汇总：OK ' + (counts.OK || 0) + ' · WARN ' + (counts.WARN || 0) + ' · SKIP ' + (counts.SKIP || 0) + ' · ERR ' + (counts.ERR || 0));
   }
   process.exit(counts.ERR ? 1 : 0);
 }

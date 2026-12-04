@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """1.7.94 桌面交付夹补齐：客户成品 12 件 / 开发端 14 项（幂等，可重复跑）"""
 import hashlib, os, shutil
+import os
 
-ROOT = r'C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop'
+ROOT = os.environ.get('KH_PROJECT_ROOT') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESK = os.path.join(os.path.expanduser('~'), 'Desktop')
 CLI = os.path.join(DESK, '鸿汇影·客户成品_v1.7.94')
 DEV = os.path.join(DESK, '鸿汇影·开发端_v1.7.94')
