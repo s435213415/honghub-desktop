@@ -1494,11 +1494,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-03T08:46:15.604Z",
+    "generatedAt": "2026-12-05T04:43:52.895Z",
     "latest": {
-      "versionName": "1.7.118",
-      "versionCode": 1000232,
-      "publishedAt": "2026-12-03T08:46:15.604Z",
+      "versionName": "1.7.119",
+      "versionCode": 1000233,
+      "publishedAt": "2026-12-05T04:43:52.895Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",

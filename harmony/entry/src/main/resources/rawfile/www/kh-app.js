@@ -903,7 +903,7 @@ document.querySelector('.player-ctrl').addEventListener('click', function(e){
   else if(c === 'quality') cycleQuality();
   else if(c === 'downgrade') khDowngradeLevel();
   else if(c === 'subtitle') khSubtitleOn();
-  else if(c === 'sub-translate') khTranslateSub();
+  else if(c === 'sub-translate') khSubTransClick();
   else if(c === 'audiotrack') khCycleAudioTrack();
   else if(c === 'shot') khCaptureShot();
   else if(c === 'watchlater') toggleWatchLater();
@@ -1379,7 +1379,7 @@ setDiag('state','ready');
 (function () {
   if (!window.KH_HARMONY) return;
   var KH_HUB_DEFAULT = 'http://192.168.1.5:8787';
-  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://192.168.1.5:8788", "http://192.168.1.5:8890", "http://172.20.240.1:8787", "http://172.20.240.1:8788", "http://172.20.240.1:8890"];   // 构建时写入的本机所有可达地址
+  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://192.168.1.5:8788", "http://192.168.1.5:8890", "http://172.19.112.1:8787", "http://172.19.112.1:8788", "http://172.19.112.1:8890"];   // 构建时写入的本机所有可达地址
   var KH_HUB = (function () {
     try { return (localStorage.getItem('khHub') || KH_HUB_DEFAULT || '').replace(/\/+$/, ''); }
     catch (e) { return (KH_HUB_DEFAULT || ''); }
@@ -1794,7 +1794,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000232;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000233;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
@@ -1904,7 +1904,7 @@ function khShowUpdateBanner(lat) {
 /* 功能快照：发版时由 harmony/build_hap.py 注入真实功能清单，
    开发者端 / 深开鸿设备端即使中枢离线也能看到自动添加的新功能；在线清单随后覆盖。 */
 var KH_FEATURE_SNAPSHOT = [{"id": "board", "name": "远程问题看板", "desc": "查看所有用户自动上报的脱敏问题摘要与高频类别 Top", "action": "open", "url": "/"}, {"id": "report", "name": "生成诊断报告", "desc": "汇总设备 / 源清单 / 问题明细并复制到剪贴板，便于反馈", "action": "builtin:report"}, {"id": "sourcespeed", "name": "源线路排行", "desc": "按可用线路数对所有直播频道排序，快速定位弱信号频道", "action": "builtin:sourcespeed"}, {"id": "fix", "name": "一键自愈", "desc": "触发源体检重排并刷新线上清单（修复坏源 / 降级失效线路）", "action": "builtin:fix"}, {"id": "updatepublish", "name": "同步更新发布", "desc": "一键同时重排源（更新）+ 升级版本号（发布），所有桌面端实时拉取新版本", "action": "builtin:updatepublish"}, {"id": "automation", "name": "自动化运行", "desc": "查看定时更新+发布状态、运行历史，并立即触发一次自动化（与看板「⚙️ 自动化运行」一致）", "action": "builtin:automation"}, {"id": "updatecheck", "name": "检查新版本", "desc": "立即向服务查询是否有新版本，若有则弹出「下载并安装」横幅（自动更新）", "action": "builtin:updatecheck"}, {"id": "govern", "name": "智能自治", "desc": "一键运行自治循环：提取问题→修复坏源→优化清单→发布新版本→自动补装缺失的预设功能", "action": "builtin:govern"}, {"id": "preset-open-dashboard", "name": "打开在线看板", "desc": "一键打开远程问题看板（收集 / 自愈 / 自动化 / 功能管理），免记地址", "action": "open", "icon": "📊", "enabled": false, "confirm": false, "url": "/"}, {"id": "preset-dingtalk", "name": "钉钉通知", "desc": "向钉钉群机器人推送「自治完成 / 问题告警」消息。点「编辑」把机器人地址里的“在此粘贴”换成你的 Webhook 即可用。", "action": "webhook", "icon": "📨", "enabled": false, "confirm": false, "url": "https://oapi.dingtalk.com/robot/send?access_token=在此粘贴", "payload": {"msgtype": "text", "text": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-wecom", "name": "企业微信通知", "desc": "向企业微信群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 key。", "action": "webhook", "icon": "💬", "enabled": false, "confirm": false, "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=在此粘贴", "payload": {"msgtype": "text", "content": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-feishu", "name": "飞书通知", "desc": "向飞书群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 Webhook。", "action": "webhook", "icon": "📲", "enabled": false, "confirm": false, "url": "https://open.feishu.cn/open-apis/bot/v2/hook/在此粘贴", "payload": {"msg_type": "text", "content": {"text": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-backup", "name": "每日自动备份清单", "desc": "运行一条命令把当前 manifest 源清单备份到 server/backup/（建议配合「自动化运行」一起用）。", "action": "script", "icon": "💾", "enabled": false, "confirm": true, "cmd": "node -e \"const fs=require('fs');fs.mkdirSync('server/backup',{recursive:true});fs.copyFileSync('server/manifest.json','server/backup/manifest.'+Date.now()+'.json');console.log('已备份清单到 server/backup')\""}, {"id": "preset-broadcast", "name": "定时播报可看内容", "desc": "运行命令生成本次可播放频道数摘要（可接自动化，或改成推到你自己的通知渠道）。", "action": "script", "icon": "📣", "enabled": false, "confirm": true, "cmd": "node -e \"const m=require('./server/manifest.json');const c=m.sources.channels.length;const s=m.sources.channels.reduce((a,b)=>a+(b.sources?b.sources.length:0),0);console.log('可播放：'+c+' 频道 / '+s+' 条线路')\""}, {"id": "feature-mine", "name": "反馈建议自动提取新功能", "desc": "自动从反馈 / 建议 / 上报里提取新功能诉求，去重后自动加入功能清单并随发版同步", "action": "builtin:mine", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.574Z"}, {"id": "auto-batch", "name": "自动批量下发", "desc": "自动生成本次发版的批量分发清单（多架构安装包 / 开鸿 HAP / 校验值），两端自动按架构取包", "action": "builtin:batch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "arch-adaptive", "name": "全架构自适应", "desc": "自动识别 x64 / ia32 / arm64 并选择对应安装包；无原生包时回退通用包，弱机自动降档播放", "action": "builtin:arch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "play-smooth", "name": "自适应流畅播放", "desc": "按 CPU / 内存 / 架构自动调整缓冲与码率上限，卡顿自动降档与切换备用源", "action": "builtin:playback", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "mem-adaptive", "name": "不限内存大小都能看", "desc": "自动下发按内存档选免安装轻量版或完整安装包；播放缓冲字节数与码率按内存设硬上限，小内存机器也能流畅看", "action": "builtin:memory", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "auto-update", "name": "成品自动更新", "desc": "两端启动自动比对版本，自动拉取最新功能 / 播放档位 / 成品校验值；低内存免安装通道永远最新，不制造假更新", "action": "builtin:update", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "os-follow", "name": "跟随所有操作系统版本", "desc": "自动检测并回传 OS 版本 / API / 架构 / 内存，按系统版本自动优化兼容策略、自动修复漂移后下发同步更新", "action": "builtin:os", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:19:13.749Z"}, {"id": "ops-audit", "name": "开发者端审计日志", "desc": "自愈 / 发布 / 功能增删 / 回滚 / 自动化全部留痕，可按条数与结果查询", "action": "builtin:audit", "enabled": true}, {"id": "ops-trend", "name": "数据趋势报表", "desc": "按天累积源可用率、更新成功率、设备回传与失败 Top，趋势面板直读", "action": "builtin:trend", "enabled": true}, {"id": "ops-rollout", "name": "灰度分批放量", "desc": "按匿名设备 ID 稳定落组（权重切片），失败率超阈值自动暂停，人工确认后恢复", "action": "builtin:rollout", "enabled": true}, {"id": "ops-publish", "name": "发布并校验闭环", "desc": "上传（配置上传命令才真传）→ 回读远端清单核对版本与 SHA256，不一致明确报「仅本地就绪」", "action": "builtin:publish", "enabled": true}, {"id": "ops-smoke", "name": "真机冒烟结果", "desc": "读取真机冒烟与热插拔巡检结果；没跑过就明确报 no-run，绝不假装通过", "action": "builtin:smoke", "enabled": true}, {"id": "ops-alerts", "name": "告警分级", "desc": "critical / warn / info 归并去重，同码同窗口合并计数，不再重复播报", "action": "builtin:alerts", "enabled": true}, {"id": "ops-catalog", "name": "全量资源目录与自动探测", "desc": "频道 + 网络平台统一成带版本号的目录，定时探测可达性；客户端按增量热更新，源修好不用发新版", "action": "builtin:catalog", "enabled": true}, {"id": "ops-play", "name": "播放回传与失败聚合", "desc": "客户端播放失败自动回传（只记资源与结果，不记内容与 IP），按资源聚合失败率与错误码", "action": "builtin:play", "enabled": true}, {"id": "ops-issues", "name": "问题自动建单与自动修复", "desc": "探测失败或失败率超阈值自动建单 → 频道自动换可用源 → 复检通过自动关单，全程无人工", "action": "builtin:issues", "enabled": true}, {"id": "kid-mode", "name": "儿童时段模式", "desc": "按时段屏蔽成人分组，带 4 位解锁码，家长可随时关闭", "action": "builtin:kidmode"}, {"id": "handoff", "name": "双端接力·推送", "desc": "把桌面端收藏打包成 6 位接力码，开鸿设备输码即可取回", "action": "builtin:handoff"}, {"id": "handoff-take", "name": "双端接力·接收", "desc": "输入接力码取回另一台设备推送的收藏，一次性 10 分钟有效", "action": "builtin:handofftake"}, {"id": "search-all", "name": "全网聚合搜索", "desc": "一个框搜遍 300+ 条目与 200+ 平台的远端全目录，可直开线路", "action": "builtin:searchall"}, {"id": "rank-sources", "name": "智能选源", "desc": "按成功率 60% + 时延 40% 给每条线路评分，首选线路自动置顶", "action": "builtin:rank"}, {"id": "upgrade-telemetry", "name": "升级状态上报", "desc": "检查/安装升级的结果自动上报，后台可看谁升成功谁卡住", "action": "builtin:updatecheck"}];
-var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.118", "versionCode": 1000232, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
+var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.119", "versionCode": 1000233, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
 
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
@@ -2364,7 +2364,8 @@ function khTvNavInstall(){
   });
 }
 /* ---------------- 字幕：本机解析 srt / vtt / ass 并渲染，不依赖片源 CORS ---------------- */
-var KH_SUB = { cues: [], name: '', timer: null, translation: null, translating: false };
+var KH_SUB = { cues: [], name: '', timer: null, translation: null, translating: false,
+  trMap: {}, trMapReady: false, trBusy: false, trAbort: false, trArmed: false, trArmedAt: 0 };
 function khParseSub(text){
   var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '\n');
   var cues = [];
@@ -2490,7 +2491,9 @@ function khFetch(url, init){
       return KHP2.fetch(url, { init: init, cfg: khP2Cfg() });
     }
   }catch(e){}
-  return khFetch(url, init);
+  /* 调 kh-core 的原函数（经 window.khFetchCore 引用）；这里不能写 khFetch，否则自调递归 */
+  if (typeof window.khFetchCore === 'function') return window.khFetchCore(url, init);
+  return fetch(url, init);
 }
 
 function khCurrentCue(){
@@ -2514,9 +2517,10 @@ function khSubTick(){
   if(!KH_SUB.cues.length){ layer.innerHTML = ''; return; }
   var hit = khCurrentCue();
   var html = hit ? '<span>' + esc(hit.t) + '</span>' : '';
-  if(hit && KH_SUB.translation && KH_SUB.translation.cue === hit && KH_SUB.translation.text){
-    html += '<span class="kh-sub-tr">' + esc(KH_SUB.translation.text) + '</span>';
-  }
+  var tr = '';
+  if(hit && KH_SUB.translation && KH_SUB.translation.cue === hit) tr = KH_SUB.translation.text || '';
+  if(!tr) tr = khSubTrText(hit);          /* 整条翻译的成果按原文命中，回看也还在 */
+  if(tr) html += '<span class="kh-sub-tr">' + esc(tr) + '</span>';
   if(layer.innerHTML !== html) layer.innerHTML = html;
 }
 /* HLS 内嵌字幕轨：hls.subtitleTracks 列出轨道，subtitleTrack=-1 关闭；无轨返回 false 交回本地上传 */
@@ -2565,6 +2569,9 @@ function khSubtitleOn(){
           var cues = khParseSub(txt);
           if(!cues.length){ toast('字幕解析失败：没识别到时间轴（支持 srt / vtt / ass）'); return; }
           KH_SUB.cues = cues; KH_SUB.name = f.name;
+          KH_SUB.translation = null;
+          KH_SUB.trArmed = false;
+          khSubTrMapLoad();                 /* 上次译过的台词直接复用，不再请求 */
           var b = document.getElementById('btnSubtitle');
           if(b) b.textContent = '📝 ' + cues.length + ' 条';
           if(KH_SUB.timer) clearInterval(KH_SUB.timer);
@@ -2593,24 +2600,140 @@ function khDecodeSubText(buf){
 /* 音轨切换：HLS 多音轨用 hls.audioTracks；单音轨/不支持时如实提示 */
 /* AI 字幕翻译（#114）：把当前命中的本地字幕条翻译成中文，追加在原文下方；
    走服务端 /api/ai/translate（开发端 DEV 门控，未配 Key 返回 not-configured）。
-   仅翻译当前一条，不批量翻译整条字幕流，避免频繁请求。 */
+   单条：点一次翻当前这条。整条：6 秒内再点一次，去重后分批送服务端，重复台词命中本机缓存。 */
+var KH_SUB_TR_KEY = 'kh_subtr_v1';
+function khSubTrKey(t){
+  /* 双哈希（djb2 + sdbm）+ 长度：字幕常见短句多，单哈希 32 位容易撞键 */
+  var s = String(t || ''), h1 = 5381, h2 = 0;
+  for(var i = 0; i < s.length; i++){
+    var c = s.charCodeAt(i);
+    h1 = ((h1 << 5) + h1 + c) | 0;
+    h2 = (c + (h2 << 6) + (h2 << 16) - h2) | 0;
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + '_' + s.length.toString(36);
+}
+function khSubTrMapLoad(){
+  if(KH_SUB.trMapReady) return;
+  KH_SUB.trMapReady = true;
+  var raw = null;
+  try{ raw = localStorage.getItem(KH_SUB_TR_KEY); }catch(e){}
+  if(!raw) return;
+  try{
+    var o = JSON.parse(raw);
+    if(o && typeof o === 'object'){
+      var ks = Object.keys(o);
+      KH_SUB.trMap = ks.length > 20000 ? {} : o;   /* 异常膨胀的数据整体丢弃，不让它拖慢播放页 */
+    }
+  }catch(e){}
+}
+function khSubTrSave(){
+  /* 软上限：超过 1.5 万条就丢最早的一批，避免 localStorage 被字幕占满 */
+  var ks = Object.keys(KH_SUB.trMap);
+  if(ks.length > 15000){ for(var i = 0; i < ks.length - 12000; i++) delete KH_SUB.trMap[ks[i]]; }
+  try{ localStorage.setItem(KH_SUB_TR_KEY, JSON.stringify(KH_SUB.trMap)); }catch(e){}
+}
+function khSubTrText(cue){
+  if(!cue) return '';
+  khSubTrMapLoad();
+  return String(KH_SUB.trMap[khSubTrKey(cue.t)] || '');
+}
 function khTranslateSub(){
   var cue = khCurrentCue();
   if(!cue){ toast('当前没有可翻译的本地字幕（先加载 srt / vtt / ass 字幕）'); return; }
   if(KH_SUB.translating){ toast('翻译中…'); return; }
+  var cached = khSubTrText(cue);
+  if(cached){ KH_SUB.translation = { cue: cue, text: cached }; khSubTick(); toast('这条译过，已直接显示（本机缓存）'); return; }
   KH_SUB.translating = true;
   khFetch('/api/ai/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: cue.t, targetLang: '中文' }) })
     .then(function(r){ return r.json(); })
     .then(function(d){
       KH_SUB.translating = false;
-      if(d && d.ok && d.reply){ KH_SUB.translation = { cue: cue, text: d.reply }; khSubTick(); toast('当前字幕已翻译成中文'); }
-      else {
+      if(d && d.ok && d.reply){
+        KH_SUB.translation = { cue: cue, text: d.reply };
+        khSubTrMapLoad();
+        KH_SUB.trMap[khSubTrKey(cue.t)] = d.reply;
+        khSubTrSave();
+        khSubTick();
+        toast('当前字幕已翻译成中文');
+      } else {
         var reason = (d && d.reason) || 'unknown';
         toast(reason === 'not-configured' ? '未配置模型：AI 翻译不可用' : '翻译失败：' + reason);
       }
     })
     .catch(function(){ KH_SUB.translating = false; toast('翻译请求失败（当前环境可能不支持 AI）'); });
+}
+/* 整条翻译：唯一台词去重 → 18 条/批、单批 ≤1200 字符 → 顺序请求。
+   翻译中再点按钮即中止；结果逐批落本机缓存，中途停下也不会白翻。 */
+function khTranslateSubAll(){
+  var cues = KH_SUB.cues || [];
+  if(!cues.length){ toast('先加载 srt / vtt / ass 字幕'); return; }
+  khSubTrMapLoad();
+  var seen = {}, uniq = [], totalUniq = 0;
+  cues.forEach(function(c){
+    var t = String(c.t || '').trim();
+    if(!t || seen[t]) return;          /* 同一句只送一次，重复台词靠回填覆盖整条时间轴 */
+    seen[t] = 1; totalUniq++;
+    if(!KH_SUB.trMap[khSubTrKey(t)]) uniq.push(t);
+  });
+  if(!uniq.length){ khSubTick(); toast('整条字幕已全部译完（' + totalUniq + ' 条，本机缓存）'); return; }
+  KH_SUB.trBusy = true; KH_SUB.trAbort = false;
+  var done = 0, fail = 0, i = 0, btn = document.getElementById('btnSubTrans');
+  function paint(){ if(btn) btn.textContent = '⏹ ' + done + '/' + uniq.length; }
+  function finish(msg){
+    KH_SUB.trBusy = false; KH_SUB.trAbort = false;
+    if(btn) btn.textContent = '🌐 译';
+    khSubTick();
+    toast(msg || ('整条字幕已译：' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '')));
+  }
+  function step(){
+    if(KH_SUB.trAbort){ finish('已中止：本次译了 ' + done + ' 条，已存本机'); return; }
+    if(i >= uniq.length){ finish(''); return; }
+    var chunk = [], chars = 0;
+    while(i < uniq.length && chunk.length < 18){
+      var t = uniq[i];
+      if(chunk.length && chars + t.length > 1200) break;
+      chunk.push(t); chars += t.length; i++;
+    }
+    var items = chunk.map(function(t, k){ return { i: k, t: t }; });
+    khFetch('/api/ai/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: items, targetLang: '中文' }) })
+      .then(function(r){
+        if(r.status === 404) throw new Error('not-dev');
+        return r.json();
+      })
+      .then(function(d){
+        if(!d || !d.ok) throw new Error((d && (d.reason || d.error)) || 'unknown');
+        chunk.forEach(function(t, k){
+          var out = d.items && d.items[k];
+          if(out){ KH_SUB.trMap[khSubTrKey(t)] = out; done++; }
+        });
+        khSubTrSave(); khSubTick(); paint();
+        step();
+      })
+      .catch(function(err){
+        var msg = String((err && err.message) || err);
+        if(msg === 'not-dev'){ finish('这个版本没有翻译通道（仅开发端开放）'); return; }
+        if(msg === 'not-configured'){ finish('服务端未配置模型 Key，翻译不可用'); return; }
+        fail += chunk.length;
+        finish('翻译中断：' + msg + '（已译 ' + done + ' 条）');
+      });
+  }
+  paint();
+  step();
+}
+/* 按钮语义：单条 → 6 秒内二击转整条 → 翻译中再点中止 */
+function khSubTransClick(){
+  if(KH_SUB.trBusy){ KH_SUB.trAbort = true; toast('正在中止，已译部分已存本机…'); return; }
+  var now = Date.now();
+  var armed = KH_SUB.trArmed && (now - KH_SUB.trArmedAt < 6000);
+  KH_SUB.trArmed = false;
+  if(armed && KH_SUB.cues.length > 1){ khTranslateSubAll(); return; }
+  khTranslateSub();
+  if(KH_SUB.cues.length > 1){
+    KH_SUB.trArmed = true; KH_SUB.trArmedAt = Date.now();
+    toast('已译当前一条；6 秒内再点「🌐 译」翻整条（' + KH_SUB.cues.length + ' 条）');
+  }
 }
 function khCycleAudioTrack(){
   var h = state.hls;
@@ -4104,7 +4227,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.118-desktop', appCode: 1000232
+      densityDPI: 96, appVersion: '1.7.119-desktop', appCode: 1000233
     });
   } catch (e) {}
   function deskUpdate() {
