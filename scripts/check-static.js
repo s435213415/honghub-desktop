@@ -49,9 +49,16 @@ for (const f of pys) run(path.relative(ROOT, f) + ' (py_compile)', py, ['-m', 'p
 run('打包前自检（静态模式）', process.execPath, [path.join(__dirname, 'prebuild-check.js')],
   Object.assign({}, process.env, { KH_CHECK_STATIC: '1' }));
 
-// 4) 自动修 Bug / 功能流回归自检
-run('自动修 Bug 故障注入回归', process.execPath, [path.join(__dirname, 'selftest-bugfix.js')]);
-run('反馈→新功能→下发闭环回归', process.execPath, [path.join(__dirname, 'selftest-feature-flow.js')]);
+// 4) 自动修 Bug / 功能流回归自检（运行态自检：依赖 npm run pack 产物）
+// CI 干净检出没有 dist 产物，这两项交给出包后流水线校验；此处降级跳过，避免假失败。
+const hasPack = fs.existsSync(path.join(ROOT, 'dist', 'desktop-setup.exe.sha256'));
+if (hasPack) {
+  run('自动修 Bug 故障注入回归', process.execPath, [path.join(__dirname, 'selftest-bugfix.js')]);
+  run('反馈→新功能→下发闭环回归', process.execPath, [path.join(__dirname, 'selftest-feature-flow.js')]);
+} else {
+  console.log('  [跳过] 自动修 Bug 故障注入回归（CI 干净检出无 dist 产物）');
+  console.log('  [跳过] 反馈→新功能→下发闭环回归（同上）');
+}
 
 // 5) 直播清单静态自检（坏链 / 主备重复阻断，跨频道同址告警）
 run('直播清单静态自检', process.execPath, [path.join(__dirname, 'check-live-sources.js')]);
