@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.honghub.store",
     "vendor": "kaihong",
-    "versionCode": 1000233,
-    "versionName": "1.7.119",
+    "versionCode": 1000234,
+    "versionName": "1.7.120",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
