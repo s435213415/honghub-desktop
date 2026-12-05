@@ -77,7 +77,14 @@ function main() {
   } catch (e) { /* 标记损坏则照常改写 */ }
 
   const rcedit = findRcedit();
-  if (!rcedit) { console.error('[图标] 未找到 rcedit（electron-builder 缓存缺失）'); process.exit(1); }
+  if (!rcedit) {
+    console.error('[图标] 未找到 rcedit（electron-builder 缓存缺失）');
+    if (process.env.KH_CI === '1') {
+      console.log('[图标] CI 下降级跳过 exe 图标固化：包内 icon.ico 已同步，功能不受影响');
+      process.exit(0);
+    }
+    process.exit(1);
+  }
 
   const sizeBefore = fs.statSync(exe).size;
   /* 1.7.105：只改图标不改属性时，免安装包里的主程序右键「属性 → 详细信息」还是 Electron 默认的
