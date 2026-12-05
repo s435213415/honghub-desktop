@@ -28,14 +28,14 @@ MANIFEST = "ci-seed-manifest.json"
 SCHEMA = 1
 
 # 复用模式：沿用已签 HAP，只出 Windows 包（不需要 OH SDK / 签名口令）
+# 安全约束：CI 种子会作为 GitHub Release 资产分发；仓库为 public，资产无法设为私有。
+# 因此禁止把任何 .p12 私钥打进种子——reuse 模式不重签 HAP，doctor 预检也把
+# 自持密钥降级为 SKIP（official 链走 SDK 公开物料）。只保留公钥证书 ca.cer。
 REUSE_FILES = [
     "dist/release.json",
     "dist/.hap-build.json",
     "dist/honghub-harmony.hap",
     "dist/HongHubMovie.hap",
-    "harmony/signing/keys/sign-keys/app-key.p12",
-    "harmony/signing/keys/sign-keys/profile-key.p12",
-    "harmony/signing/keys/sign-keys/ca.p12",
     "harmony/signing/keys/sign-keys/ca.cer",
 ]
 
