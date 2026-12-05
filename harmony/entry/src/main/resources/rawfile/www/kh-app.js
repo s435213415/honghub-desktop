@@ -1379,7 +1379,7 @@ setDiag('state','ready');
 (function () {
   if (!window.KH_HARMONY) return;
   var KH_HUB_DEFAULT = 'http://192.168.1.5:8787';
-  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://192.168.1.5:8788", "http://192.168.1.5:8890", "http://172.19.112.1:8787", "http://172.19.112.1:8788", "http://172.19.112.1:8890"];   // 构建时写入的本机所有可达地址
+  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://192.168.1.5:8788", "http://192.168.1.5:8890", "http://172.22.16.1:8787", "http://172.22.16.1:8788", "http://172.22.16.1:8890"];   // 构建时写入的本机所有可达地址
   var KH_HUB = (function () {
     try { return (localStorage.getItem('khHub') || KH_HUB_DEFAULT || '').replace(/\/+$/, ''); }
     catch (e) { return (KH_HUB_DEFAULT || ''); }
