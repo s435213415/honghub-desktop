@@ -14,10 +14,12 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const env = require('./lib/env');
 
 const ROOT = path.join(__dirname, '..');
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const OUT = process.argv[2] || path.join(os.homedir(), 'Desktop', '鸿汇影·开发端_v' + VER);
+/* 桌面交付口径统一走 env.desktopDir()：KH_DESKTOP_DIR → ~/Desktop → POSIX 不存在时回落 out/delivery。 */
+const OUT = process.argv[2] || path.join(env.desktopDir(), '鸿汇影·开发端_v' + VER);
 
 const FILES = {
   '安装后转开发端.cmd': [
@@ -118,12 +120,16 @@ if (process.platform !== 'win32') {
     'echo "Restart the hub, then open http://127.0.0.1:8787/admin"',
     ''
   ].join('\n');
+  /* Exec 不再写死 /data/honghub：优先 KH_HUB_URL 指向的启动脚本，
+     否则用相对路径（桌面夹与 scripts/ 同工程时由启动器解析），换机不失效。 */
+  const hubUrl = (process.env.KH_HUB_URL || '').trim();
+  const desktopExec = hubUrl && hubUrl.endsWith('.sh') ? hubUrl : './scripts/start-dev-kaihong.sh';
   FILES['HongHub-Dev.desktop'] = [
     '[Desktop Entry]',
     'Type=Application',
     'Name=HongHub Dev',
     'Comment=Start HongHub dev hub on KaihongOS / Linux',
-    'Exec=/data/honghub/scripts/start-dev-kaihong.sh',
+    'Exec=' + desktopExec,
     'Terminal=false',
     'Categories=Utility;',
     ''
@@ -134,7 +140,8 @@ if (!fs.existsSync(OUT)) {
   fs.mkdirSync(OUT, { recursive: true }); // 新版本首次出包时目录还不存在，自动创建
 }
 let n = 0;
-for (const [name, content] of Object.entries(FILES)) {
+for (const [rawName, content] of Object.entries(FILES)) {
+  const name = rawName.normalize('NFC'); // 中文文件名统一 NFC，避免 macOS/开鸿上 NFD/NFC 混用导致重复文件
   const buf = Buffer.from(content, 'utf8'); // 内容保持无 BOM；.sh 也只写 ASCII
   const target = path.join(OUT, name);
   fs.writeFileSync(target, buf);
@@ -215,7 +222,7 @@ function syncSigningKeys() {
     '    口令：OH_KEY_PWD=' + pwd,
     '    应用私钥：签名密钥\\keys\\sign-keys\\app-key.p12（keyAlias app-key）',
     '    profile 私钥：签名密钥\\keys\\sign-keys\\profile-key.p12（keyAlias profile-key）',
-    '  命令行工具：C:\\Users\\admin\\Desktop\\软件开发工具\\command-line-tools',
+    '  命令行工具：' + (process.env.OH_SDK_HOME || '（按 env.kaihong.sh 配置）'),
     '  一键重签：工程根执行 python harmony\\signing\\resign_hap.py（已默认官方链）',
     '  注意：换链后包身份变化，已装旧自签版本的设备需先卸载再装新包。',
     '',

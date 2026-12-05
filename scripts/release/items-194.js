@@ -1,5 +1,7 @@
 const fs = require('fs');
-const P = 'C:\\Users\\admin\\WorkBuddy\\2026-11-15-18-33-52\\HongHub-Desktop\\scripts\\config-items.json';
+const path = require('path');
+const env = require('../lib/env');
+const P = path.join(env.ROOT, 'scripts', 'config-items.json');
 const j = JSON.parse(fs.readFileSync(P, 'utf8'));
 const T = [37, 58, 59, 60, 63, 65, 66, 69, 70, 71, 72, 75, 77, 78];
 let n = 0;

@@ -103,27 +103,109 @@ function findPython() {
     if (fs.existsSync(v)) return v;
     return v; // 显式配置即使当前不存在也交给调用方明确报错，不偷偷回落
   }
+  const win = process.platform === 'win32';
   const home = os.homedir();
-  const candidates = [
+  const privateCandidates = [
     path.join(home, 'HongHubServer', 'runtime', 'python', 'python.exe'),
     path.join(home, 'HongHubTools', 'python', 'python.exe'),
     path.join(home, 'HongHubTools', 'python', 'bin', 'python3')
   ];
   try {
     for (const d of fs.readdirSync(path.join(home, '.workbuddy', 'binaries', 'python', 'versions')).sort().reverse()) {
-      candidates.push(path.join(home, '.workbuddy', 'binaries', 'python', 'versions', d, 'python.exe'));
+      privateCandidates.push(path.join(home, '.workbuddy', 'binaries', 'python', 'versions', d, 'python.exe'));
     }
   } catch (e) {}
-  for (const p of candidates) if (fs.existsSync(p)) return p;
-  /* POSIX 优先 python3：很多 Linux / KaihongOS 已不再提供 python 命令。 */
-  for (const cmd of ['python3', 'python', 'py']) {
-    const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8', timeout: 4000, windowsHide: true });
-    if (!probe.error && probe.status === 0) {
-      const first = String(probe.stdout || '').split(/\r?\n/).map(s => s.trim()).find(Boolean);
-      if (first && fs.existsSync(first)) return first;
+  /* PATH 探测：POSIX 优先 python3（很多 Linux / KaihongOS 已不再提供 python 命令）。 */
+  const fromPath = () => {
+    for (const cmd of ['python3', 'python', 'py']) {
+      const probe = spawnSync(win ? 'where' : 'which', [cmd], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+      if (!probe.error && probe.status === 0) {
+        const first = String(probe.stdout || '').split(/\r?\n/).map(s => s.trim()).find(Boolean);
+        if (first && fs.existsSync(first)) return first;
+      }
     }
+    return null;
+  };
+  /* 平台分支（保护 Windows 发版链）：POSIX 上 PATH 优先，clone 即用；
+     Win32 上私有 runtime 优先——开机自启 watcher 的 PATH 无私有 python，一刀切重排会破坏发版。 */
+  if (!win) {
+    const p = fromPath();
+    if (p) return p;
+    for (const c of privateCandidates) if (fs.existsSync(c)) return c;
+  } else {
+    for (const c of privateCandidates) if (fs.existsSync(c)) return c;
+    const p = fromPath();
+    if (p) return p;
   }
   return 'python3'; /* 兜底命令名；调用方 spawn 失败会明确报错 */
 }
 
-module.exports = { ROOT, loadEnv, apply, findHdc, findPython };
+/* 定位 java：显式 KH_JAVA > JAVA_HOME/bin > OH_TOOLCHAIN/bin > PATH > 兜底命令名。
+   doctor 用；Python 侧 resign_hap.py 有独立实现。 */
+function findJava() {
+  const win = process.platform === 'win32';
+  const exe = win ? 'java.exe' : 'java';
+  const explicit = process.env.KH_JAVA;
+  if (explicit) return explicit;
+  const home = os.homedir();
+  const bases = [
+    process.env.JAVA_HOME,
+    process.env.OH_TOOLCHAIN,
+    process.env.OH_SDK_HOME,
+    path.join(home, 'command-line-tools'),
+    path.join('/opt', 'ohos', 'command-line-tools')
+  ].filter(Boolean);
+  for (const base of bases) {
+    for (const p of [path.join(base, 'bin', exe), path.join(base, exe)]) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  const probe = spawnSync(win ? 'where' : 'which', [exe], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+  if (!probe.error && probe.status === 0 && String(probe.stdout || '').trim()) return exe;
+  return 'java';
+}
+
+/* 定位 hvigorw：显式 KH_HVIGORW > OH_TOOLCHAIN/bin > 平台默认(~/command-line-tools/bin) > PATH > ''。
+   build-dev-hap.js / 文档校验用；找不到返回空串由调用方明确报错。 */
+function findHvigor() {
+  const win = process.platform === 'win32';
+  const exe = win ? 'hvigorw.bat' : 'hvigorw';
+  const explicit = process.env.KH_HVIGORW;
+  if (explicit) return explicit;
+  const home = os.homedir();
+  const bases = [
+    process.env.OH_TOOLCHAIN,
+    process.env.OH_SDK_HOME,
+    path.join(home, 'command-line-tools'),
+    path.join('/opt', 'ohos', 'command-line-tools')
+  ].filter(Boolean);
+  for (const base of bases) {
+    for (const p of [path.join(base, 'bin', exe), path.join(base, exe)]) {
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  const probe = spawnSync(win ? 'where' : 'which', [exe], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+  if (!probe.error && probe.status === 0 && String(probe.stdout || '').trim()) return exe;
+  return '';
+}
+
+/* 桌面交付目录：显式 KH_DESKTOP_DIR > os.homedir()/Desktop > <ROOT>/out/delivery。
+   候选目录不存在时回落到 out/delivery 并保证目录存在（POSIX 上 ~/Desktop 常不存在）。 */
+function desktopDir() {
+  const candidates = [process.env.KH_DESKTOP_DIR, path.join(os.homedir(), 'Desktop')].filter(Boolean);
+  for (const c of candidates) {
+    try { if (fs.statSync(c).isDirectory()) return c; } catch (e) {}
+  }
+  const fallback = path.join(ROOT, 'out', 'delivery');
+  try { fs.mkdirSync(fallback, { recursive: true }); } catch (e) {}
+  return fallback;
+}
+
+/* 镜像站目录：显式 KH_MIRROR_DIR > os.homedir()/HongHubServer/site。 */
+function mirrorDir() {
+  return process.env.KH_MIRROR_DIR || path.join(os.homedir(), 'HongHubServer', 'site');
+}
+
+function isWindows() { return process.platform === 'win32'; }
+
+module.exports = { ROOT, loadEnv, apply, findHdc, findPython, findJava, findHvigor, desktopDir, mirrorDir, isWindows };

@@ -40,9 +40,9 @@ import datetime
 # 工程根目录: 默认取本脚本所在目录(无论拷到哪台电脑, 只要脚本在工程根即可)
 PROJ = os.environ.get("OH_PROJECT", os.path.dirname(os.path.abspath(__file__)))
 SDK = os.environ.get("OH_SDK_HOME", "")
-# TOOLCHAIN 默认: OH_TOOLCHAIN 优先; 否则沿用本机已知 toolchain 目录(若存在); 再不行则留空交给自动探测
-_default_tc = os.path.join(os.path.expanduser("~"), "WorkBuddy", "2026-11-12-16-34-57", "toolchain")
-TOOLCHAIN = os.environ.get("OH_TOOLCHAIN", _default_tc if os.path.isdir(_default_tc) else "")
+# TOOLCHAIN 默认: OH_TOOLCHAIN 优先; 否则用 KH_KAIHONG_PROJECT/toolchain(若存在); 再不行则留空交给自动探测
+_default_tc = os.path.join(os.environ.get("KH_KAIHONG_PROJECT", ""), "toolchain") if os.environ.get("KH_KAIHONG_PROJECT") else ""
+TOOLCHAIN = os.environ.get("OH_TOOLCHAIN", _default_tc if _default_tc and os.path.isdir(_default_tc) else "")
 PWD = os.environ.get("OH_KEY_PWD", "OpenHarmony123")
 CA_SUBJECT = "C=CN,O=OpenHarmony,OU=OpenHarmony Community,CN=OH Local Debug CA"
 APP_SUBJECT = "C=CN,O=OpenHarmony,OU=OpenHarmony Community,CN=KaihongMovie Debug"

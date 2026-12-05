@@ -15,10 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
       # 静态门禁不打包、不签名，不需要 electron 二进制与 OH SDK
       - run: npm ci --ignore-scripts
       - name: 开发者端一键门禁（版本/静态/闭环）

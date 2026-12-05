@@ -7,7 +7,9 @@ import os, sys, zipfile, shutil
 
 PROJ = os.path.dirname(os.path.abspath(__file__))
 SRC_HAP = os.path.join(PROJ, "entry-default-unsigned.hap")
-ADAPTED = r"C:/Users/admin/WorkBuddy/2026-11-12-16-34-57/KaihongCinema-Desktop/harmony/entry/src/main/resources/rawfile/www/index.html"
+# 适配前端: KH_KAIHONG_PROJECT 指向设备端工程根时从其 rawfile/www 读取; 否则回落同目录约定路径
+_kh_root = os.environ.get("KH_KAIHONG_PROJECT", "")
+ADAPTED = os.path.join(_kh_root, "harmony", "entry", "src", "main", "resources", "rawfile", "www", "index.html") if _kh_root else os.path.join(PROJ, "adapted-index.html")
 OUT_DIR = os.path.join(PROJ, "entry", "build", "default", "outputs", "default")
 OUT = os.path.join(OUT_DIR, "entry-default-unsigned.hap")
 ENTRY = "resources/rawfile/movie-site/index.html"

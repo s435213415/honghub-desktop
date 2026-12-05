@@ -130,12 +130,20 @@ if (!NO_RELEASE) step('8.1/8 旧公站点回验（只读告警）', process.exec
    主线 bump 后对齐设备端版本→官方重签→镜像同步→更新桌面设备夹，旧夹归档。
    该工程在另一工作区且涉及官方签名，失败只告警不阻断 Windows 主线发版
    （设备端另有 key-auto-sync --watch 守护兜底）。 */
-const KH_PROJECT = path.join(require('os').homedir(), 'WorkBuddy', '2026-11-12-16-34-57', 'KaihongMovie');
-const SYNC_DEV = path.join(KH_PROJECT, 'sync-device-version.py');
-if (fs.existsSync(SYNC_DEV)) {
-  const py = (ENV.PYTHON_BIN && ENV.PYTHON_BIN !== 'python') ? ENV.PYTHON_BIN : 'python';
-  step('8.2/8 开鸿设备端版本跟进（重签+镜像+桌面夹，失败告警）', py,
-    [SYNC_DEV, '--apply'], false, true);
+/* 开鸿设备端工程根改走环境变量（换机后写死的 WorkBuddy 会话目录不存在）。
+   未配置时跳过 8.2 步并保留 soft 告警，不阻断 Windows 主线发版。 */
+const KH_PROJECT = process.env.KH_KAIHONG_PROJECT ? String(process.env.KH_KAIHONG_PROJECT).trim() : '';
+if (!KH_PROJECT) {
+  console.log('  [SKIP] 8.2/8 开鸿设备端版本跟进：未设 KH_KAIHONG_PROJECT（换机后需指向本机 KaihongMovie 工程），跳过设备端跟进');
+} else {
+  const SYNC_DEV = path.join(KH_PROJECT, 'sync-device-version.py');
+  if (fs.existsSync(SYNC_DEV)) {
+    const py = (ENV.PYTHON_BIN && ENV.PYTHON_BIN !== 'python') ? ENV.PYTHON_BIN : 'python';
+    step('8.2/8 开鸿设备端版本跟进（重签+镜像+桌面夹，失败告警）', py,
+      [SYNC_DEV, '--apply'], false, true);
+  } else {
+    console.log('  [SKIP] 8.2/8 开鸿设备端版本跟进：未找到 ' + SYNC_DEV + '，跳过');
+  }
 }
 
 say('=== 鸿汇影一键流水线 ' + new Date().toLocaleString('zh-CN') + ' ===');

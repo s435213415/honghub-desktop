@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const khEnv = require('./lib/env');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'harmony');
@@ -191,11 +192,18 @@ if (SHELL_ONLY) {
 }
 
 console.log('=== 6/5 hvigor 编译未签名壳包 ===');
-const BASE = 'C:/Users/admin/Desktop/软件开发工具/command-line-tools';
-const hvigor = path.join(BASE, 'bin', 'hvigorw.bat');
-if (!fs.existsSync(hvigor)) throw new Error('未找到 hvigorw.bat：' + hvigor);
+/* 平台差异收敛到 env 抽象的 findHvigor()：显式 KH_HVIGORW > OH_TOOLCHAIN/bin > ~/command-line-tools/bin > PATH，
+   Win32 返回 hvigorw.bat、POSIX 返回 hvigorw；换机后不再写死任何本机绝对路径。
+   从绝对路径反推 SDK base（<base>/bin/hvigorw[.bat] → <base>）供 OH_SDK_HOME 使用；
+   若只拿到 PATH 命令名则沿用调用方已有的 OH_SDK_HOME。 */
+const hvigor = khEnv.findHvigor();
+if (!hvigor) throw new Error('未找到 hvigorw：可设 KH_HVIGORW / OH_TOOLCHAIN 指向本机 DevEco 工具链');
+const hvAbs = path.isAbsolute(hvigor) && fs.existsSync(hvigor) ? hvigor : '';
+const BASE = hvAbs ? path.dirname(path.dirname(hvAbs)) : '';
+const hvEnv = Object.assign({}, process.env);
+if (BASE) hvEnv.OH_SDK_HOME = path.join(BASE, 'sdk');
 const hv = spawnSync(hvigor, ['--mode', 'module', '-p', 'product=default', 'assembleHap', '--no-daemon'],
-  { cwd: WORK, env: Object.assign({}, process.env, { OH_SDK_HOME: path.join(BASE, 'sdk') }), stdio: 'inherit', shell: true });
+  { cwd: WORK, env: hvEnv, stdio: 'inherit', shell: true });
 if (hv.status !== 0) throw new Error('hvigor 编译失败（exit ' + hv.status + '）');
 
 console.log('=== 7/7 复制签名材料到隔离工程并改独立 bundle ===');

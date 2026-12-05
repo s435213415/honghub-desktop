@@ -1,5 +1,6 @@
 const fs=require('fs'),path=require('path');
-const APP='C:\\Users\\admin\\WorkBuddy\\2026-11-15-18-33-52\\HongHub-Desktop\\app';
+const env=require('../lib/env');
+const APP=path.join(process.env.KH_PROJECT_ROOT || env.ROOT,'app');
 const files=fs.readdirSync(APP).filter(f=>f.endsWith('.js'));
 const defs=[];
 for(const f of files){

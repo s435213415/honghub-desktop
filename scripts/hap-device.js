@@ -54,10 +54,19 @@ function installedVersion(hdc) {
   return { ok: !!v, v, c, raw: r.out };
 }
 
+/* 交付物沿用固定名 HongHubMovie.hap，版本以包内 versionCode 为准（PRD "118→119" 是版本口径非字面文件名）。
+   从 feature-version.json 读出版本码写进日志，真机清单据此注明本次装的是 #1000233。 */
+function versionCode() {
+  try {
+    const f = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'feature-version.json'), 'utf8'));
+    return f.versionCode ? ' #' + f.versionCode : '';
+  } catch (e) { return ''; }
+}
+
 function install(hdc) {
   if (!fs.existsSync(HAP)) { bad('找不到 HAP：' + HAP); return false; }
   const size = fs.statSync(HAP).size;
-  info('装包 ' + path.basename(HAP) + ' · ' + size + ' B（覆盖安装 install -r，不清数据）');
+  info('装包 ' + path.basename(HAP) + versionCode() + ' · ' + size + ' B（覆盖安装 install -r，不清数据）');
   const r = run(hdc, ['install', '-r', HAP], 180000);
   const text = r.out;
   if (r.code === 0 && /success/i.test(text)) { ok('安装成功'); return true; }

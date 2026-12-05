@@ -11,11 +11,15 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const env = require('./lib/env');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const PUB = path.join(DIST, 'public');
-const MIRROR = process.env.KH_MIRROR_DIR || path.join(require('os').homedir(), 'HongHubServer', 'site');
-const DESKTOP = process.env.KH_DESKTOP_DIR || path.join(require('os').homedir(), 'Desktop');
+/* 镜像/桌面目录统一收敛到 env.mirrorDir()/env.desktopDir()：
+   KH_MIRROR_DIR/KH_DESKTOP_DIR → 缺省 homedir → POSIX ~/Desktop 不存在时回落 out/delivery。
+   --no-mirror/--no-desktop 的 SKIP 语义不变（见 216 行镜像存在性检查）。 */
+const MIRROR = env.mirrorDir();
+const DESKTOP = env.desktopDir();
 const DRY = process.argv.includes('--dry');
 const NO_DESKTOP = process.argv.includes('--no-desktop');
 const NO_MIRROR = process.argv.includes('--no-mirror');

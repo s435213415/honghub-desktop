@@ -51,8 +51,9 @@ ok('Node.js', process.version);
 const pyBin = env.findPython();
 const pyVer = versionOf(pyBin, ['--version']);
 pyVer ? ok('Python', pyVer + ' · ' + pyBin) : err('Python', '未找到，HAP 注入与影站同步不可用（可设 KH_PYTHON）');
-const javaVer = versionOf('java', ['-version']);
-javaVer ? ok('Java', javaVer) : warn('Java', 'PATH 中未找到；签名脚本会自动探测 toolchain/JDK8');
+const javaBin = env.findJava();
+const javaVer = versionOf(javaBin, ['-version']);
+javaVer ? ok('Java', javaVer + ' · ' + javaBin) : warn('Java', '未找到（可设 KH_JAVA / JAVA_HOME）；签名脚本会自动探测 toolchain/JDK8');
 const hdc = env.findHdc();
 const hdcVer = versionOf(hdc, ['-v']);
 if (!hdcVer) {
@@ -65,6 +66,12 @@ if (!hdcVer) {
   if (t.error || t.status !== 0) warn('hdc / 真机', '已找到 ' + hdc + '，但设备探测失败：' + (t.error ? t.error.message : String(t.stderr || '').trim().slice(0, 80)));
   else if (targets.length) ok('hdc / 真机', hdcVer + ' · 已连接 ' + targets.length + ' 台设备（可跑 npm run smoke:hap）');
   else warn('hdc / 真机', '已找到 ' + hdc + '，list targets 为 [Empty]：接入开发板后即可跑真机冒烟');
+}
+
+// POSIX 交付脚本（build-dev-package.js）依赖系统 zip 打包免安装产物；Windows 侧用 electron-builder 不需要。
+if (process.platform !== 'win32') {
+  const zipVer = versionOf('zip', ['-v']);
+  zipVer ? ok('zip（POSIX 交付依赖）', zipVer) : warn('zip（POSIX 交付依赖）', 'PATH 中未找到 zip；POSIX 交付打包会 SKIP（可安装 zip）');
 }
 
 // —— 项目内签名链 ——
@@ -183,12 +190,17 @@ socket.on('timeout', () => { portDone = true; socket.destroy(); warn('中枢端�
 
 function finish() {
   const counts = rows.reduce((a, r) => (a[r.level] = (a[r.level] || 0) + 1, a), {});
+  /* 阻塞项(ERR) 与平台不适用项(SKIP) 分区：两区不影响退出码，但让换机/换平台的人一眼分清
+     "必须修"与"本来就不适用"。SKIP/WARN 不进阻塞区。 */
+  const blocking = rows.filter(r => r.level === 'ERR');
+  const notApplicable = rows.filter(r => r.level === 'SKIP');
   if (asJson) {
-    console.log(JSON.stringify({ ok: !counts.ERR, summary: counts, items: rows }, null, 2));
+    console.log(JSON.stringify({ ok: !counts.ERR, summary: counts, blocking, notApplicable, items: rows }, null, 2));
   } else {
     console.log('\n=== 环境体检 ===');
     for (const r of rows) console.log('  [' + r.level.padEnd(4) + '] ' + r.item + ' — ' + r.detail);
     console.log('\n汇总：OK ' + (counts.OK || 0) + ' · WARN ' + (counts.WARN || 0) + ' · SKIP ' + (counts.SKIP || 0) + ' · ERR ' + (counts.ERR || 0));
+    console.log('阻塞项 ' + blocking.length + ' 项 · 平台不适用项 ' + notApplicable.length + ' 项');
   }
   process.exit(counts.ERR ? 1 : 0);
 }

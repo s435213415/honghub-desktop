@@ -9,4 +9,7 @@ function skipWindowsOnly(label) {
   return true;
 }
 
-module.exports = { isWindows, skipWindowsOnly };
+/* PRD 统一命名为 skipOnNonWindows；skipWindowsOnly 保留兼容既有 6 个脚本，二者等价。 */
+const skipOnNonWindows = skipWindowsOnly;
+
+module.exports = { isWindows, skipWindowsOnly, skipOnNonWindows };

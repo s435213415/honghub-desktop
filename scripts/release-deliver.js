@@ -127,13 +127,16 @@ function put(srcKey, dstDir, rename) {
    app-distribution-type=os_integration），非系统集成设备在启动阶段就拒绝——
    表现为点图标完全没反应。2026-11-24 在 KaihongOS 6.1 备机上实测确认，
    所以改成「原生包为主、webview 壳进备用子目录备查」，避免下次一键又把打不开的包放回来。 */
-const KH_DIST = path.join(require('os').homedir(), 'WorkBuddy', '2026-11-12-16-34-57', 'KaihongMovie', 'dist');
+/* 开鸿设备端工程根改走环境变量（换机后写死的 WorkBuddy 会话目录不存在）；
+   未配置时 KH_DIST 为 null，下面过滤掉，只从桌面夹找包，走既有 [提示] 分支。 */
+const KH_PROJECT = process.env.KH_KAIHONG_PROJECT ? String(process.env.KH_KAIHONG_PROJECT).trim() : '';
+const KH_DIST = KH_PROJECT ? path.join(KH_PROJECT, 'dist') : null;
 const DEV_HAP = [
   path.join(DESK, '开鸿影视·设备端_v' + VERSION, 'KaihongMovie_v' + VERSION + '_kaihong.hap'),
   path.join(DESK, '开鸿影视·设备端_v' + VERSION, 'KaihongMovie_v' + VERSION + '.hap'),
-  path.join(KH_DIST, 'KaihongMovie_v' + VERSION + '_kaihong.hap'),
-  path.join(KH_DIST, 'KaihongMovie_v' + VERSION + '.hap')
-].find(p => fs.existsSync(p)) || null;
+  KH_DIST && path.join(KH_DIST, 'KaihongMovie_v' + VERSION + '_kaihong.hap'),
+  KH_DIST && path.join(KH_DIST, 'KaihongMovie_v' + VERSION + '.hap')
+].filter(Boolean).find(p => fs.existsSync(p)) || null;
 const BEI_SUB = path.join(D_BEI, '备用-webview壳（本机启动被拒）');
 let BEI_MAIN;
 if (DEV_HAP) {
