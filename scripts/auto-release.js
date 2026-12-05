@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const env = require('./lib/env');
+const { fixDownloadCards } = require('./lib/fix-download-cards');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const PUB = path.join(DIST, 'public');
@@ -111,6 +112,11 @@ const bytes = {
   exe: size(SRC.exe), hap: size(SRC.hap), bin: size(SRC.bin),
   exeSha: sha256(SRC.exe), hapSha: sha256(SRC.hap), binSha: sha256(SRC.bin)
 };
+/* 1.7.120：下载页有 5 张卡，ARM64 两项也必须取真值，否则那两张卡只能留上一版数字。 */
+const ARM_EXE = path.join(DIST, '鸿汇影桌面版 Setup ' + VER + '-arm64.exe');
+const ARM_ZIP = path.join(DIST, '鸿汇影桌面版 Setup ' + VER + '-arm64.zip');
+if (fs.existsSync(ARM_EXE)) { bytes.armExe = size(ARM_EXE); bytes.armExeSha = sha256(ARM_EXE); }
+if (fs.existsSync(ARM_ZIP)) { bytes.armBin = size(ARM_ZIP); bytes.armBinSha = sha256(ARM_ZIP); }
 /* 1.1 下发地址以随包正式端点 public-endpoint.json 为准（默认公网正式站点）。
    仅当显式设置 KH_BASE_URL=127.0.0.1:8099 时才切本机镜像做联调。
    历史坑：过去这里默认写死 127.0.0.1:8099，跑一次 pack 就把公网清单覆盖成本机地址，
@@ -193,6 +199,17 @@ if (fs.existsSync(ENDPOINT)) {
   } catch (e) { log('  随包端点更新失败：' + e.message); }
 }
 
+/* 下载页每类卡片对应的真实产物（文件、体积、哈希、按钮文案）。 */
+function downloadCardData() {
+  return {
+    setupX64: { file: 'desktop-setup.exe', size: bytes.exe, sha: bytes.exeSha, label: '下载 Setup ' + VER + '.exe' },
+    setupArm: { file: 'desktop-setup-arm64.exe', size: bytes.armExe, sha: bytes.armExeSha, label: '下载 Setup ' + VER + '-arm64.exe' },
+    binX64: { file: 'honghub-desktop-' + VER + '-win.bin', size: bytes.bin, sha: bytes.binSha },
+    binArm: { file: 'honghub-desktop-' + VER + '-win-arm64.bin', size: bytes.armBin, sha: bytes.armBinSha },
+    hap: { file: 'HongHubMovie.hap', size: bytes.hap, sha: bytes.hapSha }
+  };
+}
+
 /* 下载中心首页对齐：版本 / 链接 / 体积 / 哈希 / 文件名全部按当次真实产物改写。
    历史坑：早期这里写成「原地换原地」的无操作替换，页面一直挂着旧版数字。 */
 function syncDownloadPage(idx, tag) {
@@ -204,14 +221,10 @@ function syncDownloadPage(idx, tag) {
   const pubDate = String(M.publishedAt || '').slice(0, 10);
   if (pubDate) h = h.replace(/\d{4}-\d{2}-\d{2} 发布/, pubDate + ' 发布');
   h = h.replace(/\/honghub\/v[\d.]+\//g, '/honghub/v' + VER + '/');
-  const sizes = [nf(bytes.exe), nf(bytes.bin), nf(bytes.hap)];
-  let si = 0;
-  h = h.replace(/<p>体积 [\d,]+\s*B/g, () => '<p>体积 ' + (sizes[si++] || '0') + ' B');
-  const shas = [bytes.exeSha, bytes.binSha, bytes.hapSha];
-  let hi = 0;
-  h = h.replace(/(sha256 )([a-f0-9]{64})/g, (m0, p1) => p1 + (shas[hi++] || ''));
-  h = h.replace(/下载 Setup [\d.]+\.exe/g, '下载 Setup ' + VER + '.exe');
-  h = h.replace(/honghub-desktop-[\d.]+-win\.bin/g, 'honghub-desktop-' + VER + '-win.bin');
+  /* 1.7.120 修：旧写法把 [exe, bin, hap] 三个值按出现顺序依次填进所有「体积 / sha256」，
+     页面实有 5 张下载卡，第 2 张起整体串位（ARM64 卡挂 x64 免安装的数字、HAP 卡写 0 B），
+     且 ARM64 免安装的链接文件名停在上一版，线上 404。改为按卡片标题认卡回填。 */
+  h = fixDownloadCards(h, downloadCardData()).html;
   if (h !== before) { fs.writeFileSync(idx, h, 'utf8'); log('  ' + tag + ' 版本/体积/哈希已更新'); return true; }
   log('  ' + tag + ' 已是当前版本');
   return false;
