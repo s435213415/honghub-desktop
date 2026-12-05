@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-05T11:33:00.388Z",
+  "generatedAt": "2026-12-05T12:11:44.910Z",
   "followAllOSVersions": true,
   "families": {
     "windows": {
@@ -136,8 +136,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "full",
@@ -207,8 +207,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "full",
@@ -291,8 +291,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": true,
         "channel": "full",
@@ -362,8 +362,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -433,8 +433,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "full",
@@ -504,8 +504,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "full",
@@ -575,8 +575,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -646,8 +646,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -717,8 +717,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -788,8 +788,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -859,8 +859,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -930,8 +930,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -1001,8 +1001,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1072,8 +1072,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1143,8 +1143,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1214,8 +1214,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1285,8 +1285,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1356,8 +1356,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1427,8 +1427,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1498,8 +1498,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1569,8 +1569,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1640,8 +1640,8 @@
           "versionCode": 1000233,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
-          "hapSha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894"
+          "desktopSha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
+          "hapSha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1"
         },
         "needUpdate": false,
         "channel": "lite",

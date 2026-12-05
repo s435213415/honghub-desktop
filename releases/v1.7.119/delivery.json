@@ -4,7 +4,7 @@
   "noReview": true,
   "versionName": "1.7.119",
   "versionCode": 1000233,
-  "generatedAt": "2026-12-05T11:33:00.393Z",
+  "generatedAt": "2026-12-05T12:11:44.915Z",
   "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
   "devicePolicy": {
     "unrestricted": true,
@@ -212,8 +212,8 @@
       "note": "深开鸿 / OpenHarmony 设备端轻量签名包",
       "status": "ready",
       "file": "honghub-harmony.hap",
-      "size": 2409186,
-      "sha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894",
+      "size": 2409188,
+      "sha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1",
       "url": "/download/honghub-harmony.hap"
     },
     "full": {
@@ -227,8 +227,8 @@
           "status": "ready",
           "customer": true,
           "file": "desktop-setup.exe",
-          "size": 110991445,
-          "sha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
+          "size": 110518516,
+          "sha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
           "url": "/download/desktop-setup.exe",
           "native": false
         },
@@ -242,8 +242,8 @@
           "status": "ready",
           "customer": true,
           "file": "鸿汇影桌面版 Setup 1.7.119-arm64.exe",
-          "size": 110806465,
-          "sha256": "b31cd7e794abb7507884d39c47d134033f9e9f7b7fdb98f404d1c96ffbee6983",
+          "size": 110807412,
+          "sha256": "7ae4ca6235ce84a07977b6291acc1ed8c7597931e500d6ef9a0e025df5a789bb",
           "url": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.119-arm64.exe",
           "native": true
         }
@@ -256,8 +256,8 @@
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 110991445,
-      "sha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9",
+      "size": 110518516,
+      "sha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -271,8 +271,8 @@
       "status": "ready",
       "customer": true,
       "file": "鸿汇影桌面版 Setup 1.7.119-arm64.exe",
-      "size": 110806465,
-      "sha256": "b31cd7e794abb7507884d39c47d134033f9e9f7b7fdb98f404d1c96ffbee6983",
+      "size": 110807412,
+      "sha256": "7ae4ca6235ce84a07977b6291acc1ed8c7597931e500d6ef9a0e025df5a789bb",
       "url": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.119-arm64.exe",
       "native": true
     }
@@ -280,8 +280,8 @@
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 2409186,
-    "sha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894",
+    "size": 2409188,
+    "sha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -329,7 +329,7 @@
     ]
   },
   "osProfiles": {
-    "generatedAt": "2026-12-05T11:33:00.388Z",
+    "generatedAt": "2026-12-05T12:11:44.910Z",
     "followAllOSVersions": true,
     "families": {
       "windows": {
@@ -425,20 +425,20 @@
     "schema": 1,
     "versionName": "1.7.119",
     "versionCode": 1000233,
-    "publishedAt": "2026-12-05T11:31:58.660Z",
-    "buildAt": "2026-12-05T11:32:38.726Z",
+    "publishedAt": "2026-12-05T12:10:39.811Z",
+    "buildAt": "2026-12-05T12:11:22.580Z",
     "hapReused": false,
     "hapVersion": 1000233,
     "artifacts": {
       "desktop": {
         "file": "desktop-setup.exe",
-        "size": 110991445,
-        "sha256": "f199a5cabc8e6c42586ba067efcbc557b9079e65af26abc520e6d87b6c2fa4a9"
+        "size": 110518516,
+        "sha256": "01cf8b0b1ca5db21af35e300d13e714518f706c7b1f8e4b4e93d55e2c5f25aab"
       },
       "hap": {
         "file": "honghub-harmony.hap",
-        "size": 2409186,
-        "sha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894",
+        "size": 2409188,
+        "sha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1",
         "versionCode": 1000233,
         "reused": false
       }

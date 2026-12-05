@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "size": 2409186,
-  "sha256": "2856a56db612d8fa2b9a4918c3f73e67164a9afa1f3e9f7b43d4547949312894",
+  "size": 2409188,
+  "sha256": "4186f8b9367372d8d0727c45bbcb4da3b99f2e2a9759ae124d8a8224993951f1",
   "versionName": "1.7.119",
   "versionCode": 1000233,
   "variant": "client",
@@ -11,6 +11,6 @@
   "shellSha256": "32a172a450432acd8101aa0debc571e85a78d807755a6505a16ea747a019dab7",
   "targetApi": 14,
   "compatVersion": 11,
-  "builtAt": "2026-12-05T19:32:04.663872+08:00",
+  "builtAt": "2026-12-05T20:10:44.959665+08:00",
   "source": "harmony/signing（壳包注入 + official-openharmony 签名）"
 }
