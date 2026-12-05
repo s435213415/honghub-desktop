@@ -54,6 +54,9 @@ const accountSync = require('./account-sync');       // 1.7.95 设备码账号 /
 const watchlist = require('./watchlist').watchlist;  // 追剧订阅（本机维度）
 const aiAdvisor = require('./ai-advisor');            // AI 辅助诊断（开发端，OpenAI 兼容协议，仅给建议）
 const aiConfigStore = require('./ai-config-store');   // AI 模型配置：环境变量 > 本机落盘，密钥加密存 data
+const aiTransCache = require('./ai-trans-cache');     // 字幕翻译结果缓存：重复台词不重复烧 Token
+const ciLogs = require('./ci-logs');                  // 云端 CI 失败归因：拉 Actions 日志 → 裁剪 → 模型给根因
+const releaseNotesAi = require('./release-notes-ai'); // 发版说明起草：git 提交 → Markdown 草稿（不自动落 release-notes.json）
 // 已安装客户端没有 dist/，校验值与新版本必须来自公网清单：启动拉一次并按周期刷新（失败静默回退）。
 try { distribute.startAutoRefresh(Number(process.env.KH_PUBLIC_REFRESH_MS || 5 * 60 * 1000)); } catch (e) {}
 
@@ -2339,12 +2342,82 @@ function handleRequest(req, res) {
     aiAdvisor.analyze(ctx).then((out) => send(res, 200, Object.assign({ ok: !!out.ok }, out)));
     return;
   }
-  /* AI 翻译（#111）：文本 / 字幕翻译代理，复用同一模型通道；仅开发端，未配 Key 返回 not-configured。 */
+  /* AI 翻译（#111 / #114）：文本或批量字幕翻译，复用同一模型通道；仅开发端，未配 Key 返回 not-configured。
+     - 单条：{text, targetLang} → {ok, reply}
+     - 批量：{items:[{i,t}], targetLang} → {ok, items:{序号:译文}, cached, total}
+     批量先过本机缓存（ai-trans-cache），命中不烧 Token；未命中的一次请求补齐。 */
   if (u.pathname === '/api/ai/translate' && req.method === 'POST') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
     readBody(req, (body) => {
       let p; try { p = JSON.parse(body || '{}'); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
-      aiAdvisor.translate(p && p.text, p && p.targetLang).then((out) => send(res, 200, Object.assign({ ok: !!out.ok }, out)));
+      const lang = (p && p.targetLang) || '中文';
+      if (!Array.isArray(p && p.items)) {
+        aiAdvisor.translate(p && p.text, lang).then((out) => send(res, 200, Object.assign({ ok: !!out.ok }, out)));
+        return;
+      }
+      const list = p.items.slice(0, 40)
+        .map((it) => ({ i: Number(it && it.i), t: String((it && it.t) || '').trim() }))
+        .filter((it) => Number.isFinite(it.i) && it.t);
+      if (!list.length) { send(res, 400, { ok: false, error: 'empty items' }); return; }
+      const hit = aiTransCache.lookupBatch(list, lang);
+      if (!hit.miss.length) {
+        send(res, 200, { ok: true, configured: true, items: hit.hit, cached: list.length, total: list.length });
+        return;
+      }
+      aiAdvisor.translateBatch(hit.miss, lang).then((out) => {
+        if (!out.ok) {
+          send(res, 200, Object.assign({ ok: false }, out, { items: hit.hit, cached: list.length - hit.miss.length, total: list.length }));
+          return;
+        }
+        const merged = Object.assign({}, hit.hit);
+        const pairs = [];
+        out.items.forEach((it) => {
+          const src = hit.miss.find((m) => m.i === it.i);
+          if (!src) return;
+          merged[it.i] = it.t;
+          pairs.push({ text: src.t, out: it.t });
+        });
+        aiTransCache.rememberBatch(pairs, lang);
+        send(res, 200, {
+          ok: true, configured: true, items: merged,
+          cached: list.length - hit.miss.length, total: list.length, done: pairs.length
+        });
+      });
+    });
+    return;
+  }
+  /* 云端 CI 失败归因（#189，仅开发端）：GET ?list=1 列出最近运行；POST {runId, refresh} 出根因与改法。
+     只读日志，不重跑、不改仓库；结果按 runId 缓存 24 小时。 */
+  if (u.pathname === '/api/ai/ci-fail') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    if (req.method === 'GET' && u.searchParams.get('list') === '1') {
+      ciLogs.recentRuns(Number(u.searchParams.get('n')) || 10)
+        .then((out) => send(res, out.ok ? 200 : 502, out))
+        .catch((e) => send(res, 502, { ok: false, reason: String(e && e.message || 'error') }));
+      return;
+    }
+    if (req.method === 'POST') {
+      readBody(req, (body) => {
+        let p = {}; try { p = JSON.parse(body || '{}'); } catch (e) { p = {}; }
+        const runId = Number(p && p.runId) || 0;
+        ciLogs.summarize(runId || null, { refresh: !!(p && p.refresh) })
+          .then((out) => send(res, 200, out))
+          .catch((e) => send(res, 500, { ok: false, reason: String(e && e.message || 'error') }));
+      });
+      return;
+    }
+    send(res, 405, { ok: false, error: 'method not allowed' });
+    return;
+  }
+  /* 发版说明起草（#190，仅开发端）：依据 git 提交与变更文件出 Markdown 草稿。
+     只写 data/release-notes-draft.md 与带时间戳副本，scripts/release-notes.json 仍需人审后手工合并。 */
+  if (u.pathname === '/api/ai/release-notes' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, (body) => {
+      let p = {}; try { p = JSON.parse(body || '{}'); } catch (e) { p = {}; }
+      releaseNotesAi.draft({ since: (p && p.since) || '' })
+        .then((out) => send(res, 200, out))
+        .catch((e) => send(res, 500, { ok: false, reason: String(e && e.message || 'error') }));
     });
     return;
   }

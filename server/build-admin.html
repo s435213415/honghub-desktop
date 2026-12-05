@@ -71,6 +71,28 @@
 <h2>最近几次流水线</h2>
 <div id="pipes" class="empty">加载中…</div>
 
+<h2>云端 CI 失败归因（AI）</h2>
+<div class="card">
+  <div class="bar" style="margin:0 0 10px">
+    <button class="primary" id="btnCiAi">🔎 归因最近一次失败</button>
+    <button id="btnCiAiRefresh" title="忽略 24 小时缓存，重新取日志分析">↻ 重新分析</button>
+    <input id="ciRunId" placeholder="或填 run id（留空=最近一次失败）" style="width:240px">
+    <span id="ciHint" class="sub" style="margin:0"></span>
+  </div>
+  <div id="ciRuns" class="sub" style="margin-bottom:8px">加载中…</div>
+  <div id="ciOut" class="empty">选一次运行，或直接点「归因最近一次失败」。只读日志，不重跑、不改仓库。</div>
+</div>
+
+<h2>发版说明起草（AI）</h2>
+<div class="card">
+  <div class="bar" style="margin:0 0 10px">
+    <button class="primary" id="btnNotes">✍ 起草本版发版说明</button>
+    <input id="notesSince" placeholder="起点提交（留空=上次改 package.json 的提交）" style="width:300px">
+    <span id="notesHint" class="sub" style="margin:0"></span>
+  </div>
+  <pre id="notesOut" style="max-height:340px">草稿会写在这里；只落 data/release-notes-draft.md，不会自动改 scripts/release-notes.json。</pre>
+</div>
+
 <script>
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function kb(n){ return n >= 1048576 ? (n/1048576).toFixed(1) + ' MB' : Math.round(n/1024) + ' KB'; }
@@ -188,6 +210,90 @@ document.getElementById('btnRollback').onclick = function(){
         ('回滚失败：' + (d.error || '未知') + (d.available && d.available.length ? ' · 可选 ' + d.available.join(' / ') : ''));
       load();
     }).catch(function(e){ document.getElementById('hint').textContent = '回滚失败：' + e.message; });
+};
+
+/* ---------------- 云端 CI 失败归因 ---------------- */
+function ciRenderRuns(d){
+  var box = document.getElementById('ciRuns');
+  if(!d || !d.ok){
+    box.innerHTML = '<span class="bad">运行列表读取失败：' + esc((d && d.reason) || '未知') + '</span>';
+    return;
+  }
+  var runs = d.runs || [];
+  if(!runs.length){ box.textContent = '没有可读的运行记录（检查令牌、仓库名或 Actions 权限）。'; return; }
+  box.innerHTML = '最近运行：' + runs.map(function(x){
+    var cls = x.conclusion === 'failure' ? 'bad' : (x.conclusion === 'success' ? 'ok' : 'warn');
+    return '<button data-run="' + x.id + '" style="margin:0 6px 6px 0;padding:3px 9px;font-size:12px">'
+      + esc('#' + x.id) + ' <span class="' + cls + '">' + esc(x.conclusion || x.status || '?') + '</span> ' + esc(String(x.name || '').slice(0, 12)) + '</button>';
+  }).join('');
+}
+function ciShow(d){
+  var out = document.getElementById('ciOut');
+  if(!d || !d.ok){
+    out.innerHTML = '<span class="bad">归因失败：' + esc((d && (d.reason || d.error)) || '未知') + '</span>';
+    return;
+  }
+  var a = d.analysis || {}, run = d.run || {}, h = '';
+  h += '<div class="sub" style="margin:0 0 8px">' + esc(run.name || '运行') + ' · #' + esc(run.id) + ' · '
+    + esc(run.branch || '') + ' · ' + esc(run.sha || '') + ' · ' + (run.createdAt ? ts(run.createdAt) : '')
+    + (d.cached ? ' · 缓存结果' : '') + ' · 日志 ' + esc(d.logChars || 0) + ' 字符</div>';
+  if(a.cause) h += '<div style="font-size:15px;margin-bottom:8px"><b>根因：</b>' + esc(a.cause) + '</div>';
+  if(a.evidence && a.evidence.length) h += '<div class="warn" style="margin:6px 0">' + a.evidence.map(function(x){ return '· ' + esc(x); }).join('<br>') + '</div>';
+  if(a.fixes && a.fixes.length) h += '<ol style="margin:6px 0 6px 18px;padding:0">' + a.fixes.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>';
+  if(a.rerun) h += '<div>建议：<b>' + esc(a.rerun) + '</b> · 置信度 ' + esc(a.confidence || '—') + '</div>';
+  if(a.note) h += '<div class="sub" style="margin-top:6px">' + esc(a.note) + '</div>';
+  if(!a.cause && d.reply) h += '<pre>' + esc(d.reply) + '</pre>';
+  if(d.logNote) h += '<div class="warn" style="margin-top:6px">' + esc(d.logNote) + '</div>';
+  out.innerHTML = h;
+}
+function ciRun(refresh){
+  var el = document.getElementById('ciRunId');
+  var id = (el && el.value || '').trim();
+  var hint = document.getElementById('ciHint');
+  var b = document.getElementById('btnCiAi');
+  if(b) b.disabled = true;
+  hint.textContent = '取日志 + 调模型，约 10–25 秒…';
+  fetch('/api/ai/ci-fail', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({runId: id ? Number(id) : 0, refresh: !!refresh})})
+    .then(function(r){ return r.json(); })
+    .then(function(d){ if(b) b.disabled = false; hint.textContent = ''; ciShow(d); })
+    .catch(function(e){ if(b) b.disabled = false; hint.textContent = '请求失败：' + e.message; });
+}
+document.getElementById('btnCiAi').onclick = function(){ ciRun(false); };
+document.getElementById('btnCiAiRefresh').onclick = function(){ ciRun(true); };
+document.getElementById('ciRuns').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-run]');
+  if(!b) return;
+  document.getElementById('ciRunId').value = b.getAttribute('data-run');
+  ciRun(false);
+});
+(function initCi(){
+  fetch('/api/ai/ci-fail?list=1', {cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(ciRenderRuns)
+    .catch(function(e){ ciRenderRuns({ok:false, reason:e.message}); });
+})();
+
+/* ---------------- 发版说明起草 ---------------- */
+document.getElementById('btnNotes').onclick = function(){
+  var b = this, hint = document.getElementById('notesHint');
+  b.disabled = true;
+  hint.textContent = '读 git 提交 + 起草，约 10–20 秒…';
+  fetch('/api/ai/release-notes', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({since: (document.getElementById('notesSince').value || '').trim()})})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      b.disabled = false;
+      if(!d || !d.ok){
+        hint.innerHTML = '<span class="bad">起草失败：' + esc((d && (d.reason || d.error)) || '未知') + '</span>';
+        return;
+      }
+      var c = d.counts || {};
+      hint.textContent = '范围 ' + String(d.since || '').slice(0, 10) + ' · ' + (c.commits || 0) + ' 次提交 / '
+        + (c.dirtyFiles || 0) + ' 个未提交文件 · ' + (d.savedTo ? '已落 data/release-notes-draft.md' : '未落盘');
+      document.getElementById('notesOut').textContent = d.draft || '';
+    })
+    .catch(function(e){ b.disabled = false; hint.textContent = '请求失败：' + e.message; });
 };
 
 load();

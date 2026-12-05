@@ -1197,6 +1197,9 @@ function khFetch(url, opt){
     throw err;
   });
 }
+/* 上层 kh-app.js 会同名再包一层（加 KHP2 通道）；包装层要调到这个原函数，
+   否则同名自调会无限递归。这里留一个稳定引用。 */
+try{ window.khFetchCore = khFetch; }catch(e){}
 /* 播放埋点回传：只报资源 id 与结果（首帧 / 失败），不报片名、链接与设备身份。
    服务端据此自动建问题单并换源，客户端不需要重装就能拿到修好的源。 */
 var _khPlaySent = {};

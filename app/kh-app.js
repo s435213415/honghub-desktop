@@ -903,7 +903,7 @@ document.querySelector('.player-ctrl').addEventListener('click', function(e){
   else if(c === 'quality') cycleQuality();
   else if(c === 'downgrade') khDowngradeLevel();
   else if(c === 'subtitle') khSubtitleOn();
-  else if(c === 'sub-translate') khTranslateSub();
+  else if(c === 'sub-translate') khSubTransClick();
   else if(c === 'audiotrack') khCycleAudioTrack();
   else if(c === 'shot') khCaptureShot();
   else if(c === 'watchlater') toggleWatchLater();
@@ -1248,7 +1248,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000232;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000233;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
@@ -1831,7 +1831,8 @@ function khTvNavInstall(){
   });
 }
 /* ---------------- 字幕：本机解析 srt / vtt / ass 并渲染，不依赖片源 CORS ---------------- */
-var KH_SUB = { cues: [], name: '', timer: null, translation: null, translating: false };
+var KH_SUB = { cues: [], name: '', timer: null, translation: null, translating: false,
+  trMap: {}, trMapReady: false, trBusy: false, trAbort: false, trArmed: false, trArmedAt: 0 };
 function khParseSub(text){
   var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '\n');
   var cues = [];
@@ -1957,7 +1958,9 @@ function khFetch(url, init){
       return KHP2.fetch(url, { init: init, cfg: khP2Cfg() });
     }
   }catch(e){}
-  return khFetch(url, init);
+  /* 调 kh-core 的原函数（经 window.khFetchCore 引用）；这里不能写 khFetch，否则自调递归 */
+  if (typeof window.khFetchCore === 'function') return window.khFetchCore(url, init);
+  return fetch(url, init);
 }
 
 function khCurrentCue(){
@@ -1981,9 +1984,10 @@ function khSubTick(){
   if(!KH_SUB.cues.length){ layer.innerHTML = ''; return; }
   var hit = khCurrentCue();
   var html = hit ? '<span>' + esc(hit.t) + '</span>' : '';
-  if(hit && KH_SUB.translation && KH_SUB.translation.cue === hit && KH_SUB.translation.text){
-    html += '<span class="kh-sub-tr">' + esc(KH_SUB.translation.text) + '</span>';
-  }
+  var tr = '';
+  if(hit && KH_SUB.translation && KH_SUB.translation.cue === hit) tr = KH_SUB.translation.text || '';
+  if(!tr) tr = khSubTrText(hit);          /* 整条翻译的成果按原文命中，回看也还在 */
+  if(tr) html += '<span class="kh-sub-tr">' + esc(tr) + '</span>';
   if(layer.innerHTML !== html) layer.innerHTML = html;
 }
 /* HLS 内嵌字幕轨：hls.subtitleTracks 列出轨道，subtitleTrack=-1 关闭；无轨返回 false 交回本地上传 */
@@ -2032,6 +2036,9 @@ function khSubtitleOn(){
           var cues = khParseSub(txt);
           if(!cues.length){ toast('字幕解析失败：没识别到时间轴（支持 srt / vtt / ass）'); return; }
           KH_SUB.cues = cues; KH_SUB.name = f.name;
+          KH_SUB.translation = null;
+          KH_SUB.trArmed = false;
+          khSubTrMapLoad();                 /* 上次译过的台词直接复用，不再请求 */
           var b = document.getElementById('btnSubtitle');
           if(b) b.textContent = '📝 ' + cues.length + ' 条';
           if(KH_SUB.timer) clearInterval(KH_SUB.timer);
@@ -2060,24 +2067,140 @@ function khDecodeSubText(buf){
 /* 音轨切换：HLS 多音轨用 hls.audioTracks；单音轨/不支持时如实提示 */
 /* AI 字幕翻译（#114）：把当前命中的本地字幕条翻译成中文，追加在原文下方；
    走服务端 /api/ai/translate（开发端 DEV 门控，未配 Key 返回 not-configured）。
-   仅翻译当前一条，不批量翻译整条字幕流，避免频繁请求。 */
+   单条：点一次翻当前这条。整条：6 秒内再点一次，去重后分批送服务端，重复台词命中本机缓存。 */
+var KH_SUB_TR_KEY = 'kh_subtr_v1';
+function khSubTrKey(t){
+  /* 双哈希（djb2 + sdbm）+ 长度：字幕常见短句多，单哈希 32 位容易撞键 */
+  var s = String(t || ''), h1 = 5381, h2 = 0;
+  for(var i = 0; i < s.length; i++){
+    var c = s.charCodeAt(i);
+    h1 = ((h1 << 5) + h1 + c) | 0;
+    h2 = (c + (h2 << 6) + (h2 << 16) - h2) | 0;
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + '_' + s.length.toString(36);
+}
+function khSubTrMapLoad(){
+  if(KH_SUB.trMapReady) return;
+  KH_SUB.trMapReady = true;
+  var raw = null;
+  try{ raw = localStorage.getItem(KH_SUB_TR_KEY); }catch(e){}
+  if(!raw) return;
+  try{
+    var o = JSON.parse(raw);
+    if(o && typeof o === 'object'){
+      var ks = Object.keys(o);
+      KH_SUB.trMap = ks.length > 20000 ? {} : o;   /* 异常膨胀的数据整体丢弃，不让它拖慢播放页 */
+    }
+  }catch(e){}
+}
+function khSubTrSave(){
+  /* 软上限：超过 1.5 万条就丢最早的一批，避免 localStorage 被字幕占满 */
+  var ks = Object.keys(KH_SUB.trMap);
+  if(ks.length > 15000){ for(var i = 0; i < ks.length - 12000; i++) delete KH_SUB.trMap[ks[i]]; }
+  try{ localStorage.setItem(KH_SUB_TR_KEY, JSON.stringify(KH_SUB.trMap)); }catch(e){}
+}
+function khSubTrText(cue){
+  if(!cue) return '';
+  khSubTrMapLoad();
+  return String(KH_SUB.trMap[khSubTrKey(cue.t)] || '');
+}
 function khTranslateSub(){
   var cue = khCurrentCue();
   if(!cue){ toast('当前没有可翻译的本地字幕（先加载 srt / vtt / ass 字幕）'); return; }
   if(KH_SUB.translating){ toast('翻译中…'); return; }
+  var cached = khSubTrText(cue);
+  if(cached){ KH_SUB.translation = { cue: cue, text: cached }; khSubTick(); toast('这条译过，已直接显示（本机缓存）'); return; }
   KH_SUB.translating = true;
   khFetch('/api/ai/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: cue.t, targetLang: '中文' }) })
     .then(function(r){ return r.json(); })
     .then(function(d){
       KH_SUB.translating = false;
-      if(d && d.ok && d.reply){ KH_SUB.translation = { cue: cue, text: d.reply }; khSubTick(); toast('当前字幕已翻译成中文'); }
-      else {
+      if(d && d.ok && d.reply){
+        KH_SUB.translation = { cue: cue, text: d.reply };
+        khSubTrMapLoad();
+        KH_SUB.trMap[khSubTrKey(cue.t)] = d.reply;
+        khSubTrSave();
+        khSubTick();
+        toast('当前字幕已翻译成中文');
+      } else {
         var reason = (d && d.reason) || 'unknown';
         toast(reason === 'not-configured' ? '未配置模型：AI 翻译不可用' : '翻译失败：' + reason);
       }
     })
     .catch(function(){ KH_SUB.translating = false; toast('翻译请求失败（当前环境可能不支持 AI）'); });
+}
+/* 整条翻译：唯一台词去重 → 18 条/批、单批 ≤1200 字符 → 顺序请求。
+   翻译中再点按钮即中止；结果逐批落本机缓存，中途停下也不会白翻。 */
+function khTranslateSubAll(){
+  var cues = KH_SUB.cues || [];
+  if(!cues.length){ toast('先加载 srt / vtt / ass 字幕'); return; }
+  khSubTrMapLoad();
+  var seen = {}, uniq = [], totalUniq = 0;
+  cues.forEach(function(c){
+    var t = String(c.t || '').trim();
+    if(!t || seen[t]) return;          /* 同一句只送一次，重复台词靠回填覆盖整条时间轴 */
+    seen[t] = 1; totalUniq++;
+    if(!KH_SUB.trMap[khSubTrKey(t)]) uniq.push(t);
+  });
+  if(!uniq.length){ khSubTick(); toast('整条字幕已全部译完（' + totalUniq + ' 条，本机缓存）'); return; }
+  KH_SUB.trBusy = true; KH_SUB.trAbort = false;
+  var done = 0, fail = 0, i = 0, btn = document.getElementById('btnSubTrans');
+  function paint(){ if(btn) btn.textContent = '⏹ ' + done + '/' + uniq.length; }
+  function finish(msg){
+    KH_SUB.trBusy = false; KH_SUB.trAbort = false;
+    if(btn) btn.textContent = '🌐 译';
+    khSubTick();
+    toast(msg || ('整条字幕已译：' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '')));
+  }
+  function step(){
+    if(KH_SUB.trAbort){ finish('已中止：本次译了 ' + done + ' 条，已存本机'); return; }
+    if(i >= uniq.length){ finish(''); return; }
+    var chunk = [], chars = 0;
+    while(i < uniq.length && chunk.length < 18){
+      var t = uniq[i];
+      if(chunk.length && chars + t.length > 1200) break;
+      chunk.push(t); chars += t.length; i++;
+    }
+    var items = chunk.map(function(t, k){ return { i: k, t: t }; });
+    khFetch('/api/ai/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: items, targetLang: '中文' }) })
+      .then(function(r){
+        if(r.status === 404) throw new Error('not-dev');
+        return r.json();
+      })
+      .then(function(d){
+        if(!d || !d.ok) throw new Error((d && (d.reason || d.error)) || 'unknown');
+        chunk.forEach(function(t, k){
+          var out = d.items && d.items[k];
+          if(out){ KH_SUB.trMap[khSubTrKey(t)] = out; done++; }
+        });
+        khSubTrSave(); khSubTick(); paint();
+        step();
+      })
+      .catch(function(err){
+        var msg = String((err && err.message) || err);
+        if(msg === 'not-dev'){ finish('这个版本没有翻译通道（仅开发端开放）'); return; }
+        if(msg === 'not-configured'){ finish('服务端未配置模型 Key，翻译不可用'); return; }
+        fail += chunk.length;
+        finish('翻译中断：' + msg + '（已译 ' + done + ' 条）');
+      });
+  }
+  paint();
+  step();
+}
+/* 按钮语义：单条 → 6 秒内二击转整条 → 翻译中再点中止 */
+function khSubTransClick(){
+  if(KH_SUB.trBusy){ KH_SUB.trAbort = true; toast('正在中止，已译部分已存本机…'); return; }
+  var now = Date.now();
+  var armed = KH_SUB.trArmed && (now - KH_SUB.trArmedAt < 6000);
+  KH_SUB.trArmed = false;
+  if(armed && KH_SUB.cues.length > 1){ khTranslateSubAll(); return; }
+  khTranslateSub();
+  if(KH_SUB.cues.length > 1){
+    KH_SUB.trArmed = true; KH_SUB.trArmedAt = Date.now();
+    toast('已译当前一条；6 秒内再点「🌐 译」翻整条（' + KH_SUB.cues.length + ' 条）');
+  }
 }
 function khCycleAudioTrack(){
   var h = state.hls;
@@ -3571,7 +3694,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.118-desktop', appCode: 1000232
+      densityDPI: 96, appVersion: '1.7.119-desktop', appCode: 1000233
     });
   } catch (e) {}
   function deskUpdate() {

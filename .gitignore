@@ -46,6 +46,9 @@ server/data/snapshots/
 server/data/app.page.html
 server/data/app.page.json
 server/data/weekly.md
+# AI 起草的发版说明草稿（每次重新生成，只作人审前的中间产物）
+server/data/release-notes-draft.md
+server/data/release-notes-drafts/
 # 局域网访问口令 / 令牌等敏感明文，一旦生成绝不允许进版本库
 server/data/access-token.txt
 server/data/*token*
