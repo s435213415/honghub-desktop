@@ -98,6 +98,7 @@
     "files": [
       "app/**/*",
       "server/**/*",
+      "scripts/**/*",
       "features/**/*",
       "assets/**/*",
       "electron-main.js",

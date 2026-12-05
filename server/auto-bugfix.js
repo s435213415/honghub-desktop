@@ -26,7 +26,8 @@ const os = require('os');
 const vm = require('vm');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const env = require('../scripts/lib/env');
+let env = {};
+try { env = require('../scripts/lib/env'); } catch (e) {}
 
 const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'app', 'index.html');
@@ -64,7 +65,7 @@ function pageModuleFiles(p) {
 }
 function harmonyText() { return pageText(HARMONY); }
 function pythonExe() {
-  return env.findPython();
+  return (env && typeof env.findPython === 'function') ? env.findPython() : 'python';
 }
 
 let running = false;
