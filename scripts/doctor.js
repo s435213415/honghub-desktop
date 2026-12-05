@@ -26,6 +26,8 @@ const skip = (i, d) => add('SKIP', i, d); /* 平台不适用，不是缺配置 *
    主体 HAP 走 SDK official 链）。这里只把「预检阶段必然缺的项」降级为 SKIP，
    真正的新鲜度仍然由 verify-release.js 在打包后硬校验，不放水。 */
 const CI_PREFLIGHT = process.env.KH_CI === '1' && process.env.KH_CI_PREFLIGHT === '1';
+// reuse 模式沿用种子里的已签 HAP，不重签：签名工作台（含壳包与自持密钥）在预检阶段非必需。
+const CI_SKIP_HAP = process.env.KH_CI === '1' && process.env.KH_CI_SKIP_HAP === '1';
 const HAP_CHAIN = (process.env.KH_HAP_CHAIN || 'official').trim().toLowerCase();
 const NEED_OWN_KEYS = HAP_CHAIN !== 'official';
 const missingLevel = () => (CI_PREFLIGHT ? skip : err);
@@ -74,8 +76,10 @@ const OWN_KEYS = ['keys/sign-keys/app-key.p12', 'keys/sign-keys/profile-key.p12'
 const REQUIRED = COMMON.concat(OWN_KEYS);
 const miss = REQUIRED.filter(f => !fs.existsSync(path.join(SIGN, f)));
 if (miss.length) {
-  if (CI_PREFLIGHT && !NEED_OWN_KEYS && !miss.some(f => COMMON.indexOf(f) >= 0)) {
-    skip('项目内签名工作台', '自持密钥未注入；CI 走 SDK official 链，非必需（kaihong 链必须注入）');
+  if (CI_PREFLIGHT && (CI_SKIP_HAP || (!NEED_OWN_KEYS && !miss.some(f => COMMON.indexOf(f) >= 0)))) {
+    skip('项目内签名工作台', CI_SKIP_HAP
+      ? 'reuse 模式沿用已签 HAP，CI 预检不要求签名工作台'
+      : '自持密钥未注入；CI 走 SDK official 链，非必需（kaihong 链必须注入）');
   } else {
     err('项目内签名工作台', '缺 ' + miss.join(', ') + '；执行 npm run signing:setup 或注入 CI 种子');
   }
