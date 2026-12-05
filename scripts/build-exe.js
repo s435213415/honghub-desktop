@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/platform').skipWindowsOnly('Windows 桌面端出包 (build-exe)');
 /* 一键出包（npm run pack）：
    0 发版（版本随产物递增）→ 1 打包前自检 → 2 electron-builder --dir
    → 3 手动 rcedit 写图标/版本 + 内置开鸿更新包 → 4 electron-builder --prepackaged

@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const env = require('./lib/env');
+require('./lib/platform').skipWindowsOnly('Windows Authenticode 签名 (sign-windows)');
 
 const ROOT = env.ROOT;
 env.apply();

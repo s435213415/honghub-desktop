@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/platform').skipWindowsOnly('客户版 Windows 包构建 (build-client-exe)');
 /* 客户版纯净包构建（两份 exe 分离）
    思路：开发端 win-unpacked 是主产物。客户版通过「临时净化 -> 打包 -> 恢复」生成，
    输出到 dist/client/ 独立目录，绝不覆盖开发端产物。

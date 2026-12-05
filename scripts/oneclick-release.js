@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/platform').skipWindowsOnly('一键完整发版 (oneclick-release)');
 /* 一键流水线：版本同步 → 页面/平台表重建 → HAP 出包签名 → 桌面端出包
  *            → 客户版 Setup → 免安装 zip → 下发（镜像站/桌面夹/清单） → 验收
  *

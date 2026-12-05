@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+'use strict';
+require('./lib/platform').skipWindowsOnly('Windows exe 图标改写 (patch-exe-icon)');
 /**
  * 固化 exe 图标改写（幂等）
  * --------------------------------------------------------------

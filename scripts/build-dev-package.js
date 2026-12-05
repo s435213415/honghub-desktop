@@ -93,14 +93,53 @@ const FILES = {
   ].join('\r\n')
 };
 
+/* POSIX 交付脚本：KaihongOS / Linux / macOS 上不需要 Electron exe，
+   启动脚本直接起 Node 中枢；有 exe 时仍优先走 exe（兼容 Windows 包拷过来的场景）。 */
+if (process.platform !== 'win32') {
+  FILES['启动开发者端.sh'] = [
+    '#!/bin/sh',
+    'set -e',
+    'cd "$(dirname "$0")"',
+    'export KH_DEV_MODE=1',
+    'EXE=$(ls ./*.exe 2>/dev/null | head -n 1)',
+    'if [ -n "$EXE" ]; then exec "./$EXE" --dev; fi',
+    'if [ -f server/server.js ]; then exec node server/server.js; fi',
+    'if [ -f scripts/start-dev-kaihong.sh ]; then exec sh scripts/start-dev-kaihong.sh; fi',
+    'echo "[ERROR] no exe, server/server.js or start-dev-kaihong.sh found" >&2',
+    'exit 1',
+    ''
+  ].join('\n');
+  FILES['安装后转开发端.sh'] = [
+    '#!/bin/sh',
+    'set -e',
+    'cd "$(dirname "$0")"',
+    'echo 1 > dev-mode.flag',
+    'echo "[OK] dev-mode.flag -> $(pwd)/dev-mode.flag"',
+    'echo "Restart the hub, then open http://127.0.0.1:8787/admin"',
+    ''
+  ].join('\n');
+  FILES['HongHub-Dev.desktop'] = [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=HongHub Dev',
+    'Comment=Start HongHub dev hub on KaihongOS / Linux',
+    'Exec=/data/honghub/scripts/start-dev-kaihong.sh',
+    'Terminal=false',
+    'Categories=Utility;',
+    ''
+  ].join('\n');
+}
+
 if (!fs.existsSync(OUT)) {
   fs.mkdirSync(OUT, { recursive: true }); // 新版本首次出包时目录还不存在，自动创建
 }
 let n = 0;
 for (const [name, content] of Object.entries(FILES)) {
-  const buf = Buffer.from(content, 'ascii'); // 纯 ASCII，永不产生 BOM
-  fs.writeFileSync(path.join(OUT, name), buf);
+  const buf = Buffer.from(content, 'utf8'); // 内容保持无 BOM；.sh 也只写 ASCII
+  const target = path.join(OUT, name);
+  fs.writeFileSync(target, buf);
   if (buf[0] === 0xef) throw new Error(name + ' 意外带 BOM');
+  if (name.endsWith('.sh')) fs.chmodSync(target, 0o755);
   console.log('  生成 ' + name + ' · ' + buf.length + ' B · no-BOM');
   n++;
 }

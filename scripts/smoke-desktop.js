@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/platform').skipWindowsOnly('Windows 真窗口冒烟 (smoke-desktop)');
 /* 真窗口冒烟（1.7.107 新增）：定位免安装客户包 → 真启 Electron（走完整 preload 链）→ CDP 断言。
    与 smoke-ui.js 的浏览器模式互补：浏览器模式把页面当普通网页渲染，不经 preload.js，
    挡不住 contextBridge 暴露名与页面世界顶层声明同名这类白屏（1.7.104 khDeviceId 事故，

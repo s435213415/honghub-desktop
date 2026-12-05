@@ -33,7 +33,9 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const SITE = process.env.KH_MIRROR_DIR || path.join(os.homedir(), 'HongHubServer', 'site');
-const CURRENT_URL = path.join(os.homedir(), 'HongHubServer', 'current-url.txt');
+const CURRENT_URL = process.env.KH_CURRENT_URL_FILE || path.join(os.homedir(), 'HongHubServer', 'current-url.txt');
+/* 隧道二进制与地址都走环境变量：跨平台机器上缺失只 SKIP，不阻断 WorkBuddy 稳定站点发布。 */
+const TUNNEL_BIN = process.env.KH_CLOUDFLARED || path.join(os.homedir(), 'HongHubServer', 'cloudflared.exe');
 const ARGS = process.argv.slice(2);
 const VERIFY_ONLY = ARGS.includes('--verify');
 const JSON_OUT = ARGS.includes('--json');
@@ -46,6 +48,8 @@ function sha256File(p) {
   return { sha: h.digest('hex'), size: buf.length };
 }
 function tunnelUrl() {
+  const explicit = (process.env.KH_TUNNEL_URL || '').trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
   try {
     return fs.readFileSync(CURRENT_URL, 'utf8').replace(/^\uFEFF/, '').trim().replace(/\/+$/, '');
   } catch (e) { return ''; }
@@ -131,8 +135,11 @@ async function main() {
   log('[2/3] 公网回下验证');
   const base = tunnelUrl();
   if (!base || !base.startsWith('https://')) {
-    log('  ✘ 未找到公网隧道地址（HongHubServer/current-url.txt）');
-    result.checks.push({ name: '公网隧道地址', ok: false, detail: 'missing' });
+    log('  [SKIP] 未配置公网隧道：可设 KH_TUNNEL_URL 或放置 ' + CURRENT_URL);
+    log('  [SKIP] 隧道二进制路径可用 KH_CLOUDFLARED 指定（当前 ' + TUNNEL_BIN + '）');
+    log('  [SKIP] 零积分通道未验证；WorkBuddy 稳定站点发布不受影响');
+    result.skipped = (result.skipped || []).concat(['tunnel']);
+    result.checks.push({ name: '公网隧道地址', ok: true, skipped: true, detail: 'missing' });
   } else {
     log('  隧道：' + base);
     const routes = [
@@ -172,7 +179,9 @@ async function main() {
     fs.writeFileSync(path.join(ROOT, 'logs', 'publish-free.json'), JSON.stringify(result, null, 2) + '\n');
   } catch (e) {}
   if (JSON_OUT) console.log(JSON.stringify(result, null, 2));
-  else log('\n' + (ok ? '✔ 零积分公网下发完成' : '✘ 存在失败项，详见 logs/publish-free.json'));
+  else log('\n' + (ok
+    ? (result.skipped && result.skipped.length ? '✔ 本地下发完成；零积分隧道已跳过' : '✔ 零积分公网下发完成')
+    : '✘ 存在失败项，详见 logs/publish-free.json'));
   process.exit(ok ? 0 : 1);
 }
 

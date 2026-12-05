@@ -1,0 +1,82 @@
+name: 完整发版
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 是否先抬一位版本号
+        type: boolean
+        default: false
+      skip_hap:
+        description: 是否跳过 HAP 构建与签名
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 跨平台静态门禁
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
+      - name: 版本一致性
+        run: npm run version:check
+      - name: 静态门禁
+        run: npm run check
+      - name: 开发者端闭环
+        run: npm run dev:auto:check
+      - name: 客户包纯净性
+        run: npm run purity
+
+  release:
+    name: Windows 正式出包
+    needs: check
+    runs-on: windows-latest
+    env:
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+      ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
+      KH_DEV_MODE: '1'
+      KH_PUBLIC_BASE_URL: ${{ secrets.KH_PUBLIC_BASE_URL }}
+      KH_PUBLIC_SHARE_QUERY: ${{ secrets.KH_PUBLIC_SHARE_QUERY }}
+      KH_DEPLOY_CMD: ${{ secrets.KH_DEPLOY_CMD }}
+      OH_KEY_PWD: ${{ secrets.OH_KEY_PWD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm ci
+      - name: 一键发版
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ('${{ inputs.bump }}' -eq 'true') { $extra += '--bump' }
+          if ('${{ inputs.skip_hap }}' -eq 'true') { $extra += '--skip-hap' }
+          & node scripts/oneclick-release.js @extra
+      - name: 上传发布目录
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-public
+          path: |
+            dist/public/**
+            dist/release.json
+            logs/**
+          if-no-files-found: warn
