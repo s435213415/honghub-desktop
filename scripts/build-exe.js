@@ -180,6 +180,13 @@ function stageSnapshots() {
 // 铁律：签名失败必须中止发版 —— 否则版本号升了、HAP 却是旧的，验收会因「hash 重算一致」而蒙混过关。
 function signHapPackage() {
   console.log('\n=== 0.8/6 注入并签名深开鸿 HAP（项目内自包含签名链）===');
+  /* CI 复用模式（oneclick --skip-hap 注入）：HAP 已由种子注入且本次不重签。
+     这里必须显式跳过，否则 fresh Runner 上会再次拉起 hap-sign.js 并因缺 OH SDK 失败。 */
+  if ((process.env.KH_HAP_UNCHANGED || '') === '1') {
+    console.log('  [SKIP] 本次声明沿用已有 HAP（KH_HAP_UNCHANGED=1），不重签；');
+    console.log('         版本差异由 prebuild-check / postpack 记 hapReused，不冒充新产物。');
+    return;
+  }
   const r = spawnSync(process.execPath, [path.join(__dirname, 'hap-sign.js')],
     { cwd: ROOT, stdio: 'inherit', env: ENV });
   if (r.status === 0) return;

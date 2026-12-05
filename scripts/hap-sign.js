@@ -49,8 +49,11 @@ try {
 } catch (e) { fail('读取发版版本失败：' + e.message); }
 if (!Number.isFinite(code) || !code) fail('发版 versionCode 非法');
 
+/* official 链（默认）用 SDK 自带的 OpenHarmony.p12 公开物料，不需要 OH_KEY_PWD；
+   只有 kaihong / kaihong-release 这类自持私钥链才必须提供口令。CI 复用种子时不该被口令卡住。 */
+const HAP_CHAIN = (process.env.KH_HAP_CHAIN || 'official').trim().toLowerCase();
 const keyPwd = process.env.OH_KEY_PWD || env.loadEnv().OH_KEY_PWD;
-if (!keyPwd) fail('缺少 OH_KEY_PWD（请在 .env 或环境变量中配置）');
+if (HAP_CHAIN !== 'official' && !keyPwd) fail('签名链 ' + HAP_CHAIN + ' 缺少 OH_KEY_PWD（请在 .env 或环境变量中配置）');
 
 const py = process.env.PYTHON_BIN || 'python';
 
@@ -78,7 +81,7 @@ if (process.env.KH_HAP_SKIP_REBUILD === '1') {
 const r = spawnSync(py, [SCRIPT], {
   cwd: ROOT,
   stdio: 'inherit',
-  env: Object.assign({}, process.env, { OH_KEY_PWD: keyPwd, PYTHONIOENCODING: 'utf-8' })
+  env: Object.assign({}, process.env, { OH_KEY_PWD: keyPwd || '', PYTHONIOENCODING: 'utf-8' })
 });
 if (r.error) fail('resign_hap.py 无法启动：' + r.error.message);
 if (r.status !== 0) fail('resign_hap.py 执行失败（exit=' + r.status + '）');

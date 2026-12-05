@@ -70,6 +70,9 @@ archive/oneoff-*/
 harmony/.hvigor/
 harmony/entry/build/
 harmony/local.properties
+# 开发端 HAP 的隔离构建目录：含整份工程副本与 keys-official，绝不入库
+.kh-dev-hap-build/
+.ci-sdk/
 # 开发端变体前端的临时备份：HAP 已签出成品，源码目录不入库
 harmony/entry/src/main/resources/rawfile/www-*-backup/
 *.bak-*

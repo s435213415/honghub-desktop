@@ -22,6 +22,14 @@ const warn = (i, d) => add('WARN', i, d);
 const err = (i, d) => add('ERR', i, d);
 const skip = (i, d) => add('SKIP', i, d); /* 平台不适用，不是缺配置 */
 
+/* CI 预检口径：fresh Runner 上没有 dist/ 与自持密钥是正常态（产物将由本次构建生成，
+   主体 HAP 走 SDK official 链）。这里只把「预检阶段必然缺的项」降级为 SKIP，
+   真正的新鲜度仍然由 verify-release.js 在打包后硬校验，不放水。 */
+const CI_PREFLIGHT = process.env.KH_CI === '1' && process.env.KH_CI_PREFLIGHT === '1';
+const HAP_CHAIN = (process.env.KH_HAP_CHAIN || 'official').trim().toLowerCase();
+const NEED_OWN_KEYS = HAP_CHAIN !== 'official';
+const missingLevel = () => (CI_PREFLIGHT ? skip : err);
+
 function versionOf(bin, args) {
   const r = spawnSync(bin, args || ['--version'], { encoding: 'utf8', timeout: 8000 });
   if (r.status !== 0 || r.error) return null;
@@ -61,17 +69,29 @@ if (!hdcVer) {
 const SIGN = path.join(ROOT, 'harmony', 'signing');
 // 真实签名链 hap-sign.js → resign_hap.py 的布局：壳包在 signing 根，密钥在 keys/sign-keys/。
 // 旧检查把密钥写成 signing/sign-keys/，导致材料齐全却误报缺失。
-const REQUIRED = ['_inject_honghub.py', 'sign-hap.py', 'resign_hap.py', 'entry-default-unsigned.hap',
-  'keys/sign-keys/app-key.p12', 'keys/sign-keys/profile-key.p12', 'keys/sign-keys/ca.p12', 'keys/sign-keys/ca.cer'];
+const COMMON = ['_inject_honghub.py', 'sign-hap.py', 'resign_hap.py', 'entry-default-unsigned.hap'];
+const OWN_KEYS = ['keys/sign-keys/app-key.p12', 'keys/sign-keys/profile-key.p12', 'keys/sign-keys/ca.p12', 'keys/sign-keys/ca.cer'];
+const REQUIRED = COMMON.concat(OWN_KEYS);
 const miss = REQUIRED.filter(f => !fs.existsSync(path.join(SIGN, f)));
-miss.length ? err('项目内签名工作台', '缺 ' + miss.join(', ') + '；执行 npm run signing:setup')
-  : ok('项目内签名工作台', REQUIRED.length + ' 项齐全（不再依赖桌面临时目录）');
+if (miss.length) {
+  if (CI_PREFLIGHT && !NEED_OWN_KEYS && !miss.some(f => COMMON.indexOf(f) >= 0)) {
+    skip('项目内签名工作台', '自持密钥未注入；CI 走 SDK official 链，非必需（kaihong 链必须注入）');
+  } else {
+    err('项目内签名工作台', '缺 ' + miss.join(', ') + '；执行 npm run signing:setup 或注入 CI 种子');
+  }
+} else {
+  ok('项目内签名工作台', REQUIRED.length + ' 项齐全（不再依赖桌面临时目录）');
+}
 const pwd = process.env.OH_KEY_PWD || CFG.OH_KEY_PWD;
-pwd ? ok('签名密钥口令', '已从 .env / 环境变量读取（源码内无明文）') : err('签名密钥口令', '缺 OH_KEY_PWD');
+if (pwd) ok('签名密钥口令', '已从 .env / 环境变量读取（源码内无明文）');
+else if (CI_PREFLIGHT && !NEED_OWN_KEYS) skip('签名密钥口令', 'official 链用 SDK 公开物料，CI 预检不要求 OH_KEY_PWD');
+else err('签名密钥口令', '缺 OH_KEY_PWD');
 const sdkCands = [process.env.OH_SDK_HOME, path.join(os.homedir(), 'Desktop', 'command-line-tools'),
   path.join(ROOT, '..', 'command-line-tools')].filter(Boolean);
 const sdk = sdkCands.find(c => fs.existsSync(path.join(c, 'sdk/26.0.1/toolchains/lib/hap-sign-tool.jar')));
-sdk ? ok('HAP 签名 SDK', sdk) : warn('HAP 签名 SDK', '未找到 hap-sign-tool.jar，可设 OH_SDK_HOME');
+if (sdk) ok('HAP 签名 SDK', sdk);
+else if (CI_PREFLIGHT && process.env.KH_HAP_UNCHANGED === '1') skip('HAP 签名 SDK', '本次沿用已签 HAP，无需 SDK');
+else warn('HAP 签名 SDK', '未找到 hap-sign-tool.jar，可设 OH_SDK_HOME 或注入 CI 种子');
 const tc = path.join(ROOT, '..', 'toolchain');
 fs.existsSync(tc) ? ok('JDK toolchain', tc) : warn('JDK toolchain', '工作区 toolchain/ 不存在，将依赖系统 JDK');
 
@@ -85,7 +105,12 @@ if (rel) {
     const a = rel.artifacts && rel.artifacts[k];
     const local = k === 'desktop' ? path.join(ROOT, 'dist', 'desktop-setup.exe')
       : path.join(ROOT, 'dist', 'honghub-harmony.hap');
-    if (!a || !fs.existsSync(local)) { err(label, '本地产物缺失：' + local); continue; }
+    if (!a || !fs.existsSync(local)) {
+      missingLevel()(label, CI_PREFLIGHT
+        ? '预检阶段尚无本次产物（' + local + '）；打包后由 verify-release 硬校验'
+        : '本地产物缺失：' + local);
+      continue;
+    }
     const actual = sha(local);
     if (actual !== a.sha256) err(label, 'SHA256 与 release.json 不一致（可能产物被替换）');
     else ok(label, size(local).toLocaleString() + ' B · sha256 ' + actual.slice(0, 16) + '…');

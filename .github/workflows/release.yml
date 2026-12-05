@@ -8,9 +8,9 @@ on:
         type: boolean
         default: false
       skip_hap:
-        description: 是否跳过 HAP 构建与签名
+        description: 是否跳过 HAP 重签（沿用种子里的已签包）
         type: boolean
-        default: false
+        default: true
   push:
     tags:
       - 'v*'
@@ -54,6 +54,22 @@ jobs:
       KH_PUBLIC_SHARE_QUERY: ${{ secrets.KH_PUBLIC_SHARE_QUERY }}
       KH_DEPLOY_CMD: ${{ secrets.KH_DEPLOY_CMD }}
       OH_KEY_PWD: ${{ secrets.OH_KEY_PWD }}
+
+      # —— CI 种子注入：二进制走私有 Release 资产，不放 Secret（单条上限 64 KB）——
+      KH_CI: '1'
+      KH_CI_PREFLIGHT: '1'
+      KH_CI_SEED_URL: ${{ secrets.KH_CI_SEED_URL }}
+      KH_CI_SEED_SHA256: ${{ secrets.KH_CI_SEED_SHA256 }}
+      KH_CI_SEED_TOKEN: ${{ secrets.KH_CI_SEED_TOKEN }}
+      GH_TOKEN: ${{ secrets.KH_CI_SEED_TOKEN || github.token }}
+      KH_CI_FULL_HAP: ${{ secrets.KH_CI_FULL_HAP }}
+
+      # tag push 一律按「复用已签 HAP」处理；手动 dispatch 可显式关掉 skip_hap 走全量重签
+      KH_CI_SKIP_HAP: ${{ inputs.skip_hap == true && '1' || (github.event_name == 'push' && '1' || '0') }}
+      KH_CI_BUMP: ${{ inputs.bump == true && '1' || '0' }}
+      KH_HAP_CHAIN: official
+      KH_HAP_ALLOW_STALE: '1'
+      OH_SDK_HOME: ${{ github.workspace }}/.ci-sdk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,14 +78,43 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      # 全量重签 official 链需要 Java；复用模式不会用到
+      - uses: actions/setup-java@v4
+        if: env.KH_CI_FULL_HAP == '1'
+        with:
+          distribution: temurin
+          java-version: '17'
       - run: npm ci
+
+      - name: 注入 CI 种子（签名材料 / 已签 HAP）
+        shell: pwsh
+        run: |
+          if (-not $env:KH_CI_SEED_URL) {
+            Write-Host '[SKIP] 未配置 KH_CI_SEED_URL：不注入种子；后续口径检查按当前工作区判定'
+            exit 0
+          }
+          $seed = Join-Path $env:RUNNER_TEMP 'honghub-ci-seed.zip'
+          $hdr = @()
+          if ($env:GH_TOKEN) { $hdr = @('-H', "Authorization: Bearer $env:GH_TOKEN") }
+          & curl.exe -fL --retry 3 --connect-timeout 20 @hdr "$env:KH_CI_SEED_URL" -o "$seed"
+          if ($LASTEXITCODE -ne 0) { throw 'CI 种子下载失败：检查 KH_CI_SEED_URL / KH_CI_SEED_TOKEN / 私有 Release 权限' }
+          & node scripts/ci-seed.js --restore --file "$seed"
+          if ($LASTEXITCODE -ne 0) { throw 'CI 种子校验或解包失败' }
+          Remove-Item -Force "$seed" -ErrorAction SilentlyContinue
+
+      - name: CI 发版口径校验
+        shell: pwsh
+        run: node scripts/ci-seed.js --check
+
       - name: 一键发版
         shell: pwsh
         run: |
           $extra = @()
-          if ('${{ inputs.bump }}' -eq 'true') { $extra += '--bump' }
-          if ('${{ inputs.skip_hap }}' -eq 'true') { $extra += '--skip-hap' }
+          if ($env:KH_CI_BUMP -eq '1') { $extra += '--bump' }
+          if ($env:KH_CI_SKIP_HAP -eq '1') { $extra += '--skip-hap' }
           & node scripts/oneclick-release.js @extra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: 上传发布目录
         if: always()
         uses: actions/upload-artifact@v4

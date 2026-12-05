@@ -115,7 +115,16 @@ for (const f of ['app-key.p12', 'ca.p12', 'profile-key.p12']) {
   if (!p12Dirs.some(d => fs.existsSync(path.join(d, f)))) { bad('项目内签名工作台缺 ' + f); signOk = false; }
 }
 if (signOk) ok('签名链已自包含（不再依赖桌面临时工作台）');
-if (!hapStamp || Number(hapStamp.versionCode) !== C) bad('dist/.hap-build.json 缺失或版本不符');
+/* 显式沿用模式（CI 种子复用已签 HAP）：包内版本必然 ≠ 本次发版号。
+   这里只接受「种子自身哈希自洽」的旧包，并在 release.json 由 postpack 记 hapReused；
+   没有声明沿用时仍然按原来的硬门禁阻断，不放水。 */
+const HAP_UNCHANGED = process.env.KH_HAP_UNCHANGED === '1';
+if (!hapStamp) bad('dist/.hap-build.json 缺失');
+else if (HAP_UNCHANGED && Number(hapStamp.versionCode) !== C) {
+  const hp = path.join(DIST, 'honghub-harmony.hap');
+  if (!fs.existsSync(hp) || sha(hp) !== hapStamp.sha256) bad('沿用 HAP 与 dist/.hap-build.json 指纹不一致（疑似旧包混入）');
+  else note('HAP 沿用 #' + hapStamp.versionCode + '（本次发版 #' + C + ' · 已声明 KH_HAP_UNCHANGED=1，release.json 记 hapReused）');
+} else if (Number(hapStamp.versionCode) !== C) bad('dist/.hap-build.json 版本不符');
 else {
   const hp = path.join(DIST, 'honghub-harmony.hap');
   if (!fs.existsSync(hp) || sha(hp) !== hapStamp.sha256) bad('HAP 与本次构建指纹不一致（疑似旧包混入）');
