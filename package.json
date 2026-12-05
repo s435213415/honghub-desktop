@@ -104,6 +104,7 @@
       "electron-main.js",
       "preload.js",
       "dev-auto-update.js",
+      "client-auto-update.js",
       "build_desktop.py",
       "package.json",
       "!server/data/*.jsonl",
