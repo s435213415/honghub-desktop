@@ -49,6 +49,10 @@ function main() {
   let stamp = clientStamp.read(DIST, 'x64');
   if (!stamp) {
     if (!fs.existsSync(clientSetup)) {
+      if (process.env.KH_CI === '1') {
+        console.log('  [SKIP] CI 干净检出：客户版 Setup 尚未生成，归档延后至客户包定型后补做');
+        process.exit(0);
+      }
       console.error('✗ 缺少客户版指纹，且 dist/client 下没有「' + setupName + '」。');
       console.error('  请先跑 node scripts/build-client-exe.js（归档只接受客户纯净包，不接受开发端产物）。');
       process.exit(1);

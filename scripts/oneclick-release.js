@@ -106,6 +106,11 @@ if (!NO_CLIENT) {
       [path.join(__dirname, 'build-client-exe.js')], false, false, { KH_CLIENT_ARCH: 'arm64' });
   }
 }
+/* 归档补做：CI 干净检出时 build-exe 内的归档因客户 Setup 尚未生成而降级跳过，
+   客户包定型后在这里补一次（本地已有归档时幂等覆盖为最终成品）。 */
+if (!NO_CLIENT) {
+  step('5.2/8 版本归档与可回滚索引（客户包定型后）', process.execPath, [path.join(__dirname, 'archive-release.js')]);
+}
 /* 6/8 去掉了 make-portable-zip：它从开发端 win-unpacked 打包，会把开发端页面下发成客户免安装包。
    客户免安装 zip 由 build-client-exe.js 在净化后直接从 win-unpacked 打，才是正确来源。 */
 if (!NO_RELEASE) {
