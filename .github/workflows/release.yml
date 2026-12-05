@@ -49,6 +49,7 @@ jobs:
     env:
       ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
       ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
+      PYTHONIOENCODING: 'utf-8'
       KH_DEV_MODE: '1'
       KH_PUBLIC_BASE_URL: ${{ secrets.KH_PUBLIC_BASE_URL }}
       KH_PUBLIC_SHARE_QUERY: ${{ secrets.KH_PUBLIC_SHARE_QUERY }}

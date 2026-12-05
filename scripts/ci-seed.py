@@ -22,6 +22,14 @@ import os
 import sys
 import zipfile
 
+# Windows Runner 默认控制台编码 cp1252，中文日志会抛 UnicodeEncodeError。
+# 统一切 UTF-8，保证 --pack / --restore / --check 跨平台可用。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 MANIFEST = "ci-seed-manifest.json"
