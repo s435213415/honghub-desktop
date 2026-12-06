@@ -95,7 +95,9 @@ if (!SKIP_HAP) {
      设 KH_REQUIRE_SELF_KEY=1 后若产物仍非自持私钥签名，本步非 0 退出、流水线直接中止。 */
   step('3.2/8 签名链门禁（自持私钥检查）', process.execPath, [path.join(__dirname, 'check-sign-chain.js')]);
 }
-step('4/8 桌面端出包（含内置 HAP / 清单）', process.execPath, [path.join(__dirname, 'build-exe.js'), '--no-bump', '--skip-zip']);
+/* 客户版 Setup 到 5/8 才生成，build-exe 内的 5.6/6 归档会读到上一版客户指纹而失败；
+   归档由下面的 5.2/8（客户包定型后）补做，这里显式让位。 */
+step('4/8 桌面端出包（含内置 HAP / 清单）', process.execPath, [path.join(__dirname, 'build-exe.js'), '--no-bump', '--skip-zip'], false, false, { KH_SKIP_EARLY_ARCHIVE: '1' });
 if (!NO_CLIENT) {
   step('5/8 客户版 Setup（剥离 /admin 运维入口）', process.execPath, [path.join(__dirname, 'build-client-exe.js')]);
   /* 5.1/8 arm64 客户包：只有 build-archs 已产出 win-arm64-unpacked 时才补，

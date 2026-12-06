@@ -290,7 +290,15 @@ step('4.5/6 Windows 代码签名（可选）', path.join(__dirname, 'sign-window
 step('5/6 同步产物与校验清单', path.join(__dirname, 'postpack.js'));
 buildPortableZip();
 step('5.5/6 自动生成批量下发与不限设备/内存清单', path.join(__dirname, 'build-archs.js'));
-step('5.6/6 版本归档与可回滚索引', path.join(__dirname, 'archive-release.js'));
+/* oneclick-release 里客户版 Setup 要到 5/8 才生成，这里抢跑归档会读到上一版客户指纹
+   （版本已 bump、客户 Setup 还是旧版 → archive-release 指纹校验 exit 1，整条流水线被阻断）。
+   oneclick 在 5.2/8 客户包定型后会补做归档；本步设 KH_SKIP_EARLY_ARCHIVE=1 显式让位。
+   单独 npm run pack 不设该变量，归档行为保持原样。 */
+if (process.env.KH_SKIP_EARLY_ARCHIVE === '1') {
+  console.log('\n=== 5.6/6 版本归档 · 让位给 oneclick 5.2/8（客户包定型后） ===');
+} else {
+  step('5.6/6 版本归档与可回滚索引', path.join(__dirname, 'archive-release.js'));
+}
 step('5.65/6 旧版本自动归档(dist只留当前版,腾空间)', path.join(__dirname, 'prune-and-archive.js'));
 step('5.7/6 依赖审计与 SBOM', path.join(__dirname, 'sbom.js'));
 step('5.8/6 公网分发（未配置凭证时自动跳过）', path.join(__dirname, 'publish-remote.js'));
