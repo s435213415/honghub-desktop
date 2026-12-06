@@ -26,6 +26,32 @@ const aiStore = require('./ai-config-store');
 function config() { return aiStore.loadConfig(); }
 function isConfigured() { return aiStore.isConfigured(); }
 
+/* 哪些失败值得换通道重试：连接类失败（本地服务没起 / 端口拒连 / 超时 / DNS）才回落；
+   模型已应答但内容不合规（HTTP 4xx 参数错、返回体解析失败）不重试，避免浪费与重复计费。 */
+function isRetryable(reason) {
+  const s = String(reason || '').toLowerCase();
+  return /econnrefused|econnreset|etimedout|enotfound|ehostunreach|socket hang up|timeout|network|fetch failed|connect/.test(s);
+}
+
+/* 按优先级依次尝试通道：主通道失败且是可重试的连接类错误时，自动落到兜底通道。
+   返回结构在原有字段基础上补 via / tried，便于看板显示实际命中的是哪条通道。 */
+async function postChatWithFallback(messages, opts) {
+  const channels = aiStore.loadChannels();
+  if (!channels.length) return { ok: false, configured: false, reason: 'not-configured' };
+  const tried = [];
+  let last = { ok: false, reason: 'no-channel' };
+  for (let i = 0; i < channels.length; i++) {
+    const c = channels[i];
+    const r = await postChat(messages, c, opts);
+    tried.push({ name: c.name, model: c.model, ok: !!r.ok, reason: r.reason || null });
+    if (r.ok) return Object.assign({}, r, { via: c.name, model: c.model, tried });
+    last = r;
+    const hasNext = i < channels.length - 1;
+    if (!hasNext || !isRetryable(r.reason)) break;
+  }
+  return Object.assign({}, last, { via: null, tried });
+}
+
 function postChat(messages, c, opts) {
   opts = opts || {};
   const maxTokens = opts.maxTokens || 1600;
@@ -81,10 +107,9 @@ function buildMessages(ctx) {
 }
 
 async function diagnose(ctx) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   try {
-    const r = await postChat(buildMessages(ctx), c);
+    const r = await postChatWithFallback(buildMessages(ctx));
     return Object.assign({ configured: true }, r);
   } catch (e) {
     return { ok: false, configured: true, reason: String(e && e.message || 'error').slice(0, 120) };
@@ -113,7 +138,6 @@ function pickJson(text, kind) {
    并提炼可落地的新功能/改进建议。安全口径不变——patch 只是「建议代码片段」，
    需开发端人工审核后应用；服务端不自动写码、不自动发布。JSON 解析失败时回退纯文本。 */
 async function analyze(ctx) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   const system = '你是鸿汇影影视聚合客户端的开发辅助。基于本机诊断摘要，只输出严格 JSON，不要加多余说明或解释：\n'
     + '{\n'
@@ -127,7 +151,7 @@ async function analyze(ctx) {
     { role: 'user', content: '本机诊断摘要：\n' + summary }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 2400 });
+    const r = await postChatWithFallback(messages, { maxTokens: 2400 });
     if (!r.ok) return Object.assign({ configured: true }, r);
     let parsed = null;
     try { parsed = JSON.parse(stripFence(r.reply)); } catch (e) { parsed = null; }
@@ -140,7 +164,6 @@ async function analyze(ctx) {
 
 /* 文本 / 字幕翻译（#111）：复用同一模型通道，只返回译文；目标语言默认中文。 */
 async function translate(text, targetLang) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   const lang = String(targetLang || '中文').trim() || '中文';
   const messages = [
@@ -148,7 +171,7 @@ async function translate(text, targetLang) {
     { role: 'user', content: '把下面内容翻译成' + lang + '：\n' + String(text || '').slice(0, 2000) }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 800 });
+    const r = await postChatWithFallback(messages, { maxTokens: 800 });
     return Object.assign({ configured: true }, r);
   } catch (e) {
     return { ok: false, configured: true, reason: String(e && e.message || 'error').slice(0, 120) };
@@ -158,7 +181,6 @@ async function translate(text, targetLang) {
 /* 批量字幕翻译（#114 扩展）：一次发多条目，按序号回填；只输出 JSON 数组。
    失败（模型没按格式回、或条数对不上）如实返回，不猜、不静默丢条。 */
 async function translateBatch(items, targetLang) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   const list = (Array.isArray(items) ? items : []).slice(0, 40)
     .map((it) => ({ i: Number(it && it.i), t: String((it && it.t) || '').slice(0, 400) }))
@@ -174,7 +196,7 @@ async function translateBatch(items, targetLang) {
     { role: 'user', content: JSON.stringify(list) }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: Math.min(4000, 300 + list.length * 70), maxReply: 12000 });
+    const r = await postChatWithFallback(messages, { maxTokens: Math.min(4000, 300 + list.length * 70), maxReply: 12000 });
     if (!r.ok) return Object.assign({ configured: true }, r);
     const arr = pickJson(r.reply, 'array');
     if (!Array.isArray(arr)) return { ok: false, configured: true, reason: 'bad batch response' };
@@ -195,7 +217,6 @@ async function translateBatch(items, targetLang) {
 /* CI 失败归因（#189）：只读日志，产出根因 / 证据行 / 改法 / 是否值得重跑。
    硬约束：证据必须来自日志原文；日志里没有的不要编；不改码、不触发重跑。 */
 async function summarizeCi(meta, logText) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   const system = '你是鸿汇影项目的 CI 排障助手。给你一次 GitHub Actions 运行的元数据与日志（已裁剪：失败步骤尾部 + 关键错误行）。'
     + '只输出严格 JSON，不要 markdown 围栏、不要多余说明：\n'
@@ -213,7 +234,7 @@ async function summarizeCi(meta, logText) {
     { role: 'user', content: '运行信息：\n' + metaStr + '\n\n日志摘录：\n' + logStr }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 1800, maxReply: 4000 });
+    const r = await postChatWithFallback(messages, { maxTokens: 1800, maxReply: 4000 });
     if (!r.ok) return Object.assign({ configured: true }, r);
     const parsed = pickJson(r.reply, 'object');
     if (parsed && typeof parsed === 'object') return { ok: true, configured: true, analysis: parsed };
@@ -226,7 +247,6 @@ async function summarizeCi(meta, logText) {
 /* 发版说明起草（#190）：按 git 提交与变更文件写 Markdown 草稿。
    只出草稿，不写 release-notes.json；口径要求：说人话、不吹、不编造未发生的改动。 */
 async function draftReleaseNotes(meta, gitText, styleSample) {
-  const c = config();
   if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
   const system = '你是鸿汇影项目的发版说明编辑。给你版本号、提交列表、变更文件统计与既有文风样例。'
     + '输出一份中文 Markdown 发版说明草稿：开头一句总体说明，然后按「新增 / 修复 / 变更 / 其他」分组，'
@@ -244,7 +264,7 @@ async function draftReleaseNotes(meta, gitText, styleSample) {
       + (sample ? '\n\n既有文风样例（只学语气与粒度，不要照抄内容）：\n' + sample : '') }
   ];
   try {
-    const r = await postChat(messages, c, { maxTokens: 1800, maxReply: 5000 });
+    const r = await postChatWithFallback(messages, { maxTokens: 1800, maxReply: 5000 });
     return Object.assign({ configured: true }, r);
   } catch (e) {
     return { ok: false, configured: true, reason: String(e && e.message || 'error').slice(0, 120) };

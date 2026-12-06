@@ -75,8 +75,45 @@ function loadConfig() {
 }
 
 function isConfigured() {
-  const c = loadConfig();
-  return !!(c.base && c.apiKey && c.model);
+  return loadChannels().length > 0;
+}
+
+/* ---------- 多通道：主通道 + 兜底通道 ---------- */
+
+function isCompleteChannel(c) { return !!(c && c.base && c.apiKey && c.model); }
+
+/** 按 base 判定通道性质：本机回环=local，其余=cloud（仅用于日志/展示）。 */
+function channelName(base) {
+  return /(^|\/\/)(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(String(base || '')) ? 'local' : 'cloud';
+}
+
+/* 兜底通道：只读 KH_AI_FALLBACK_* 环境变量，与主通道的 KH_AI_* 各管各的。
+   主通道（默认本机 Ollama）不可达——服务没起 / 连接被拒 / 超时 / 报错——时，
+   由 ai-advisor 自动回落到这里，保证开发端 AI 辅助不因本地服务未启动而整体不可用。 */
+function loadFallbackChannel(defTimeout) {
+  const base = normBase(env('KH_AI_FALLBACK_BASE_URL'));
+  const apiKey = env('KH_AI_FALLBACK_API_KEY');
+  const model = String(env('KH_AI_FALLBACK_MODEL') || '').trim();
+  if (!base && !apiKey && !model) return null;
+  const t = Number(env('KH_AI_FALLBACK_TIMEOUT_MS'));
+  const timeoutMs = Number.isFinite(t) && t > 0 ? t : defTimeout;
+  const c = { base, apiKey, model, timeoutMs, source: 'env' };
+  return isCompleteChannel(c) ? c : null;
+}
+
+/** 返回按优先级排序的可用通道：主通道在前、兜底通道在后（只保留三要素齐全的）。 */
+function loadChannels() {
+  const out = [];
+  const primary = loadConfig();
+  if (isCompleteChannel(primary)) {
+    out.push(Object.assign({ name: channelName(primary.base), role: 'primary' }, primary));
+  }
+  const fb = loadFallbackChannel(primary.timeoutMs || 30000);
+  if (fb) {
+    const dup = out.some((c) => c.base === fb.base && c.model === fb.model);
+    if (!dup) out.push(Object.assign({ name: channelName(fb.base), role: 'fallback' }, fb));
+  }
+  return out;
 }
 
 /**
@@ -117,16 +154,19 @@ function saveConfig(body) {
 /** 对外视图：绝不回显明文密钥。 */
 function publicView() {
   const c = loadConfig();
+  const chans = loadChannels();
   return {
     ok: true,
-    configured: !!(c.base && c.apiKey && c.model),
+    configured: !!(c.base && c.apiKey && c.model) || chans.length > 0,
     keySet: !!c.apiKey,
     base: c.base,
     model: c.model,
     timeoutMs: c.timeoutMs,
     source: c.source,
+    channels: chans.map((x) => ({ name: x.name, role: x.role, base: x.base, model: x.model })),
+    fallback: chans.some((x) => x.role === 'fallback'),
     updatedAt: (readFile() || {}).updatedAt || null
   };
 }
 
-module.exports = { loadConfig, saveConfig, publicView, isConfigured };
+module.exports = { loadConfig, loadChannels, saveConfig, publicView, isConfigured };
