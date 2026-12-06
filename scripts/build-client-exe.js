@@ -365,11 +365,24 @@ try {
   if (fs.existsSync(dest)) fs.unlinkSync(dest);
   fs.copyFileSync(built, dest);                    // 先存客户版
   if (devSetupBak && fs.existsSync(devSetupBak)) { // 再还原开发端
-    fs.copyFileSync(devSetupBak, built);
-    // 开发端安装版固定命名留存：客户版会覆盖同名 Setup，不留存就会丢开发端入口
-    fs.copyFileSync(devSetupBak, path.join(DIST, '鸿汇影桌面版 开发端 ' + VER + SUFFIX + '.exe'));
-    fs.unlinkSync(devSetupBak);
-    log('[4/4+] 开发端安装版已留存：鸿汇影桌面版 开发端 ' + VER + SUFFIX + '.exe');
+    /* electron-builder 刚写完的 exe 句柄可能尚未释放（杀软索引 / Windows 搜索），
+       copyFileSync 会报 UNKNOWN errno -4094 / EPERM。等待 + 重试；客户版已存入 OUT，
+       这里失败不该毁掉整条流水线（1.7.121 arm64 实测踩坑）。 */
+    const restoreTargets = [built, path.join(DIST, '鸿汇影桌面版 开发端 ' + VER + SUFFIX + '.exe')];
+    let restored = false;
+    for (let i = 1; i <= 6; i++) {
+      try {
+        for (const t of restoreTargets) fs.copyFileSync(devSetupBak, t);
+        restored = true; break;
+      } catch (e) {
+        if (i === 6) { log('[警告] 开发端备份还原失败（不影响客户版产物）：' + e.message); }
+        else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+      }
+    }
+    if (restored) {
+      try { fs.unlinkSync(devSetupBak); } catch (e) { log('[警告] 备份清理失败：' + e.message); }
+      log('[4/4+] 开发端安装版已留存：鸿汇影桌面版 开发端 ' + VER + SUFFIX + '.exe');
+    }
   }
   signFiles([dest], '客户版安装包');
   log('[4/4] 安装版: ' + setupName + ' · ' + fs.statSync(dest).size + ' B · ' + sha(dest).slice(0, 12));
