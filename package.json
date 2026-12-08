@@ -78,7 +78,9 @@
     "ci:seed:restore": "node scripts/ci-seed.js --restore",
     "ci:seed:check": "node scripts/ci-seed.js --check",
     "site:check": "node scripts/site-publish.js",
-    "site:verify": "node scripts/site-publish.js --verify"
+    "site:verify": "node scripts/site-publish.js --verify",
+    "kaihong:bundle": "python harmony/build_bundle.py",
+    "kaihong:bundle:dry": "python harmony/build_bundle.py --skip-split"
   },
   "devDependencies": {
     "electron": "^45.4.1",

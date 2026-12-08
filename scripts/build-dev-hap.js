@@ -16,7 +16,8 @@ const khEnv = require('./lib/env');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'harmony');
-const WORK = path.join(ROOT, '.kh-dev-hap-build');
+/* WORK can be overridden by KH_DEV_HAP_WORK: hvigor rejects non-ASCII project paths. */
+const WORK = process.env.KH_DEV_HAP_WORK || path.join(ROOT, '.kh-dev-hap-build');
 const SHELL_ONLY = process.argv.includes('--shell-only');
 
 /* 独立 bundle：与观影 dev 版（com.honghub.harmony.dev）并存，装一个不顶另一个。
@@ -232,6 +233,9 @@ const env = Object.assign({}, process.env, {
   KH_HAP_VARIANT: 'dev',
   KH_HAP_CHAIN: 'official',
   KH_HAP_SHELL: path.join(WORK, 'entry', 'build', 'default', 'outputs', 'default', 'entry-default-unsigned.hap'),
+  KH_HAP_ROOT: ROOT,
+  /* 面板壳不是开发端观影包：dist 单独放隔离目录，别覆盖仓库 dist 的 dev 产物 */
+  KH_HAP_DIST: path.join(WORK, 'dist'),
   OH_SDK_HOME: path.join(BASE, 'sdk')
 });
 if (khJava && !env.KH_JAVA) env.KH_JAVA = khJava;
@@ -243,3 +247,24 @@ const hapOut = path.join(WORK, 'signing', 'keys', 'sign', 'HongHubMovie-dev.hap'
 if (!fs.existsSync(hapOut)) throw new Error('签名产物不存在：' + hapOut);
 console.log('完成：' + hapOut + '  (' + fs.statSync(hapOut).size + ' B)');
 console.log('bundle=' + BUNDLE + ' · hubUrl=' + HUB_URL + ' · dist 输出在隔离工程 ' + path.join(WORK, 'dist'));
+
+/* 交付：KH_DEV_HAP_DELIVER=1 时按版本号命名落到交付夹，供一体包 frames/ 与真机安装使用。
+   命名带端口中继标记，避免和客户端 dev 包（HongHubMovie-dev.hap）混。 */
+if (process.env.KH_DEV_HAP_DELIVER === '1') {
+  const crypto = require('crypto');
+  let ver = '0.0.0';
+  try {
+    const mf = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'manifest.json'), 'utf8'));
+    const sec = (mf.release && (mf.release.hap || mf.release.latest)) || {};
+    ver = String(sec.versionName || ver);
+  } catch (e) {}
+  const port = (HUB_URL.match(/:(\d+)/) || [])[1] || '';
+  const deliv = process.env.KH_DEV_HAP_DELIVERY || path.join(os.homedir(), 'Desktop', '鸿汇影项目', '交付', '开鸿端');
+  fs.mkdirSync(deliv, { recursive: true });
+  const name = '鸿汇影运维面板_v' + ver + (port ? '_' + port : '') + '.hap';
+  const dst = path.join(deliv, name);
+  fs.copyFileSync(hapOut, dst);
+  const sha = crypto.createHash('sha256').update(fs.readFileSync(dst)).digest('hex');
+  fs.writeFileSync(dst + '.sha256', sha + '\n', 'utf8');
+  console.log('已交付：' + dst + '  (' + fs.statSync(dst).size + ' B · sha256 ' + sha.slice(0, 16) + '…)');
+}

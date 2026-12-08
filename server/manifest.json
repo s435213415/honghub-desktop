@@ -1,7 +1,7 @@
 {
   "sources": {
-    "v": 41,
-    "updatedAt": "2026-11-20T12:46:47.515Z",
+    "v": 42,
+    "updatedAt": "2026-12-06T23:38:00.891Z",
     "count": 31,
     "channels": [
       {
@@ -53,9 +53,14 @@
           {
             "label": "直播主源",
             "url": "http://124.165.251.82:85/tsfile/live/0004_1.m3u8?key=txiptv&playlive=1&authid=0"
+          },
+          {
+            "label": "自动补源 2026-12-06",
+            "url": "https://cdnbarinas.tvzamora.com/cctv/index.m3u8",
+            "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn005",
@@ -1557,6 +1562,31 @@
       "contentVersion": 157
     },
     "beta": null,
-    "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接"
+    "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
+    "hap": {
+      "versionName": "1.7.121",
+      "versionCode": 1000235,
+      "devVersionCodeOffset": 100,
+      "hapPath": "HongHubMovie.hap",
+      "hapShaFile": "HongHubMovie.hap.sha256",
+      "hapUrl": "/download/honghub-harmony.hap",
+      "minApi": 12,
+      "targetApi": 26,
+      "deviceTypes": [
+        "default",
+        "tablet",
+        "tv",
+        "2in1"
+      ],
+      "note": "开鸿 HAP 独立版本段：只改这里即可单独发 HAP，不影响桌面端；dev 变体 = versionCode + devVersionCodeOffset",
+      "updatedAt": "2026-12-08T13:30:20+08:00"
+    },
+    "desktop": {
+      "versionName": "1.7.121",
+      "versionCode": 1000235,
+      "downloadUrl": "/download/desktop-setup.exe",
+      "note": "桌面端独立版本段：只改这里即可单独发 Windows 包",
+      "updatedAt": "2026-12-08T13:30:20+08:00"
+    }
   }
 }

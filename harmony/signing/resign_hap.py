@@ -19,7 +19,7 @@
 import os, re, sys, json, zipfile, shutil, hashlib, subprocess, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+ROOT = os.path.abspath(os.environ.get("KH_HAP_ROOT") or os.path.join(HERE, "..", ".."))
 KEYS = os.path.join(HERE, "keys")
 OFFICIAL = os.path.join(HERE, "keys-official")   # OpenHarmony 官方证书链物料（SDK 自带，公开口令）
 OFFICIAL_PWD = "123456"                          # SDK OpenHarmony.p12 公开口令
@@ -28,7 +28,8 @@ BUNDLE_DEV = "com.honghub.harmony.dev"   # 开发端独立 bundle：与客户版
 BUNDLE_STORE = "com.honghub.store"       # 商店纯净版独立 bundle：与私发版并存，上架身份干净
 BUNDLE = BUNDLE_CLIENT                    # 由下方变体切换成 dev / store 值
 CHAIN_TAG = "official-openharmony"
-DIST = os.path.join(ROOT, "dist")
+DIST = os.path.abspath(os.environ.get("KH_HAP_DIST") or os.path.join(ROOT, "dist"))
+# 隔离出包（例如面板壳）另给 dist 目录，避免把壳包写进仓库 dist 顶掉开发端/客户版产物
 # 壳包来源：优先 hvigor 刚编出来的未签名包（ArkTS 改动只有重新编译才生效），
 # 其次才是仓库里固化的签名壳包。可用 KH_HAP_SHELL 显式指定。
 BASE_DEFAULT = os.path.join(HERE, "entry-default-unsigned.hap")
@@ -58,7 +59,7 @@ SIGNED = os.path.join(KEYS, "sign", "HongHubMovie" + VAR_SUFFIX + ".hap")
 ENTRY = "resources/rawfile/www/index.html"
 PAGE = os.path.join(ROOT, "harmony", "entry", "src", "main", "resources", "rawfile", "www", "index.html")
 WWW = os.path.dirname(PAGE)   # 前端目录：壳页 + kh-*.js 模块（1.7.72 模块化）
-MANIFEST = os.path.join(ROOT, "server", "manifest.json")
+MANIFEST = os.path.abspath(os.environ.get("KH_HAP_MANIFEST") or os.path.join(ROOT, "server", "manifest.json"))
 
 
 def fail(msg):
@@ -67,10 +68,12 @@ def fail(msg):
 
 
 def read_versions():
+    """HAP 出包版本：优先 release.hap，回退 release.latest（兼容未拆分的旧清单）。"""
     try:
         m = json.load(open(MANIFEST, encoding="utf-8"))
-        lat = m["release"]["latest"]
-        vn, vc = str(lat["versionName"]), int(lat["versionCode"])
+        rel = m["release"]
+        sec = rel.get("hap") or rel["latest"]
+        vn, vc = str(sec["versionName"]), int(sec["versionCode"])
     except Exception as e:
         fail("读取 server/manifest.json 版本失败：" + str(e))
     if not vn or not vc:

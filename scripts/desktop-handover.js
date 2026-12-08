@@ -176,6 +176,14 @@ function releaseNotes(ver) {
 function manifest(dist) {
   try {
     return JSON.parse(fs.readFileSync(path.join(dist, 'remote-manifest.json'), 'utf8'));
+  } catch (e) {}
+  // 兜底：本地没跑过 site-publish 时，dist/remote-manifest.json 不存在，
+  // 直接读 server/manifest.json 的 release.latest，避免写出 v0.0.0
+  try {
+    const sm = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'manifest.json'), 'utf8'));
+    const r = sm.release || {};
+    const l = r.latest || {};
+    return { versionName: l.versionName, versionCode: l.versionCode };
   } catch (e) {
     return {};
   }
@@ -209,34 +217,44 @@ function build(opts) {
   rows.push('');
   rows.push('> 本文件由 `scripts\\desktop-handover.js` 自动生成：一 ~ 四 段每次发版按磁盘实况重写，**不要手改**；');
   rows.push('> 「五、已知未闭环」是人工维护区，脚本原样保留，可以直接编辑。');
-  rows.push('> 桌面不再平铺：成品在桌面四个夹子里，资料与表在 `' + projectDir + '\\`。');
+  rows.push('> 成品全部收在 鸿汇影项目\\交付\\ 下的夹子里，资料与表在 `' + projectDir + '\\`。');
   rows.push('> 产物的权威指纹以各夹内 `.sha256` 与《文件导航》自动块为准，本索引只做位置与指纹对照。');
   rows.push('');
   rows.push('---');
   rows.push('');
 
-  /* 一、桌面四个夹子 */
-  rows.push('## 一、桌面四个夹子');
+  /* 一、交付六个夹子（12-08 起全部收在 交付\ 下） */
+  rows.push('## 一、交付六个夹子');
   rows.push('');
   rows.push(...folderBlock(
-    '1. 鸿汇影·客户成品_' + v + '\\',
+    '1. 交付\\桌面端\\鸿汇影·客户成品_' + v + '\\',
     '只放客户能直接用的成品，不含开发端与运维界面。',
-    path.join(desktop, '鸿汇影·客户成品_' + v)
+    path.join(projectDir, '交付', '桌面端', '鸿汇影·客户成品_' + v)
   ));
   rows.push(...folderBlock(
-    '2. 鸿汇影·开发端_' + v + '\\',
+    '2. 交付\\桌面端\\鸿汇影·开发端_' + v + '\\',
     '开发端 exe、签名密钥、快捷方式脚本，**整夹不下发**；密钥只在这里和工程目录。',
-    path.join(desktop, '鸿汇影·开发端_' + v)
+    path.join(projectDir, '交付', '桌面端', '鸿汇影·开发端_' + v)
   ));
   rows.push(...folderBlock(
-    '3. 鸿汇影项目\\桌面端\\鸿汇影·私发_' + v + '\\',
+    '3. 交付\\桌面端\\鸿汇影·私发_' + v + '\\',
     '私发对象单独取用，与客户夹同一批产物。',
-    path.join(projectDir, '桌面端', '鸿汇影·私发_' + v)
+    path.join(projectDir, '交付', '桌面端', '鸿汇影·私发_' + v)
   ));
   rows.push(...folderBlock(
-    '4. 鸿汇影项目\\待上架\\鸿汇影·商店版_' + v + '\\',
+    '4. 交付\\待上架\\鸿汇影·商店版_' + v + '\\',
     '商店版 HAP 与上架材料（元数据、协议、隐私、截图）。',
-    path.join(projectDir, '待上架', '鸿汇影·商店版_' + v)
+    path.join(projectDir, '交付', '待上架', '鸿汇影·商店版_' + v)
+  ));
+  rows.push(...folderBlock(
+    '5. 交付\\开鸿端\\',
+    '开鸿侧 HAP（开发端 / 面板入口壳）与开发运维一体包。',
+    path.join(projectDir, '交付', '开鸿端')
+  ));
+  rows.push(...folderBlock(
+    '6. 交付\\HAP下发\\',
+    '直接发给设备方的 HAP（客户版 / 开发端）。',
+    path.join(projectDir, '交付', 'HAP下发')
   ));
 
   /* 二、项目目录 */
@@ -257,6 +275,7 @@ function build(opts) {
     rows.push('- 正式端点未配置，先补 `server\\public-endpoint.json` 的 baseUrl 与 shareQuery。');
   }
   rows.push('- 本机中枢：`server\\server.js`，默认 `127.0.0.1:8787`；局域网需 `KH_HOST=0.0.0.0` + 访问口令。');
+  rows.push('- 开鸿侧中枢：`127.0.0.1:18887`（一体包启动脚本、面板壳 HAP、开鸿开发端 HAP 均按此出包）；Windows 桌面端仍 `8787`。');
   rows.push('- 无 `sharecode` 返回 403 是门禁，不是故障。');
   rows.push('');
 

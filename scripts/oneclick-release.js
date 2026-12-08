@@ -14,6 +14,7 @@ require('./lib/platform').skipWindowsOnly('一键完整发版 (oneclick-release)
  * 任何一步非 0 退出即中止，并在 logs/oneclick-*.log 里保留完整输出。
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -91,6 +92,25 @@ step('2.1/8 平台格子重建（BUILTIN_SITES）', process.execPath, [path.join
 if (!SKIP_HAP) {
   step('3/8 深开鸿前端生成', PY, [path.join('harmony', 'build_hap.py')]);
   step('3.1/8 HAP 注入与签名', process.execPath, [path.join(__dirname, 'hap-sign.js')]);
+  /* 3.1b/3.1c：另外两个档的 HAP。此前一键发版只出客户版，
+     开发端与商店版每次都要手工补跑，容易漏；这里补上并设为软步骤——
+     开鸿工程侧（hvigor/证书）出问题只告警，不阻断 Windows 主线发版。 */
+  step('3.1b/8 开发端变体 HAP（com.honghub.harmony.dev）',
+    process.execPath, [path.join(__dirname, 'hap-cli.js'), 'build', 'dev'], false, true);
+  step('3.1c/8 商店版变体 HAP（com.honghub.store · 净化 + 独立重签）',
+    process.execPath, [path.join(__dirname, 'hap-cli.js'), 'build', 'store'], false, true);
+  /* 3.1d/8 开鸿面板壳 HAP（com.honghub.devtools）：开鸿本机中枢走 18887，
+     Windows 桌面端仍是 8787；壳里 loadUrl 是编译期写死的，所以每版都要按端口重出。
+     隔离出包目录放纯 ASCII 路径（hvigor 拒绝中文工程路径），产物按版本命名进交付夹。 */
+  step('3.1d/8 开鸿面板壳 HAP（com.honghub.devtools · 中枢 18887）',
+    process.execPath, [path.join(__dirname, 'build-dev-hap.js')], false, true, {
+      KH_HUB_URL: 'http://127.0.0.1:18887/admin',
+      KH_DEV_HAP_WORK: process.env.KH_DEV_HAP_WORK || path.join(os.homedir(), 'HongHubServer', 'kh-dev-hap-build'),
+      KH_DEV_HAP_DELIVER: '1'
+    });
+  /* 3.3/8 开鸿开发运维一体包：以 02_产物 上一版分卷为骨架刷新内容，拼 panel/ + src/ + frames/。
+     依赖上一步产出的 dev HAP 与交付夹里的面板壳；分卷缺失只告警。 */
+  step('3.3/8 开鸿开发运维一体包（分卷刷新 + 拼包）', PY, [path.join('harmony', 'build_bundle.py')], false, true);
   /* 3.2/8 签名链门禁：默认只体检+告警（当前主体包走 OpenHarmony 官方链，这是既定现状），
      设 KH_REQUIRE_SELF_KEY=1 后若产物仍非自持私钥签名，本步非 0 退出、流水线直接中止。 */
   step('3.2/8 签名链门禁（自持私钥检查）', process.execPath, [path.join(__dirname, 'check-sign-chain.js')]);

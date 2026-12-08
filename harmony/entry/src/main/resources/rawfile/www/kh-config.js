@@ -627,7 +627,7 @@ function issueFileName(ext){
    默认端点由发版流水线写入 ISSUE_REMOTE_DEFAULT；用户可在问题中心改成自己的接口。
    只上报脱敏摘要 + 匿名设备 ID，本地完整记录始终保留，可随时暂停。 */
 var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
-var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || 'http://192.168.188.152:8787'; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
+var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || 'http://127.0.0.1:8787'; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
 window.KH_HARMONY = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。

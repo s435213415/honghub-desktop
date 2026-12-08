@@ -1,4 +1,15 @@
 {
+  "1.7.121": [
+    "开鸿平台层抽离：窗口桥与 HAP 适配从 build_hap.py 的字符串常量搬成 harmony/platform/kaihong/{bridge,hap}.js，抽取前后字节哈希一致，零行为变化",
+    "build_hap.py 重构为 pick_src / build_into / check_drift / main，新增 --check：把前端重建到临时目录与现有 www 逐文件比哈希，有漂移即退出码 1，防手改生成物",
+    "版本号按端拆分：manifest 新增 release.hap 与 release.desktop 两段，开鸿链优先读 hap 段，release.latest 原样保留兼容 20+ 调用方",
+    "商店版 HAP 修缺陷重出：原 build-store-hap.js 直接把 app 原样拷进 www，绕过开鸿注入，包内是桌面版前端（KH_DESKTOP、无 KH_HUB_DEFAULT、无窗口桥）；改用 build_hap.py 生成后净化重签，2,130,407 B，12 项自检全过",
+    "开鸿一体包重打：剔除 .kh-dev-hap-build 构建残渣与旧分卷，58.5 MB 降到 56.8 MB / 1952 项；分卷顶层目录改为自动探测，修掉第二次刷新把 panel/server 切成 panel/rver 的残名问题；sha256 e3f0bd0c",
+    "端口分工落地：开鸿侧统一 127.0.0.1:18887（一体包启动/诊断脚本、面板壳 HAP、开鸿开发端 HAP），Windows 桌面端保持 8787 不动；一体包内 app/www/脚本按文件类型重写端口，server.js 与 electron-main.js 源码不动",
+    "面板壳按端口重出：com.honghub.devtools 原生层 loadUrl 编译期写死端口，带 KH_HUB_URL=18887 重签，2,367,747 B / 59ff80e1；hvigor 拒绝中文工程路径，出包隔离到 ASCII 目录 KH_DEV_HAP_WORK，并用 KH_HAP_ROOT 回指仓库根读版本清单",
+    "出包隔离：resign_hap.py 新增 KH_HAP_DIST / KH_HAP_MANIFEST 覆盖，面板壳出包不再写进仓库 dist 顶掉开发端产物；build-dev-hap.js 新增 KH_DEV_HAP_DELIVER 交付（按版本+端口命名并写 .sha256）",
+    "一键发版补 3.1d 软步骤（开鸿面板壳 HAP，中枢 18887），并修 oneclick-release.js 顶部缺 require('os') 导致的 ReferenceError；--dry 步骤表 8 步齐全"
+  ],
   "1.7.118": [
     "桌面开发端影视页补返回入口：从菜单进「影视页」后左下角出现「‹ 开发端」胶囊按钮，另加 Alt+← 与鼠标侧键返回，不再只能靠 Ctrl+1 才回得去运维面板",
     "中枢开启局域网口令后不再拦本机：回环地址（127.0.0.1 / ::1）免口令，开发端运维页不再被自己的口令挡成 401 卡在「加载中」，局域网外来设备仍需口令",

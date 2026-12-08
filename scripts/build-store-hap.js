@@ -5,6 +5,7 @@
    用法：node scripts/build-store-hap.js   （需 OH_KEY_PWD 或 .env；KH_HAP_ALLOW_STALE=1） */
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'app');
@@ -14,15 +15,22 @@ const PY = require('./lib/env').findPython();
 const log = (...a) => console.log(...a);
 if (!fs.existsSync(WWW)) { console.error('www 目录不存在'); process.exit(1); }
 
-// 1) 同步 app 前端到 www（与私发同一份源码）
-const files = fs.readdirSync(APP).filter((f) => f === 'index.html' || /^kh-.*\.js$/.test(f));
-const baks = [];
-for (const f of files) {
-  const dst = path.join(WWW, f);
-  baks.push({ f, buf: fs.existsSync(dst) ? fs.readFileSync(dst) : null });
-  fs.copyFileSync(path.join(APP, f), dst);
+// 1) 用 build_hap.py 生成 HAP 前端：app/ 全量拷贝 + 开鸿适配注入（窗口桥、安全区、中枢地址）。
+//    旧实现直接 fs.copyFileSync(app→www)，绕过了注入，导致商店 HAP 里是桌面版前端
+//    （KH_DESKTOP、无 KH_HUB_DEFAULT、无窗口桥），设备上打不开面板也连不上本机中枢。
+const wwwBak = path.join(os.tmpdir(), 'khstore-www-' + Date.now());
+fs.cpSync(WWW, wwwBak, { recursive: true });
+const pyBuild = spawnSync(PY, [path.join(ROOT, 'harmony', 'build_hap.py')], {
+  cwd: ROOT, stdio: 'inherit',
+  env: Object.assign({}, process.env, { KH_STORE: '1', KH_DEVUI: '' })
+});
+if (pyBuild.status !== 0) {
+  fs.rmSync(WWW, { recursive: true, force: true });
+  fs.cpSync(wwwBak, WWW, { recursive: true });
+  throw new Error('build_hap.py 失败（exit ' + pyBuild.status + '）');
 }
-log('[1/3] 已同步 app→www ' + files.length + ' 个文件');
+const files = fs.readdirSync(APP).filter((f) => f === 'index.html' || /^kh-.*\.js$/.test(f));
+log('[1/3] 已用 build_hap.py 生成 www（含开鸿注入）· 核对 ' + files.length + ' 个文件');
 
 // 2) store 净化（与 build-client-exe 的 store 段同口径）
 try {
@@ -70,10 +78,13 @@ try {
   }
   log('提示：当前为工程自签（bundle com.honghub.store）；上架深开鸿前换开鸿发布签名后重跑本脚本。');
 } finally {
-  // 还原 www 为私发源码，避免污染下一次私发 HAP
-  for (const b of baks) {
-    const dst = path.join(WWW, b.f);
-    if (b.buf) fs.writeFileSync(dst, b.buf); else { try { fs.unlinkSync(dst); } catch (e) {} }
-  }
-  log('[恢复] www 已还原为私发前端');
+  // 还原 www 为构建前的私发前端，避免污染下一次私发 HAP
+  try {
+    fs.rmSync(WWW, { recursive: true, force: true });
+    if (fs.existsSync(wwwBak)) {
+      fs.cpSync(wwwBak, WWW, { recursive: true });
+      fs.rmSync(wwwBak, { recursive: true, force: true });
+    }
+    log('[恢复] www 已还原为构建前的前端');
+  } catch (e) { log('[恢复] 失败：' + e.message); }
 }
