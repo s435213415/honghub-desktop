@@ -333,43 +333,34 @@ def ensure_shell_bundle(shell):
     raw = open(APP_JSON5, encoding="utf-8").read()
     cur = re.search(r'"bundleName"\s*:\s*"([^"]+)"', raw)
     cur_bundle = cur.group(1) if cur else ""
-    need_rewrite = cur_bundle != BUNDLE
-    try:
-        if need_rewrite:
-            print("  壳包身份对齐：app.json5 bundle %s → %s" % (cur_bundle or "(空)", BUNDLE))
-            open(APP_JSON5, "w", encoding="utf-8").write(
-                re.sub(r'("bundleName"\s*:\s*")[^"]*(")', r"\g<1>" + BUNDLE + r"\g<2>", raw, count=1))
-        hv = find_hvigorw()
-        if not hv:
-            fail("找不到 hvigorw，无法按变体重编壳包（可设 KH_HVIGORW 指向 hvigorw.bat）")
-        tools = os.path.dirname(os.path.dirname(os.path.abspath(hv)))
-        env = os.environ.copy()
-        node_dir = os.path.join(tools, "tool", "node")
-        if os.path.isdir(node_dir):
-            env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
-        sdk = os.path.join(tools, "sdk")
-        if os.path.isdir(sdk):
-            env["DEVECO_SDK_HOME"] = sdk
-        print("  重编壳包（hvigor assembleHap · release · bundle=" + BUNDLE + "）…")
-        rc = subprocess.call([hv, "--mode", "module", "-p", "product=default",
-                              "-p", "buildMode=release", "assembleHap", "--no-daemon"],
-                             cwd=os.path.join(ROOT, "harmony"), env=env)
-        if rc != 0:
-            fail("壳包重编失败（hvigor 返回 %d）" % rc)
-        if not os.path.isfile(UNSIGNED_BUILD):
-            fail("重编后找不到壳包：" + UNSIGNED_BUILD)
-        got = shell_bundle(UNSIGNED_BUILD)
-        if got != BUNDLE:
-            fail("重编后壳包 bundle 仍为 %s（期望 %s）" % (got, BUNDLE))
-        print("  壳包已就绪：%s · %d B" % (got, os.path.getsize(UNSIGNED_BUILD)))
-        return UNSIGNED_BUILD
-    finally:
-        # 2026-12-07 修：出包后必须把 AppScope/app.json5 还原成出包前的身份。
-        # 原来只改不还，最后一次出包（dev / store）会把自己的 bundle 留在主工程里，
-        # 下次客户版出包就带着别人的身份去编译（1.7.119 #39「两包身份串」的根因）。
-        if need_rewrite:
-            open(APP_JSON5, "w", encoding="utf-8").write(raw)
-            print("  [还原] app.json5 bundleName 恢复为 " + (cur_bundle or "(空)"))
+    if cur_bundle != BUNDLE:
+        print("  壳包身份对齐：app.json5 bundle %s → %s" % (cur_bundle or "(空)", BUNDLE))
+        open(APP_JSON5, "w", encoding="utf-8").write(
+            re.sub(r'("bundleName"\s*:\s*")[^"]*(")', r"\g<1>" + BUNDLE + r"\g<2>", raw, count=1))
+    hv = find_hvigorw()
+    if not hv:
+        fail("找不到 hvigorw，无法按变体重编壳包（可设 KH_HVIGORW 指向 hvigorw.bat）")
+    tools = os.path.dirname(os.path.dirname(os.path.abspath(hv)))
+    env = os.environ.copy()
+    node_dir = os.path.join(tools, "tool", "node")
+    if os.path.isdir(node_dir):
+        env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
+    sdk = os.path.join(tools, "sdk")
+    if os.path.isdir(sdk):
+        env["DEVECO_SDK_HOME"] = sdk
+    print("  重编壳包（hvigor assembleHap · release · bundle=" + BUNDLE + "）…")
+    rc = subprocess.call([hv, "--mode", "module", "-p", "product=default",
+                          "-p", "buildMode=release", "assembleHap", "--no-daemon"],
+                         cwd=os.path.join(ROOT, "harmony"), env=env)
+    if rc != 0:
+        fail("壳包重编失败（hvigor 返回 %d）" % rc)
+    if not os.path.isfile(UNSIGNED_BUILD):
+        fail("重编后找不到壳包：" + UNSIGNED_BUILD)
+    got = shell_bundle(UNSIGNED_BUILD)
+    if got != BUNDLE:
+        fail("重编后壳包 bundle 仍为 %s（期望 %s）" % (got, BUNDLE))
+    print("  壳包已就绪：%s · %d B" % (got, os.path.getsize(UNSIGNED_BUILD)))
+    return UNSIGNED_BUILD
 
 
 def www_files():
