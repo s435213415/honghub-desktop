@@ -2,7 +2,7 @@
 
 一个**免费**、**双击即跑**的影视聚合工具，同时提供 Windows 桌面端与深开鸿 KaihongOS / OpenHarmony 端（HAP），两端共享同一份源清单、功能清单与下发策略。
 
-**当前基线**：`v1.7.42` / `versionCode 1000156`。版本号以 `server/manifest.json` 的 `release.latest` 为单一真相源，改动后跑 `npm run version:check` 校验全仓字段是否一致。
+**当前基线**：`v1.7.121` / `versionCode 1000235`。版本号以 `server/manifest.json` 的 `release.latest` 为单一真相源，改动后跑 `npm run version:check` 校验全仓字段是否一致。
 
 ---
 
