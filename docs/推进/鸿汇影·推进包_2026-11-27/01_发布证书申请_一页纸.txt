@@ -1,0 +1,38 @@
+鸿汇影 · 发布证书申请一页纸（G2 闸门 · 2026-11-27）
+=====================================================
+
+一、这次要办的事
+把仓库里 2026-11-19 就已经留档的发布 CSR，拿去开鸿开发者平台换回发布证书，
+再把「发布 Profile」建出来。这一步纯外部、只能你去点，越早提交越好，因为审核周期不受你控制。
+
+二、手上已有的东西（不要重新生成 CSR）
+1) CSR：C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop\harmony\signing\keys-kaihong\kaihong-release.csr
+   备份同文件：C:\Users\admin\Desktop\鸿汇影项目\资料\鸿汇影·开鸿签名资料\CSR留档_release_kaihong.csr
+   实测：564 字节，标准 PEM，头 -----BEGIN NEW CERTIFICATE REQUEST-----
+2) 与 CSR 配对的私钥：同目录 kaihong.p12（1,206 B，别名 kaihong），口令在 .env 的 KH_KAIHONG_PWD（长度 12）
+   注意：CSR 与私钥是绑死的。重新生成 CSR = 换一把私钥 = 旧密文、旧签名全部作废。所以直接上传这份。
+
+三、平台操作（按顺序）
+1. 进「证书管理」→「新增证书」
+   名称：鸿汇影发布证书
+   CSR：上传上面那份 kaihong-release.csr（不是 kaihong.csr，那个是调试用的 572 B）
+   提交后等签发。
+2. 签发下来 → 下载 .cer → 改名放回：
+   ...\HongHub-Desktop\harmony\signing\keys-kaihong\app-release.cer
+3. 再进「Profile 管理」→ 新建，类型选「发布」
+   包名：com.honghub.store（一字不差，商店版应用已经用这个包名建好了）
+   证书：选刚拿到的「鸿汇影发布证书」
+   下载 .p7b，放进同一个 keys-kaihong 目录。
+4. 告诉我一声，我用 sign-official.py 把 unsigned HAP 用发布链重签并 verify-app 回显证书链，
+   通过后商店包就能提审，不再受「调试 Profile 只能侧载」的限制。
+
+四、两个必须知道的点
+1. 名额：证书管理一共 2 个名额，已用 1（鸿汇影调试证书，2027-02-17 到期），只剩 1 个。
+   这 1 个给发布证书是对的；再想给别的用途（比如第二个包名）就没有了。
+2. 仓库里有个 profile-release.p7b（3,318 B，与「鸿汇影 (1).p7b」同尺寸），但它绑的是谁、是不是
+   发布类型，还没核实。拿到发布证书之前不要拿它去签 com.honghub.store，签错等于白跑一轮。
+
+五、这一步解开什么
+G2 一绿，被它卡住的一整串才动得了：五夹重签、商店包提审、备机上的真机验收、
+以及其余方向里唯一受证书牵连的那部分。在此之前，其余方向不靠证书的部分已经另行推进了
+（见同目录 03_推进状态_2026-11-27.md）。

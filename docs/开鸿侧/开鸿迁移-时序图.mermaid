@@ -1,0 +1,49 @@
+sequenceDiagram
+    participant Dev as 开鸿开发者
+    participant Npm as npm script
+    participant RP as run-python.js
+    participant Doc as doctor.js
+    participant Env as lib/env.js
+    participant PF as lib/platform.js
+    participant Py as Python 解释器
+    participant OS as 系统探测
+    participant CI as release.yml (windows-latest)
+
+    Note over Dev,Npm: === 开发态：build:app（Python 抽象链路）===
+    Dev->>Npm: npm run build:app
+    Npm->>RP: node scripts/run-python.js build_desktop.py
+    RP->>RP: argv 非空校验（空→exit 2）
+    RP->>Env: findPython()
+    Env->>Env: KH_PYTHON / PYTHON_BIN 显式配置
+    Env->>Env: POSIX PATH: which python3→python→py
+    Env-->>RP: 绝对路径 / 命令名（兜底 python3）
+    RP->>Py: spawnSync(py, [build_desktop.py], stdio=inherit)
+    Py-->>RP: status / signal / error
+    alt 启动失败或缺解释器
+        RP-->>Dev: stderr 提示 KH_PYTHON + exit 1
+    else 正常
+        RP-->>Dev: 退出码原样透传（status ?? 1）
+    end
+
+    Note over Dev,OS: === 开发态：doctor（环境体检 + SKIP）===
+    Dev->>Npm: npm run doctor
+    Npm->>Doc: node scripts/doctor.js
+    Doc->>Env: apply() 读取 .env / KH_ENV_FILE
+    Doc->>Env: findPython()
+    Env-->>Doc: pyBin
+    Doc->>OS: versionOf(pyBin, --version) → OK/ERR
+    Doc->>Env: findJava()（本轮新增）
+    Env-->>Doc: javaBin
+    Doc->>PF: isWindows()
+    PF-->>Doc: false（开鸿）
+    Doc->>Doc: Windows 签名项 → skip()（不是 ERR）
+    Doc->>Env: findHdc()
+    Doc->>OS: zip -v / hdc -v（POSIX 新增 zip 检查）
+    Doc->>Doc: finish() 汇总分区：阻塞项(ERR) / 平台不适用项(SKIP)
+    Doc-->>Dev: 检查项列表 + exit(counts.ERR ? 1 : 0)
+
+    Note over Dev,CI: === 开发态 → 发版态交接 ===
+    Dev->>CI: git push --tags（开鸿机只 push）
+    CI->>CI: check job (ubuntu) version:check/check/dev:auto:check/purity
+    CI->>CI: release job (windows-latest) npm ci → npm run oneclick
+    CI-->>Dev: artifact dist/public + releases/v*

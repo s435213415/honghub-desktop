@@ -1,0 +1,17 @@
+{
+  "schema": "device-capabilities/1",
+  "id": "win-desktop-electron",
+  "name": "本机 Windows 11 · 鸿汇影桌面版（Electron+Chromium）",
+  "source": "鸿汇影·后期排期表.xlsx / 格式兼容表（2026-11-27 口径）",
+  "measured": "2026-11-27",
+  "containers": { "mp4": "ok", "mkv": "ok", "webm": "ok", "ts": "ok" },
+  "vcodecs": {
+    "h264": { "profiles": ["Constrained Baseline", "Baseline", "Main", "High"], "pix": ["yuv420p"] },
+    "vp9": { "profiles": null, "pix": null }
+  },
+  "maxBitrate": 40000000,
+  "maxRes": [3840, 2160],
+  "acodecs": { "aac": "ok", "mp3": "ok", "opus": "ok" },
+  "subtitles": ["subrip", "ass", "mov_text", "webvtt"],
+  "notes": ["HEVC 取决于硬件解码，未实测，故意不列入 → 命中即判转码（保守）", "AV1 未测，未列入"]
+}

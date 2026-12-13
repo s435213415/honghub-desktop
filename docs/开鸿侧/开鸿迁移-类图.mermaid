@@ -1,0 +1,61 @@
+classDiagram
+    class Env {
+        +ROOT: string
+        +loadEnv(file?): object
+        +apply(file?): object
+        +findPython(): string
+        +findHdc(): string
+        +findJava(): string
+        +findHvigor(): string
+        +desktopDir(): string
+        +mirrorDir(): string
+        +envCandidates(): string[]
+    }
+    class Platform {
+        +isWindows(): boolean
+        +skipWindowsOnly(label): boolean
+        +skipOnNonWindows(label): boolean
+    }
+    class RunPython {
+        +argv: string[]
+        +main(): void
+    }
+    class Doctor {
+        +rows: CheckRow[]
+        +add(level, item, detail): void
+        +ok(item, detail): void
+        +warn(item, detail): void
+        +err(item, detail): void
+        +skip(item, detail): void
+        +finish(): void
+    }
+    class CheckRow {
+        +level: OK|WARN|ERR|SKIP
+        +item: string
+        +detail: string
+    }
+    class ResignHap {
+        +find_java(): str
+        +find_jar(): str
+        +find_hvigorw(): str
+        +CHAINS: dict
+        +main(): void
+    }
+    class HapDevice {
+        +findHdc(): object
+        +targets(hdc): object
+        +install(hdc): boolean
+        +launch(hdc): boolean
+    }
+    class ReleaseYml {
+        +check_job: ubuntu-latest
+        +release_job: windows-latest
+    }
+    Env <.. RunPython : findPython
+    Env <.. Doctor : findPython/findHdc/findJava
+    Platform <.. Doctor : isWindows
+    Doctor o-- CheckRow : 收集
+    RunPython --> Env : 调用
+    HapDevice --> Env : findHdc
+    Env <.. ResignHap : 对齐口径(独立Python实现)
+    ReleaseYml ..> Doctor : check job 执行

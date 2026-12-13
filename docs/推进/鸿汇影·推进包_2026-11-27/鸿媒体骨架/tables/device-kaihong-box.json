@@ -1,0 +1,16 @@
+{
+  "schema": "device-capabilities/1",
+  "id": "kaihong-box-6.1",
+  "name": "开鸿备机 KaihongOS 6.1.0（系统播放器 / KaihongMovie HAP）",
+  "source": "鸿汇影·后期排期表.xlsx / 设备能力表；只有 MP4 一条实测，其余待实测",
+  "measured": "pending",
+  "containers": { "mp4": "ok" },
+  "vcodecs": {
+    "h264": { "profiles": ["Constrained Baseline", "Baseline", "Main"], "pix": ["yuv420p"] }
+  },
+  "maxBitrate": 12000000,
+  "maxRes": [1920, 1080],
+  "acodecs": { "aac": "ok" },
+  "subtitles": ["mov_text"],
+  "notes": ["MKV 曾失败，未列入容器", "HEVC/AV1 未测，未列入", "接设备实测后逐条改 measured"]
+}
