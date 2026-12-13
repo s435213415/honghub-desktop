@@ -8,12 +8,55 @@ function currentSources(m){
     var bkm = getStore('kh_live_backup', {}) || {};
     var extra = (m.id && bkm[m.id]) ? bkm[m.id] : [];
     for(var bi=0;bi<extra.length;bi++) larr.push({label:'我的备用线路' + (extra.length > 1 ? ' ' + (bi+1) : ''), url:extra[bi]});
-    return larr;
+    return khRankSources(larr);
   }
   var arr = [];
   var srcs = m && m.sources ? m.sources : [];
   for(var i=0;i<srcs.length;i++) arr.push(srcs[i]);
-  return arr;
+  return khRankSources(arr);
+}
+/* ---------------- 1.7.122：低配设备的线路排序 ----------------
+   E1 实测：CCTV-1 单条 8.88 Mbps 高清源，在 2 核 i5-6200U 上播两分钟即冻结。
+   ① 兼容模式（低配）下按估算码率升序，让低码率线路先上；
+   ② 本机实测反复冻结过的线路记入 kh_badsrc，排到最后，不再首选；
+   ③ 全部线路都被标记时仍会照常尝试，不阻断播放。 */
+function khEstBitrate(s){
+  if(!s) return 0;
+  var br = Number(s.br || s.bitrate || 0);
+  if(br > 0) return br;                       // 单位 kbps，清单显式给出时以它为准
+  var t = String((s.label || '') + ' ' + (s.url || '')).toLowerCase();
+  if(/标清|流畅|480|超清低|low|sd\b/.test(t)) return 800;
+  if(/720/.test(t)) return 3000;
+  if(/高清|1080|超清|hd\b|high/.test(t)) return 8000;
+  return 0;                                   // 无线索：视为未知，保持原有顺序
+}
+function khBadSrcList(){
+  try{ var a = getStore('kh_badsrc', []); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+}
+function khIsBadSrc(url){ return !!url && khBadSrcList().indexOf(url) >= 0; }
+function khMarkBadSrc(url){
+  if(!url) return;
+  try{
+    var a = khBadSrcList().filter(function(x){ return x !== url; });
+    a.push(url);
+    if(a.length > 20) a = a.slice(a.length - 20);
+    setStore('kh_badsrc', a);
+  }catch(e){}
+}
+function khRankSources(list){
+  if(!list || list.length < 2) return list;
+  var low = !!state.compatMode;
+  var wrap = list.map(function(s, i){ return { s:s, i:i, br:khEstBitrate(s), bad:khIsBadSrc(s && s.url) ? 1 : 0 }; });
+  wrap.sort(function(a, b){
+    if(a.bad !== b.bad) return a.bad - b.bad;                       // 本机拉黑的排最后
+    if(low && a.br !== b.br){                                       // 低配：低码率优先，未知排后
+      if(!a.br) return 1;
+      if(!b.br) return -1;
+      return a.br - b.br;
+    }
+    return a.i - b.i;                                              // 其余保持清单原序
+  });
+  return wrap.map(function(x){ return x.s; });
 }
 function customMovie(url){
   return {
@@ -30,6 +73,14 @@ function openPlayer(m, startIndex){
   try{ if(typeof khCancelAutoNext === 'function') khCancelAutoNext(false); }catch(e0){}
   state.movie = m;
   state.srcIndex = 0;
+  /* 1.7.126 分集：进播放页先按首集地址反查当前集号，换片/换集都从这里对齐 */
+  state.epIndex = 0;
+  if(m && Array.isArray(m.eps) && m.eps.length > 1 && m.sources && m.sources[0]){
+    var _u0 = String(m.sources[0].url || '');
+    for(var _ei=0; _ei<m.eps.length; _ei++){
+      if(m.eps[_ei] && m.eps[_ei].urls && m.eps[_ei].urls.indexOf(_u0) >= 0){ state.epIndex = _ei; break; }
+    }
+  }
   state.lastSave = 0;
   state.failKey = '';
   state.failedSrc = {};
@@ -53,7 +104,7 @@ function openPlayer(m, startIndex){
   els.liveBar.classList.toggle('show', isLive);
   els.title.textContent = isLive
     ? ('● LIVE　CH ' + String(m.channel.no).padStart(2,'0') + '　·　' + m.title + '　｜　' + m.channel.group)
-    : (m.title + '　·　' + m.year + (m.rating > 0 ? '　★ ' + m.rating.toFixed(1) : ''));
+    : (m.title + khEpSuffix(m) + '　·　' + m.year + (m.rating > 0 ? '　★ ' + m.rating.toFixed(1) : ''));
   els.info.textContent = isLive
     ? (m.desc + '　｜　直播不记录观看进度')
     : (m.desc + '　｜　主演：' + m.cast + '　｜　' + m.tags.join(' / '));
@@ -105,6 +156,54 @@ function openPlayer(m, startIndex){
     setTimeout(function(){ try{ els.video.pause(); }catch(e){} toast('儿童模式时长已用完，家长可在设置里关闭儿童模式后继续观看'); }, 400);
   }
 }
+/* ---------------- 1.7.126 分集 / 选集 ----------------
+   中枢下发的片源带 eps:[{name,urls}] 时，播放页右栏出「选集」网格；
+   选集只换当前片的 sources，不换片、不动历史，进度按集分开记（kh_prog 的键带 #集号）。 */
+function khEpList(m){ return (m && Array.isArray(m.eps) && m.eps.length > 1) ? m.eps : []; }
+function khEpSuffix(m){
+  var eps = khEpList(m);
+  if(!eps.length) return '';
+  var i = Number(state.epIndex) || 0;
+  var e = eps[i] || eps[0];
+  return '　·　' + (e.name || ('第' + (i + 1) + '集')) + '（共 ' + eps.length + ' 集）';
+}
+function khEpsBlockHtml(m){
+  var eps = khEpList(m);
+  if(!eps.length) return '';
+  var cur = Number(state.epIndex) || 0;
+  var html = '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+    '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集）</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;max-height:132px;overflow:auto">';
+  for(var i=0;i<eps.length;i++){
+    html += '<button class="cbtn' + (i===cur ? ' on' : '') + '" data-act="ep" data-i="' + i + '"' +
+      (i===cur ? ' style="outline:1px solid #ff6b81"' : '') + '>' + esc(eps[i].name || ('第' + (i+1) + '集')) + '</button>';
+  }
+  return html + '</div></div>';
+}
+function khSelectEp(i){
+  var m = state.movie;
+  var eps = khEpList(m);
+  if(!eps.length || !eps[i]) return;
+  var ep = eps[i];
+  var labels = ['在线主源','在线备源','备用线路'];
+  var srcs = [];
+  for(var k=0;k<ep.urls.length;k++) srcs.push({ label: labels[k] || ('备用线路 ' + (k+1)), url: ep.urls[k] });
+  if(!srcs.length) return;
+  m.sources = srcs;
+  state.epIndex = i;
+  state.srcIndex = 0;
+  state.failedSrc = {};
+  state.lastHlsErr = '';
+  state.lastVideoErr = 0;
+  try{ els.video.pause(); }catch(e){}
+  /* 换集后从头播：先清掉该片的旧进度，避免恢复成上一集的时间点 */
+  try{ var p = getProgress(); delete p[m.id]; setStore('kh_prog', p); }catch(e2){}
+  try{ els.title.textContent = m.title + khEpSuffix(m) + '　·　' + m.year; }catch(e1){}
+  renderSrcBar();
+  renderPlayerAside(m);
+  loadSource(0);
+  toast('已切到 ' + (ep.name || ('第' + (i+1) + '集')));
+}
 function updateFavBtn(){
   if(!state.movie) return;
   var fav = getFav().indexOf(state.movie.id) >= 0;
@@ -122,7 +221,7 @@ function khPlayerToolsHtml(m){
   var outro = sk.outro ? (Math.round(sk.outro) + 's') : '未设';
   var off = khSubOffset();
   var info = (m.subtitle || '') + (m.ext ? ' · ' + String(m.ext).toUpperCase() : '');
-  return '<div class="aside-item" style="cursor:default;display:block;padding:10px">' +
+  return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
     '<div style="font-weight:700;margin-bottom:6px">🛠 播放工具</div>' +
     '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">片头 ' + intro + ' · 片尾 ' + outro + '（按当前进度记录）</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
@@ -149,12 +248,14 @@ function renderPlayerAside(m){
   var same = pool.filter(function(x){ return x.category === m.category; });
   var rest = pool.filter(function(x){ return x.category !== m.category; });
   var list = same.concat(rest).slice(0, 8);
-  if(!list.length){
+  /* 有分集时右栏先出「选集」，即使没有推荐卡片也要显示 */
+  var epsBlock = khEpsBlockHtml(m);
+  if(!list.length && !epsBlock){
     els.asideWrap.style.display = 'none';
     return;
   }
   els.asideWrap.style.display = '';
-  var html = khPlayerToolsHtml(m);
+  var html = epsBlock + khPlayerToolsHtml(m);
   for(var i=0;i<list.length;i++){
     var x = list[i];
     var xc1 = (x.color && /^#[0-9a-fA-F]{6}$/.test(x.color)) ? x.color : '#3B456B';
@@ -186,6 +287,10 @@ function loadSource(index){
   }
   state.srcIndex = index;
   state.failKey = '';
+  /* 每次换源/重载都从零开始判冻结与失败：上一轮会话（甚至上一台频道）攒下来的
+     判罚不能带过来，否则一换台就立刻被判"反复卡死"（E1 实测踩到）。 */
+  state.freezeFired = 0;
+  state.freezeByUrl = {};
   var s = srcs[index];
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
@@ -479,14 +584,19 @@ function khHlsConfig(p){
     fragLoadingTimeOut: t.guardMs > 25000 ? 10000 : 20000,
     manifestLoadingTimeOut: 8000, levelLoadingTimeOut: 10000
   };
-  // 兼容模式：关 Worker、最低码率起步、限制最高码率、收紧缓冲，减轻弱机解码压力
+  /* 兼容模式（E1 实测修订）：早先这里是「关 Worker + 收紧缓冲到 6 秒」，
+     结果在 2 核 i5-6200U 上表现为声音一顿一顿——主线程既管界面又要解析分片，
+     缓冲又薄，一次调度抖动就断一下。改为：保留 Worker 把解析挪出主线程，
+     缓冲放宽到 12 秒，宁可多几百毫秒延迟也要连贯。 */
   if(khCompatMode()){
-    c.enableWorker = false;
+    c.enableWorker = true;
     c.startLevel = 0;
     c.autoLevelCapping = 0;
-    c.maxBufferLength = Math.min(c.maxBufferLength, 6);
-    c.maxMaxBufferLength = Math.min(c.maxMaxBufferLength, 12);
-    c.maxBufferSize = Math.min(c.maxBufferSize, 10 * 1000 * 1000);
+    c.maxBufferLength = Math.max(c.maxBufferLength, 12);
+    c.maxMaxBufferLength = Math.max(c.maxMaxBufferLength, 24);
+    c.maxBufferSize = Math.max(c.maxBufferSize, 24 * 1000 * 1000);
+    c.backBufferLength = Math.max(c.backBufferLength || 0, 10);
+    c.maxLoadingDelay = 8;
   }
   if(KH_PLAYER_OVERRIDE){
     for(var k in KH_PLAYER_OVERRIDE) if(Object.prototype.hasOwnProperty.call(KH_PLAYER_OVERRIDE,k) && KH_PLAYER_OVERRIDE[k] !== null) c[k] = KH_PLAYER_OVERRIDE[k];
@@ -545,6 +655,23 @@ function startHls(url){
   hls.loadSource(url);
   hls.attachMedia(els.video);
   hls.on(window.Hls.Events.MANIFEST_PARSED, function(){
+    /* 喂给看门狗状态机：清单解析成功 = 网络层活着，接下来该等分片 */
+    try{ if(state.wd){ state.wd.phase = 'manifest'; state.wd.manifestAt = Date.now(); state.wd.lastProgressAt = Date.now(); } }catch(e){}
+    /* 1.7.126 编码前置判定：清单里就写着 H.265 的话，不用等它卡到报错——
+       开鸿 ArkWeb 软解不支持 HEVC、硬解看厂商，真机表现就是「起播 2 秒停 / 有声无画」。 */
+    try{
+      var lv0 = (hls.levels && hls.levels[0]) || {};
+      var vc = String(lv0.videoCodec || (lv0.attrs && lv0.attrs.CODECS) || '');
+      state.vcodec = vc;
+      if(vc && /hvc1|hev1|hvc/i.test(vc)){
+        try{
+          if(window.__khIssue) window.__khIssue('播放', 'H.265 编码，本机解码不支持 · ' + vc,
+            {code: 'HEVC', url: (typeof url === 'string' ? url : '')});
+        }catch(e0){}
+        toast('该片是 H.265 编码，本机解码不支持，已自动换下一路');
+        destroyHls(); nextSource(); return;
+      }
+    }catch(e1){}
     try { if(isFinite(cfg.autoLevelCapping) && cfg.autoLevelCapping >= 0) hls.autoLevelCapping = cfg.autoLevelCapping; } catch(e){}
     try { khRestoreQuality(hls); } catch(e){}
     try { khPickAudio(hls); } catch(e){}          /* 1.7.91 #30：多音轨按首选语言挑一条 */
@@ -554,9 +681,27 @@ function startHls(url){
     if(state.hls !== hls) return;
     try { khPickAudio(hls); } catch(e){}
   });
+  /* 有分片真正下到手，就等于"网是通的"，给离线判定留个反证；
+     同时喂给看门狗状态机：能拉到分片说明网络层是活的（不再按时间瞎判死）。 */
+  hls.on(window.Hls.Events.FRAG_LOADED, function(){
+    state.lastNetOkAt = Date.now();
+    try{ if(state.wd){ state.wd.phase = 'frag'; state.wd.fragAt = Date.now(); state.wd.lastProgressAt = Date.now(); } }catch(e){}
+  });
   hls.on(window.Hls.Events.ERROR, function(_, data){
     if(state.hls !== hls) return;
     if(!data || !data.fatal) return;
+    /* 加密片源（AES-128 / DRM）在本机一律播不出来：hls.js 报 keyLoadError / fragmentParsingError。
+       旧逻辑把它当"卡顿"降档重试，最后甩一句「解码吃力」，把人误判成设备性能不足。
+       这里直接按加密处理并换下一路，措辞也不再提"本机解码"。 */
+    var _detStr = String(data.details || '');
+    if(/keyLoad|keySystem|fragmentParsing|decrypt/i.test(_detStr)){
+      try{
+        if(window.__khIssue) window.__khIssue('播放', '加密片源不可播 · ' + _detStr,
+          {code: _detStr, url: (typeof url === 'string' ? url : '')});
+      }catch(e){}
+      toast('该片源是加密视频（AES-128 / DRM），本机不支持解密，已自动换下一路');
+      destroyHls(); nextSource(); return;
+    }
     try{ state.lastHlsErr = String(data.type || ''); }catch(e){}
     /* 上报告警上下文：错误类型 / 详情 / 码率档位 / 缓冲余量，排障比单条文案有用得多 */
     try{
@@ -599,7 +744,20 @@ function startHls(url){
     if(state.stalls >= khLiveStallLimit()){ destroyHls(); nextSource(); }
   };
   state.hlsStallHandler = onStall;
-  try { els.video.addEventListener('waiting', onStall); els.video.addEventListener('stalled', onStall); }catch(e){}
+  try {
+    els.video.addEventListener('waiting', onStall);
+    els.video.addEventListener('stalled', onStall);
+    /* 1.7.129：进度条与时间以前只在拖动时刷（syncSeek 只被 seekBy 调用），正常播放时永远停在 00:00——
+       设备端实测「画面一直在动、时间卡住不走」就是这个。补 timeupdate / durationchange，
+       再加 1s 兜底定时器（部分 ArkWeb 场景不抛 timeupdate）。 */
+    els.video.addEventListener('timeupdate', syncSeek);
+    els.video.addEventListener('durationchange', syncSeek);
+    els.video.addEventListener('loadedmetadata', syncSeek);
+    els.video.addEventListener('seeked', syncSeek);
+    if (!window.__khTimeTick) {
+      window.__khTimeTick = setInterval(function () { try { syncSeek(); } catch (e) {} }, 1000);
+    }
+  } catch (e) {}
   khMemoryGuard(hls, p);
 }
 /* ---- 片源卡住看门狗 ----
@@ -609,7 +767,12 @@ function startHls(url){
    若 readyState<2 或 videoWidth=0，就强制 nextSource 切下一路直播源。
    起播(playing)、切台(openPlayer)、关播放器(closePlayer)都会作废计时器，避免误切。 */
 function clearWatchdog(){
-  if(state.watchdogTimer){ clearTimeout(state.watchdogTimer); state.watchdogTimer = 0; }
+  if(state.watchdogTimer){
+    try{ clearTimeout(state.watchdogTimer); }catch(e){}
+    try{ clearInterval(state.watchdogTimer); }catch(e){}
+    state.watchdogTimer = 0;
+  }
+  state.wd = null;
   state.watchdogToken++;
 }
 /* 直播切源阈值（1.7.90 / 清单 #33）：卡顿几次切下一路、起播多久算超时，都允许本机调；
@@ -620,24 +783,183 @@ function khLiveStallLimit(){
 }
 function khLiveWatchMs(){
   var v = Number(getStore('kh_watchdog_ms', 0));
-  if(v >= 3000 && v <= 20000) return Math.round(v);
+  if(v >= 3000 && v <= 30000) return Math.round(v);
   try{ if(typeof khTune === 'function') return khTune().watchdogMs; }catch(e){}
-  return 6500;
+  /* 1.7.129：默认 6.5s 对高延迟源过紧。开鸿设备实测起播拉 sd8.taopianplay1.com:43333（RTT 245–350ms），
+     首个 TS 分片 893KB 要下 4–8s，6.5s 没出画就被判冻结→自动重连→永远 00:00（「画面已冻结，自动重连」循环）。
+     提不到 3s 阈值内就别再判死，给足 11s；本机仍可用 kh_watchdog_ms 覆盖（3–30s）。 */
+  return 11000;
+}
+/* 1.7.122：长播冻结自检。
+   E1 实测：CCTV-1 播约两分钟后画面冻结，<video> 仍处 playing、无缓冲提示、源站可达；
+   原看门狗（armWatchdog）在第一帧出来后就 return，等于出过画面即永久失守，无法自愈。
+   判据：解码帧回调（rVFC）或 currentTime 是否推进；连续 6 秒无进展即判冻结并换源重连。 */
+/* 已解出的帧数：真冻结时它不再增长，而 currentTime 照样在走。
+   E1 实测（12:12–12:16）：画面 12:13:5x 就定住，时钟一路走到 12:16:01，
+   所以旧版拿 currentTime 判冻结永远判不出来，白白放过一次卡死。 */
+function khFrameCount(v){
+  try{
+    if(v && v.getVideoPlaybackQuality){
+      var q = v.getVideoPlaybackQuality();
+      if(q && typeof q.totalVideoFrames === 'number') return q.totalVideoFrames;
+    }
+  }catch(e){}
+  try{ if(v && typeof v.webkitDecodedFrameCount === 'number') return v.webkitDecodedFrameCount; }catch(e){}
+  return -1;
+}
+function khArmFreezeWatch(){
+  khClearFreezeWatch();
+  if(!els || !els.video) return;
+  var v = els.video;
+  state.freezeLastAt = Date.now();
+  state.freezeBaseCt = v.currentTime || 0;
+  state.freezeFrames = khFrameCount(v);
+  state.freezeUseRVFC = ('requestVideoFrameCallback' in HTMLVideoElement.prototype);
+  if(state.freezeUseRVFC){
+    var tick = function(){
+      state.freezeLastAt = Date.now();
+      try{ state.freezeRVFC = v.requestVideoFrameCallback(tick); }catch(e){ state.freezeUseRVFC = false; }
+    };
+    try{ state.freezeRVFC = v.requestVideoFrameCallback(tick); }
+    catch(e){ state.freezeUseRVFC = false; }
+  }
+  state.freezeTimer = setInterval(function(){
+    if(!state.movie){ khClearFreezeWatch(); return; }
+    var vv = els.video;
+    if(!vv || vv.seeking){ state.freezeLastAt = Date.now(); return; }
+    /* 「暂停」也要算进卡死。播放器自己因为解码中断 / 拉不到分片而停下时，
+       同样会走 pause 事件；旧版在这里把计时一路往后推，于是画面停十几分钟
+       也不自愈，连声音也跟着停（E1 实测 pcm 从 RUNNING 变 SETUP）。 */
+    if(vv.paused){
+      if(!state.pausedAt) state.pausedAt = Date.now();
+      if(Date.now() - state.pausedAt > 10000){ state.pausedAt = Date.now(); khFreezeFire('stall'); }
+      return;
+    }
+    state.pausedAt = 0;
+    if(vv.readyState < 2){ state.freezeLastAt = Date.now(); return; }
+    var fc = khFrameCount(vv);
+    if(fc >= 0){
+      if(state.freezeFrames < 0 || fc > state.freezeFrames){ state.freezeFrames = fc; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; }
+    }else if(!state.freezeUseRVFC){
+      var ct = vv.currentTime || 0;
+      if(Math.abs(ct - state.freezeBaseCt) > 0.2){ state.freezeBaseCt = ct; state.freezeLastAt = Date.now(); }
+    }
+    if(Date.now() - state.freezeLastAt > 8000){ khFreezeFire('freeze'); }
+  }, 2000);
+}
+/* 冻结/停摆后的自救：第一次先开兼容模式原地重播，第二次换源，第三次拉黑并停手。 */
+function khFreezeFire(kind){
+  if(!state.movie) return;
+  state.freezeFired = (state.freezeFired || 0) + 1;
+  setDiag('freeze', state.freezeFired);
+  state.freezeLastAt = Date.now();
+  /* 同一线路在本机冻结两次即拉黑：这台机器解不动的码率，换多少次源都没用，
+     记下来让 khRankSources 以后不再首选它（E1 实测 8.88Mbps 高清源即属此类）。 */
+  var _curSrc = null;
+  try{ _curSrc = currentSources(state.movie)[state.srcIndex]; }catch(e){}
+  var _curUrl = _curSrc && _curSrc.url;
+  if(_curUrl){
+    state.freezeByUrl = state.freezeByUrl || {};
+    state.freezeByUrl[_curUrl] = (state.freezeByUrl[_curUrl] || 0) + 1;
+    if(state.freezeByUrl[_curUrl] >= 2){ khMarkBadSrc(_curUrl); }
+  }
+  if(state.freezeFired >= 3){
+    toast('该片源反复卡死，已标记为本机不适用；建议换台或降低清晰度');
+    khClearFreezeWatch();
+    return;
+  }
+  /* 第一次卡住且还没开兼容模式：先自动开兼容、用同一条线路重播一次再判。
+     判据来自实测（卡住就是证据），比按核数猜配置靠谱。 */
+  if(state.freezeFired === 1 && !khCompatMode()){
+    try{ setStore('kh_compat_mode', 1); state.compatMode = true; }catch(e){}
+    toast('画面卡住，已开启「兼容播放模式」重试（若仍黑屏，多为片源加密或线路失效）');
+    loadSource(state.srcIndex);
+    return;
+  }
+  toast((kind === 'stall' ? '播放意外中断' : '画面已冻结') + '，自动重连（第 ' + state.freezeFired + ' 次）');
+  /* 单源频道（CCTV-1 只有一路）没有"下一路"可换：nextSource 会直接判全灭，
+     画面就永远停在那儿。这里改成原地重开这一路，解码器重建后多数能接着播。 */
+  var _srcs = [];
+  try{ _srcs = currentSources(state.movie) || []; }catch(e){}
+  if(state.srcIndex + 1 >= _srcs.length){ loadSource(state.srcIndex); return; }
+  nextSource();
+}
+function khClearFreezeWatch(){
+  if(state.freezeTimer){ clearInterval(state.freezeTimer); state.freezeTimer = null; }
+  try{
+    if(state.freezeRVFC != null && els && els.video && els.video.cancelVideoFrameCallback){
+      els.video.cancelVideoFrameCallback(state.freezeRVFC);
+    }
+  }catch(e){}
+  state.freezeRVFC = null;
 }
 function armWatchdog(s){
   clearWatchdog();
   var token = ++state.watchdogToken;
-  var limit = s && s.local ? 4000 : khLiveWatchMs();
-  state.watchdogTimer = setTimeout(function(){
-    if(!state.movie || token !== state.watchdogToken) return;
-    var v = els.video;
-    if(v.readyState >= 2 && v.videoWidth > 0) return;   // 已有画面，无需回退
+  var v0 = els.video;
+  if(!v0) return;
+  /* 1.7.129：看门狗判据从「定时」换成「事件状态机」。
+     时间长短不可靠（设备实测 sd8.taopianplay1.com:43333 RTT 245–350ms、首片 893KB，6.5s 拉不完就误杀），
+     改成看真实进展：清单解析(manifest) → 分片到手(frag) → readyState/缓冲/解码帧/currentTime 任一前进即算活。
+     全部零进展才提示，而且只提示、不换源——换不换由用户点「重试 / 换一路」。 */
+  var w = {
+    phase: 'start',
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    manifestAt: 0,
+    fragAt: 0,
+    baseReady: v0.readyState || 0,
+    baseBuf: 0,
+    baseFrames: khFrameCount(v0),
+    baseCt: v0.currentTime || 0,
+    fired: 0,
+    cueAt: 0
+  };
+  try{ if(v0.buffered && v0.buffered.length) w.baseBuf = v0.buffered.end(v0.buffered.length - 1); }catch(e){}
+  state.wd = w;
+
+  var fire = function(why){
+    w.fired++;
     state.watchdogFired++;
     setDiag('watchdog', state.watchdogFired);
-    khShowBuffering('重连中…（超时第 ' + state.watchdogFired + ' 次）');
-    toast('片源加载超时，已自动切换下一路');
-    nextSource();
-  }, limit);
+    khShowBuffering('还没加载出来 · ' + why + ' · 点「重试」或右侧换一路');
+    toast('片源还没加载出来（' + why + '），未自动切源；可点重试或换一路');
+    w.lastProgressAt = Date.now();
+  };
+
+  state.watchdogTimer = setInterval(function(){
+    if(!state.movie || token !== state.watchdogToken) return;
+    var vv = els.video;
+    if(!vv) return;
+    var now = Date.now();
+    var ready = vv.readyState || 0;
+    var buf = 0;
+    try{ if(vv.buffered && vv.buffered.length) buf = vv.buffered.end(vv.buffered.length - 1); }catch(e){}
+    var frames = khFrameCount(vv);
+    var ct = vv.currentTime || 0;
+    var moved = (ready > w.baseReady) || (buf > w.baseBuf) ||
+                (frames >= 0 && w.baseFrames >= 0 && frames > w.baseFrames) ||
+                (ct > w.baseCt + 0.2) || (w.fragAt > w.lastProgressAt);
+    if(moved){
+      w.lastProgressAt = now;
+      w.baseReady = ready; w.baseBuf = buf; w.baseFrames = frames; w.baseCt = ct;
+      return;
+    }
+    /* 已经出画：起播看门狗退场，交给帧不涨的冻结自检 */
+    if(ready >= 2 && vv.videoWidth > 0){ clearWatchdog(); return; }
+    var silence = now - w.lastProgressAt;
+    var hit = '';
+    /* ① 解码层：分片已到手、readyState 也够，但解码帧一直不涨 */
+    if(w.phase === 'frag' && silence > 3000 && ready >= 2 && frames >= 0 && frames === w.baseFrames){
+      hit = '分片已到但画面不出帧（解码层）';
+    } else {
+      /* ② 网络层：清单/分片阶段长时间零进展 */
+      var limit = (w.phase === 'frag') ? 15000 : 12000;
+      if(s && s.local) limit = 6000;
+      if(silence > limit) hit = (w.phase === 'frag') ? '已拉到分片但未能起播' : '网络层未拉到清单/分片';
+    }
+    if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit); }
+  }, 1000);
 }
 /* 失败原因分级：把「全部片源暂不可用」拆成可行动的错误码提示。
    依据：MediaError.code / navigator.onLine / 看门狗超时次数 / 最近一次 HLS fatal 类型 */
@@ -647,7 +969,13 @@ function failReasonText(){
   var src = '';
   try{ src = String((v && (v.currentSrc || v.src)) || state.curUrl || ''); }catch(e){}
   var isLocalSrc = /^(file|docs):/i.test(src);
-  var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  /* navigator.onLine 在 KaihongOS 的 ArkWeb 上常态报 false：E1 实测画面在播、
+     时间码在走，界面却挂「E-OFFLINE 本机已断网」。只有当它说离线、并且最近
+     30 秒内确实一次分片都没拉成功，才算真离线。 */
+  var offline = (typeof navigator !== 'undefined' && navigator.onLine === false) &&
+                !isLocalSrc && /^file/i.test(src) === false && /^https?:/i.test(src) === false &&
+                !(state.lastNetOkAt && (Date.now() - state.lastNetOkAt < 30000)) &&
+                !(state.lastFrameAt && (Date.now() - state.lastFrameAt < 30000));
   var r = '';
   /* 2026-12-02：以前 offline 排最前，设备端没连外网时任何失败都写成 E-OFFLINE，
      连本机坏文件（code 4 MEDIA_ERR_SRC_NOT_SUPPORTED）也被标成「离线」，误导排查。
@@ -706,6 +1034,14 @@ function khResumePlay(choice){
   state.resumePos = 0;
 }
 function showAllFailed(){
+  /* 只要最近 3 秒还解出新帧，就说明画面在动，这时的"失败"多半是后台某条线路
+     报错、或看门狗误判；此时宣判"片源不可用"会出现"画面在播、右侧挂红"的
+     自相矛盾界面（E1 实测命中）。 */
+  var _vv = els && els.video;
+  if(_vv && !_vv.paused && _vv.readyState >= 2 && state.lastFrameAt && (Date.now() - state.lastFrameAt < 3000)){
+    toast('这条线路刚才报了个错，但画面还在动，先不切');
+    return;
+  }
   els.msg.innerHTML = esc(failReasonText()) +
     ' <button class="cbtn" data-retry="1" style="margin-left:8px">↻ 重试全部线路</button>';
   setDiag('state','error');
@@ -812,7 +1148,9 @@ function syncSeek(){
     els.seek.value = String(d > 0 ? (v.currentTime / d) * 100 : 0);
   }
   els.timeText.textContent = fmtTime(v.currentTime) + ' / ' + fmtTime(d);
-  khKidWatch(v);
+  /* 儿童模式按「秒」计数，而 syncSeek 现在被 timeupdate + 1s 定时器高频调用，这里做 1 秒节流，避免时长翻倍 */
+  var _now = Date.now();
+  if (!state.kidLastAt || _now - state.kidLastAt >= 1000) { state.kidLastAt = _now; khKidWatch(v); }
   if(d > 0 && isFinite(d) && v.buffered && v.buffered.length){
     var bufEnd = v.buffered.end(v.buffered.length - 1);
     var bufPct = Math.min(100, Math.round(bufEnd / d * 100));

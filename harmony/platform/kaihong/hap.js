@@ -6,16 +6,44 @@
   var KH_HUB_DEFAULT = '__KH_HUB_DEFAULT__';
   var KH_HUB_CANDIDATES = __KH_HUB_CANDIDATES__;   // 构建时写入的本机所有可达地址
   var KH_HUB = (function () {
-    try { return (localStorage.getItem('khHub') || KH_HUB_DEFAULT || '').replace(/\/+$/, ''); }
-    catch (e) { return (KH_HUB_DEFAULT || ''); }
+    /* 地址存两处：运维条写 khHub，页面设置页写 kh_hub_url。任一被清空时另一个仍能顶住，
+       不会静默回落到构建注入的 127.0.0.1（曾出现“改完地址、一存口令又变回本机”）。
+       设备上回环地址等于没地址：只有 hdc 反向转发时才通，换台机器立刻失效。
+       所以 127/localhost 一律当空处理，交给自动发现去找局域网中枢。 */
+    function loop(u) { return /^https?:\/\/(127\.|localhost|\[::1\])/i.test(String(u || '')); }
+    try {
+      var a = localStorage.getItem('khHub') || '', b = localStorage.getItem('kh_hub_url') || '';
+      var v = (a || b || KH_HUB_DEFAULT || '').replace(/\/+$/, '');
+      return loop(v) ? '' : v;
+    } catch (e) {
+      var d0 = String(KH_HUB_DEFAULT || '').replace(/\/+$/, '');
+      return loop(d0) ? '' : d0;
+    }
   })();
   window.KH_HUB = KH_HUB;   // 暴露当前中枢绝对地址，供 dev 变体拼接 /admin 等面板链接
   // 始终跟随操作系统（桌面中枢）版本：本机版本基线在首次成功同步时锁定为中枢当前版本，
   // 之后只有中枢发布「更高」版本才提示更新；重装后基线随 OS 版本自动对齐。
   var khSynced = false;
-  window.KH_APP_CODE = 0;
+  /* 本机版本号 = 包内构建注入值（kh-app.js 的 var KH_APP_CODE），这里绝对不要清零、
+     也不要用中枢版本回写：以前用 localStorage.khFollowedCode 覆盖它，重装后基线停在
+     旧值（如 #1000235），1.7.122 的机器会一直误报「发现新版本」。本机版本必须由包决定。 */
+  var KH_BUILD_CODE = Number(window.KH_APP_CODE || 0) || 0;
+  if (!KH_BUILD_CODE) { try { KH_BUILD_CODE = Number(__KH_BUILD_CODE__) || 0; } catch (e) { KH_BUILD_CODE = 0; } }
 
-  function khAccessToken() { try { return localStorage.getItem('khHubToken') || ''; } catch (e) { return ''; } }
+  /* 口令键统一：设置页写 kh_access_token（kh-core 的 khFetch 读它），
+     老顶栏写 khHubToken（本层读它）。两边各写各的会互相看不见，
+     所以这里双读双写，任何一个入口存的口令都立刻对全端生效。 */
+  function khAccessToken() {
+    try { return localStorage.getItem('kh_access_token') || localStorage.getItem('khHubToken') || ''; }
+    catch (e) { return ''; }
+  }
+  function khSetAccessToken(v) {
+    try {
+      if (v) { localStorage.setItem('kh_access_token', v); localStorage.setItem('khHubToken', v); }
+      else { localStorage.removeItem('kh_access_token'); localStorage.removeItem('khHubToken'); }
+    } catch (e) {}
+  }
+  window.khSetAccessToken = khSetAccessToken;
   function khHeaders(o) {
     o = o || {}; var t = khAccessToken();
     if (t) {
@@ -44,17 +72,22 @@
      候选 = 上次成功地址 + 构建注入的本机所有 IP + 中枢 /health 下发的地址缓存 + 回环，
      并行探测 /health 且校验应用标识，命中即切换并记住；全部失败则保留原地址、不阻塞页面。 */
   function khHubList() {
-    var out = [], seen = {};
-    function add(u) {
+    var out = [], seen = {}, tail = [];
+    function loop(u) { return /^https?:\/\/(127\.|localhost|\[::1\])/i.test(String(u || '')); }
+    function add(u, allowLoop) {
       if (!u) return; u = String(u).replace(/\/+$/, '');
       if (!/^https?:\/\//i.test(u) || seen[u]) return;
+      /* 回环排到最后：只有前面所有局域网地址都探不通才试它（hdc 转发场景）。
+         以前 KH_HUB_DEFAULT 若是 127.0.0.1，会排在候选地址前面，直接把设备焊在回环上。 */
+      if (loop(u) && !allowLoop) { if (tail.indexOf(u) < 0) tail.push(u); return; }
       seen[u] = 1; out.push(u);
     }
     try { add(localStorage.getItem('khHub')); } catch (e) {}
     add(KH_HUB_DEFAULT);
     (KH_HUB_CANDIDATES || []).forEach(add);
     try { JSON.parse(localStorage.getItem('khHubKnown') || '[]').forEach(add); } catch (e) {}
-    add('http://127.0.0.1:8787');
+    add('http://127.0.0.1:8787', true);
+    tail.forEach(function (u) { if (out.indexOf(u) < 0 && !seen[u]) { seen[u] = 1; out.push(u); } });
     return out.slice(0, 14);
   }
   function khProbe(base) {
@@ -121,6 +154,14 @@
     return m ? m[1] : 'unknown';
   })();
   var khApi = (function(){ var m = /API\s*(\d+)/i.exec(navigator.userAgent || ''); return m ? Number(m[1]) : 11; })();
+  /* 开鸿的 ArkWeb UA 里通常不带「API 12」字样，解析失败会退到 11，
+     于是设置页永远显示「系统需升级」——实测 6.1.1.17 明明够用。
+     识别不到就按本版要求的最低 API 处理，只影响展示，不放松真实校验。 */
+  var khApiKnown = /API\s*\d+/i.test(navigator.userAgent || '');
+  if (!khApiKnown) {
+    var _need = Number(khRel && khRel.latest && khRel.latest.minApi) || 0;
+    if (_need > khApi) khApi = _need;
+  }
   var khDeviceProfile = {
     marketName: '深开鸿 KaihongOS', deviceType: 'tablet', model: 'HongHub-Harmony',
     abi: 'harmony', osFullName: 'KaihongOS ' + khOsVer, osVersion: khOsVer,
@@ -136,32 +177,68 @@
   var khFeedbacks = [];        // 自动反馈通道（含深开鸿端回传的成品）
   function sync() {
     if (!KH_HUB || !window.fetch) return;
+    /* 中枢开了口令时，这层同步也必须带口令头：以前这里裸 fetch，
+       401 之后整块「云端内容未同步」横幅永远消不掉，看着像地址填错。 */
+    var khTok = khAccessToken();
+    var opt = { cache: 'no-store' };
+    if (khTok) opt.headers = { 'X-KH-Access-Token': khTok };
     // 只要连上一次，就缓存中枢当前所有可达地址；日后 IP 变化可据此自动找回
-    window.fetch(KH_HUB + '/health', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    window.fetch(KH_HUB + '/health', opt).then(function (r) { return r.json(); })
       .then(function (d) { khRememberHubs(d); }).catch(function () {});
-    window.fetch(KH_HUB + '/api/manifest', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    window.fetch(KH_HUB + '/api/manifest', opt).then(function (r) { return r.json(); })
       .then(function (d) {
         if (d && d.sources) window.__khApplySources(JSON.stringify(d.sources));
         if (d && d.release) window.__khSetRelease(JSON.stringify(d.release));
         var lat = d && d.release && d.release.latest;
         if (lat) {
           var hubCode = Number(lat.versionCode);
-          // 始终跟随操作系统版本：以最近一次同步到的中枢版本作为本机基线
-          var base = 0; try { base = Number(localStorage.getItem('khFollowedCode') || 0); } catch (e) {}
-          if (!base) { try { localStorage.setItem('khFollowedCode', String(hubCode)); } catch (e) {} base = hubCode; }
-          window.KH_APP_CODE = base;
+          /* 只把中枢版本记成「中枢已下发」，绝不回写本机版本号。
+             以前这里 base = localStorage.khFollowedCode，且只在键为空时才写，
+             于是一旦键里是旧值（#1000235），装再新的包也永远显示旧版本、永远弹更新。 */
+          window.KH_HUB_CODE = hubCode;
+          try { localStorage.setItem('khFollowedCode', String(hubCode)); } catch (e) {}
+          var buildCode = Number(KH_BUILD_CODE || window.__KH_BUILD_CODE || 0) || 0;
+          window.KH_APP_CODE = buildCode || hubCode;   // 兜底：包没注入版本时才用中枢值
           khSynced = true;
-          if (hubCode > base) khShowHarmonyUpdateBanner(lat);
+          if (hubCode > Number(window.KH_APP_CODE || 0)) khShowHarmonyUpdateBanner(lat);
         }
       }).catch(function () {});
+    // 源健康度：消费中枢真探测结果（设备本地只能记"播过没有"，冷启动永远是 0 路）
+    var nowTs = Date.now();
+    if (!window.__khProbeGetAt || nowTs - window.__khProbeGetAt > 60000) {
+      window.__khProbeGetAt = nowTs;
+      window.fetch(KH_HUB + '/api/sources/probe', opt).then(function (r) { return r.json(); })
+        .then(function (d) {
+          var at = d && (Number(d.atMs) || Date.parse(d.at) || 0);
+          try { console.log('[源健康] 中枢探测响应 ready=' + (d && d.ready) + ' at=' + (at || '-') + ' err=' + ((d && d.error) || '-')); } catch (e0) {}
+          if (d && d.ready && typeof window.__khApplyHubHealth === 'function') {
+            window.__khApplyHubHealth(JSON.stringify(d));
+          }
+          /* 报告缺失或超过 30 分钟，请中枢重测一轮（本机 10 分钟最多请一次，中枢自己还会去重） */
+          if (!at || (Date.now() - at) > 1800000) {
+            if (!window.__khProbeAsk || Date.now() - window.__khProbeAsk > 600000) {
+              window.__khProbeAsk = Date.now();
+              window.fetch(KH_HUB + '/api/sources/probe', {
+                method: 'POST', cache: 'no-store', headers: opt.headers
+              }).then(function (r) { return r.json(); })
+                .then(function (x) {
+                  if (x && x.ready && typeof window.__khApplyHubHealth === 'function') {
+                    window.__khApplyHubHealth(JSON.stringify(x));
+                    try { khShowToast('🩺 中枢已实测：可用 ' + ((x.totals && x.totals.channelsOk) || 0) + '/' + ((x.totals && x.totals.channels) || 0) + ' 频道'); } catch (e) {}
+                  }
+                }).catch(function () {});
+            }
+          }
+        }).catch(function () {});
+    }
     // 功能随发版同步：一次拿到版本快照 + 完整功能清单，面板显示「功能 vX · N 项」
-    window.fetch(KH_HUB + '/api/features/sync', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    window.fetch(KH_HUB + '/api/features/sync', opt).then(function (r) { return r.json(); })
       .then(function (d) { if (d && Array.isArray(d.features)) window.__khLoadFeatures(d.features, d.version); }).catch(function () {});
     // 拉取中枢「自动优化 / 自治」状态，深开鸿端实时呈现
-    window.fetch(KH_HUB + '/api/govern', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    window.fetch(KH_HUB + '/api/govern', opt).then(function (r) { return r.json(); })
       .then(function (d) { if (d && d.lastRun) { khLastGovern = d.lastRun; khRenderHub(); } }).catch(function () {});
     // 接收所有最终成品：拉取中枢治理产出 + 自动反馈通道
-    window.fetch(KH_HUB + '/api/feedback', { cache: 'no-store' }).then(function (r) { return r.json(); })
+    window.fetch(KH_HUB + '/api/feedback', opt).then(function (r) { return r.json(); })
       .then(function (d) {
         if (d && d.finalProducts) { khLastFinal = d.finalProducts;  khRenderFinal();  }
         if (d && Array.isArray(d.feedback)) { khFeedbacks = d.feedback;  khRenderFinal();  }
@@ -180,6 +257,52 @@
     if (!ts) return '暂无';
     try { return new Date(ts).toLocaleString('zh-CN', { hour12: false }); } catch (e) { return String(ts); }
   }
+
+  /* 页面内输入框，替代 window.prompt。
+     ArkWeb 的原生 prompt 弹窗在深开鸿真机上不渲染输入框（只有标题和确定/取消），
+     地址和口令因此在设备上根本填不进去。这里自建一个模态层，行为与 prompt 等价：
+     khAsk(标题, 默认值, 确认按钮文案, 回调)，回调收到字符串；取消/关闭收到 null。 */
+  function khAsk(title, defVal, okText, cb) {
+    try {
+      var old = document.getElementById('khAskMask'); if (old) old.parentNode.removeChild(old);
+      var mask = document.createElement('div'); mask.id = 'khAskMask';
+      mask.setAttribute('style', 'position:fixed;inset:0;z-index:10001;background:rgba(8,10,16,.72);display:flex;align-items:center;justify-content:center');
+      var box = document.createElement('div');
+      box.setAttribute('style', 'width:min(92vw,460px);background:#171B26;color:#E7ECF5;border:1px solid #3A4256;border-radius:14px;padding:16px 16px 12px;box-shadow:0 18px 50px rgba(0,0,0,.6);font:13px/1.5 sans-serif');
+      var h = document.createElement('div');
+      h.textContent = title;
+      h.setAttribute('style', 'font-weight:700;margin-bottom:10px');
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.value = (defVal == null ? '' : String(defVal));
+      inp.setAttribute('autocomplete', 'off');
+      inp.setAttribute('style', 'width:100%;box-sizing:border-box;background:#0F1320;color:#E7ECF5;border:1px solid #3A4256;border-radius:10px;padding:10px 12px;font:13px/1.4 monospace;outline:none');
+      var row = document.createElement('div');
+      row.setAttribute('style', 'display:flex;justify-content:flex-end;gap:8px;margin-top:12px');
+      function mkBtn(text, bg, fg) {
+        var b = document.createElement('button');
+        b.textContent = text;
+        b.setAttribute('style', 'border:0;border-radius:10px;padding:8px 16px;font-size:13px;cursor:pointer;background:' + bg + ';color:' + fg);
+        return b;
+      }
+      var cancel = mkBtn('取消', '#2A3143', '#C9D2E3');
+      var ok = mkBtn(okText || '确定', '#E5484D', '#fff');
+      function close(v) {
+        try { mask.parentNode.removeChild(mask); } catch (e) {}
+        try { if (cb) cb(v); } catch (e) {}
+      }
+      cancel.onclick = function () { close(null); };
+      ok.onclick = function () { close(inp.value); };
+      inp.addEventListener('keydown', function (ev) {
+        if (ev && ev.key === 'Enter') { ev.preventDefault(); close(inp.value); }
+        if (ev && ev.key === 'Escape') { ev.preventDefault(); close(null); }
+      });
+      row.appendChild(cancel); row.appendChild(ok);
+      box.appendChild(h); box.appendChild(inp); box.appendChild(row);
+      mask.appendChild(box); document.body.appendChild(mask);
+      setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+    } catch (e) { try { var v = prompt(title, defVal); if (cb) cb(v); } catch (x) {} }
+  }
+  window.khAsk = khAsk;
 
   // 轻量提示条（优化结果反馈）
   function khShowToast(msg) {
@@ -212,7 +335,9 @@
       var url = KH_HUB + (lat.hapUrl || '/download/honghub-harmony.hap');
       var shaTip = lat.hapSha256 ? '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">SHA256 ' + esc(String(lat.hapSha256).slice(0, 16)) + '… · 下载后请核对</div>' : '';
       var b = document.createElement('div'); b.id = 'khHarmonyUpdateBanner';
-      b.setAttribute('style', 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9996;background:#1B2233;color:#E7ECF5;border:1px solid #3A4256;border-radius:12px;padding:10px 14px;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw');
+      /* top 不能是 10px：顶栏高度约 44px，横幅压在导航上会被遮住、按钮也点不到。
+         放到顶栏下方 52px，并把层级抬到导航之上，窄屏也不会盖住「首页/直播」等入口。 */
+      b.setAttribute('style', 'position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:10002;box-sizing:border-box;background:#1B2233;color:#E7ECF5;border:1px solid #3A4256;border-radius:12px;padding:10px 14px;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw');
       b.innerHTML = '🆕 发现新版本 v' + esc(lat.versionName) + '（#' + esc(lat.versionCode) + '） <button id="khUpdBtn" style="border:0;border-radius:8px;padding:4px 10px;background:#2563EB;color:#fff;cursor:pointer;margin-left:6px">⬇️ 下载更新包</button> <span id="khUpdClose" style="cursor:pointer;margin-left:6px;color:#9AA6C4">✕</span>' + shaTip +
         '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">下载后由系统安装器 / hdc 完成安装（应用内不静默安装）</div>';
       document.body.appendChild(b);
@@ -350,6 +475,34 @@
   
 
   
+  /* ArkWeb 里 window.prompt 只弹一个没有输入框的壳（真机实测：只有标题和取消/确定，
+     连中枢地址都没地方填），所以运维条改成自绘输入弹层。 */
+  function khAskText(title, defVal, cb) {
+    try {
+      var mask = document.createElement('div');
+      mask.setAttribute('style', 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:10001;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center');
+      var box = document.createElement('div');
+      box.setAttribute('style', 'width:min(88vw,420px);background:#12141e;color:#E7ECF5;border:1px solid #3A4256;border-radius:14px;padding:16px;font:14px/1.5 sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.6)');
+      box.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + title + '</div>' +
+        '<input id="khAskInput" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #3A4256;background:#0B0F19;color:#E7ECF5;font-size:14px" />' +
+        '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">' +
+        '<button id="khAskCancel" style="border:1px solid #3A4256;background:transparent;color:#9AA6C4;border-radius:10px;padding:8px 16px">取消</button>' +
+        '<button id="khAskOk" style="border:0;background:#2563EB;color:#fff;border-radius:10px;padding:8px 18px">确定</button></div>';
+      mask.appendChild(box);
+      document.body.appendChild(mask);
+      var inp = box.querySelector('#khAskInput');
+      /* 预填会让新值直接接在旧值后面（真机实测：http://127.0.0.1:8787http://192.168.1.5:8787），
+         所以旧值只做灰色提示，输入框留空，确定时留空即表示不改/清空。 */
+      inp.value = '';
+      inp.setAttribute('placeholder', defVal || '');
+      var done = function (v) { try { document.body.removeChild(mask); } catch (e) {} if (cb) cb(v); };
+      setTimeout(function () { try { inp.focus(); } catch (e) {} }, 80);
+      box.querySelector('#khAskCancel').onclick = function () { done(null); };
+      box.querySelector('#khAskOk').onclick = function () { done(inp.value); };
+      inp.onkeydown = function (ev) { if (ev && (ev.key === 'Enter' || ev.keyCode === 13)) { done(inp.value); } };
+    } catch (e) { if (cb) cb(null); }
+  }
+
   function khHarmonyHubUI() {
     try {
       var bar = document.createElement('div'); bar.id = 'khHubBar';
@@ -373,8 +526,18 @@
       document.body.appendChild(panel);
       var setBtn = document.getElementById('khHubSet');
       if (setBtn) setBtn.onclick = function () {
-        var v = prompt('填写桌面中枢地址（支持局域网IP / 公网IP / DDNS）：', KH_HUB || 'http://');
-        if (v) { try { localStorage.setItem('khHub', v.replace(/\/+$/, '')); } catch (e) {} location.reload(); }
+        khAskText('桌面中枢地址（局域网 IP / 公网 IP / DDNS 均可）', KH_HUB || 'http://', function (v) {
+          if (!v) return;
+          var u = String(v).replace(/\/+$/, '');
+          try {
+            localStorage.setItem('khHub', u);
+            localStorage.setItem('kh_hub_url', u);   /* 页面设置页读这个键，两处同步写 */
+            var known = [];
+            try { known = JSON.parse(localStorage.getItem('khHubKnown') || '[]'); } catch (e2) {}
+            if (known.indexOf(u) < 0) { known.push(u); localStorage.setItem('khHubKnown', JSON.stringify(known.slice(-20))); }
+          } catch (e) {}
+          location.reload();
+        });
       };
       var disco = document.getElementById('khHubDiscover');
       if (disco) disco.onclick = function () {
@@ -387,11 +550,23 @@
       };
       var tokBtn = document.getElementById('khHubToken');
       if (tokBtn) tokBtn.onclick = function () {
-        var v = prompt('填写中枢访问口令（中枢未开启口令时留空即可）：', khAccessToken());
-        if (v === null) return;
-        try { localStorage.setItem('khHubToken', v); } catch (e) {}
-        khShowToast(v ? '🔑 口令已保存' : '🔑 已清除口令');
-        sync();
+        var _curTok = ''; try { _curTok = localStorage.getItem('khAccessToken') || localStorage.getItem('kh_access_token') || ''; } catch (e) {}
+        khAskText('中枢访问口令（中枢未开启口令时留空即可）', _curTok || khAccessToken(), function (v) {
+          if (v === null) return;
+          /* 页面里的 fetch 只认 khAccessToken / kh_access_token 这两个键；
+             以前这里只写 khHubToken，存了也等于没存，设备端永远 401「未同步」。 */
+          try {
+            if (v) { localStorage.setItem('khAccessToken', v); localStorage.setItem('kh_access_token', v); }
+            else { localStorage.removeItem('khAccessToken'); localStorage.removeItem('kh_access_token'); }
+            localStorage.removeItem('khHubToken');
+          } catch (e) {}
+          khShowToast(v ? '🔑 口令已保存' : '🔑 已清除口令');
+          /* 不整页刷新：刷新会让 KH_HUB 重新推导，出现过“存完口令地址变回 127.0.0.1”。
+             口令是 fetch 头，就地重跑同步即可生效。 */
+          try { var st2 = document.getElementById('khHubState'); if (st2) st2.textContent = KH_HUB || '未连接'; } catch (e) {}
+          try { sync(); } catch (e) {}
+          setTimeout(function () { try { location.reload(); } catch (e) {} }, 1500);
+        });
       };
       khOptBtn = document.getElementById('khOptBtn');
       if (khOptBtn) khOptBtn.onclick = function () { khHarmonyOptimize(); };

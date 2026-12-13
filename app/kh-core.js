@@ -146,18 +146,27 @@ function khRemoteApply(view){
 }
 function khRemoteLoad(force){
   if (!window.KHREMOTE) return Promise.resolve(khRemoteView());
-  var dev = khDeviceId();
-  var ver = (typeof KH_APP_CODE !== 'undefined' && KH_APP_CODE) ? KH_APP_CODE : '';
-  return window.KHREMOTE.load(window.KH_HUB || '', dev, ver, function (u, o) { return khRemoteReq(u, o); })
-    .then(function (v) {
-      var prev = khRemoteView();
-      if (!force && prev.rev && v.rev && v.rev < prev.rev) return prev;   // 远端回滚不覆盖本机较新视图
-      setStore(KH_REMOTE_KEY, v);
-      khRemoteApply(v);
-      khRemotePaint();
-      khRemoteLockPaint();
-      return v;
-    });
+  function once(){
+    var dev = khDeviceId();
+    var ver = (typeof KH_APP_CODE !== 'undefined' && KH_APP_CODE) ? KH_APP_CODE : '';
+    return window.KHREMOTE.load(window.KH_HUB || '', dev, ver, function (u, o) { return khRemoteReq(u, o); });
+  }
+  function apply(v){
+    var prev = khRemoteView();
+    if (!force && prev.rev && v.rev && v.rev < prev.rev) return prev;   // 远端回滚不覆盖本机较新视图
+    setStore(KH_REMOTE_KEY, v);
+    khRemoteApply(v);
+    khRemotePaint();
+    khRemoteLockPaint();
+    return v;
+  }
+  return once().catch(function (err) {
+    /* 启动那一两秒里口令可能还没读到手，直接发出去就是 401「访问口令错误」。
+       等 1.5 s 用同一份逻辑重试一次；仍失败就安静返回上次缓存，不抛未捕获异常。 */
+    var m = String((err && err.message) || err || '');
+    if (!/口令|401|unauthor|token/i.test(m)) throw err;
+    return new Promise(function (res) { setTimeout(res, 1500); }).then(once);
+  }).then(apply).catch(function () { return khRemoteView(); });
 }
 function khRemoteFlags(){ return khRemoteView().flags || {}; }
 function khRemoteFlag(id, dft){
@@ -862,16 +871,149 @@ function khB8Watch(){
   return true;
 }
 /* 中枢地址：多机部署时把 /api/ 请求整体转到远端中枢（本机模式留空即不生效） */
+var khHubBase = '';
 (function(){
-  var hub = '';
-  try { hub = String(getStore('kh_hub_url', '') || '').replace(/\/$/, ''); } catch(e) { return; }
-  if(!hub || !/^https?:\/\//i.test(hub) || !window.fetch) return;
+  /* 设备端（HAP）运维条写的是 khHub，桌面设置页写 kh_hub_url，两个都认，避免“地址填了不生效” */
+  try { khHubBase = String(getStore('kh_hub_url', '') || (function(){ try { return localStorage.getItem('khHub') || ''; } catch (e) { return ''; } })() || '').replace(/\/$/, ''); } catch(e) { khHubBase = ''; }
+  if(!window.fetch) return;
   var orig = window.fetch.bind(window);
   window.fetch = function(u, o){
-    if(typeof u === 'string' && u.indexOf('/api/') === 0) u = hub + u;
+    /* /health 也要转到中枢：设备端页面从 rawfile 加载，相对路径 /health 根本打不到中枢，
+       表现是「中枢状态」这一项永远挂在未同步横幅上（其余 /api/ 项都好了，只剩它）。 */
+    if(khHubBase && typeof u === 'string' && (u.indexOf('/api/') === 0 || u === '/health' || u.indexOf('/health?') === 0)) u = khHubBase + u;
     return orig(u, o);
   };
 })();
+/* ---------------- 中枢自动发现（装完即用，不用手填地址） ----------------
+   设备端页面从 rawfile 加载，桥接层没有网卡 API，所以按这个顺序找：
+     1) 上次成功过的地址（kh_hub_url / khHub / khHubKnown）
+     2) 构建时注入的地址（KH_HUB_CANDIDATES）
+     3) 同网段扫描：先试 WebRTC 拿本机 IP，拿到了只扫自己那一段 /24；
+        拿不到才退回常见前缀（192.168.1 / 192.168.0 / 192.168.2 / 192.168.31 / 10.0.0），有时间预算
+     4) 回环 127.0.0.1（只在开发机接了 hdc 反向转发时有效，优先级最低）
+   命中判据：/health 返回 ok 且 app=HongHub-Desktop，避免把别的 8787 服务当中枢。
+   只在设备端（KH_HARMONY）且当前没配地址时跑；桌面端页面与中枢同源，不需要。 */
+window.khAutoFindHub = function (done) {
+  done = typeof done === 'function' ? done : function () {};
+  if (!window.KH_HARMONY || !window.fetch) { done(false, ''); return; }
+  if (khHubBase) { done(true, khHubBase); return; }
+  try { if (sessionStorage.getItem('khAutoFindDone') === '1') { done(false, ''); return; } } catch (e) {}
+
+  var LOOPBACK = ['http://127.0.0.1:8787', 'http://127.0.0.1:8788', 'http://127.0.0.1:8890'];
+  var PREFIX = ['192.168.1', '192.168.0', '192.168.2', '192.168.31', '10.0.0'];
+  var tried = {}, cands = [];
+  function add(u) {
+    if (!u) return;
+    u = String(u).replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(u) || tried[u]) return;
+    /* 回环一律留到最后一段再试：开发机有 hdc 反向转发时它也能通，
+       但真实用户机器上不成立，优先用局域网地址，免得地址被写成 127.0.0.1。 */
+    if (/^https?:\/\/(127\.|localhost[:/]|\[::1\])/i.test(u)) return;
+    tried[u] = 1; cands.push(u);
+  }
+  try { add(localStorage.getItem('kh_hub_url')); } catch (e) {}
+  try { add(localStorage.getItem('khHub')); } catch (e) {}
+  try { JSON.parse(localStorage.getItem('khHubKnown') || '[]').forEach(add); } catch (e) {}
+  (window.KH_HUB_CANDIDATES || []).forEach(add);
+  try { if (window.KH_HUB) add(String(window.KH_HUB)); } catch (e) {}
+
+  function probe(base) {
+    return new Promise(function (resolve) {
+      var ctl = null, fin = false;
+      try { ctl = new AbortController(); } catch (e) {}
+      var t = setTimeout(function () { if (!fin) { fin = true; try { if (ctl) ctl.abort(); } catch (e) {} resolve(null); } }, 900);
+      var opt = { cache: 'no-store' };
+      if (ctl) opt.signal = ctl.signal;
+      fetch(base + '/health', opt).then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (fin) return; fin = true; clearTimeout(t);
+          resolve(d && d.ok && d.app === 'HongHub-Desktop' ? base : null);
+        })
+        .catch(function () { if (!fin) { fin = true; clearTimeout(t); resolve(null); } });
+    });
+  }
+  function race(list, conc, budget) {
+    return new Promise(function (resolve) {
+      if (!list || !list.length) { resolve(null); return; }
+      var i = 0, live = 0, closed = false;
+      function next() {
+        if (closed) return;
+        if (i >= list.length) { if (!live) { closed = true; resolve(null); } return; }
+        var base = list[i++]; live++;
+        probe(base).then(function (hit) {
+          live--;
+          if (closed) return;
+          if (hit) { closed = true; resolve(hit); return; }
+          next();
+        });
+      }
+      for (var k = 0; k < Math.min(conc, list.length); k++) next();
+      setTimeout(function () { if (!closed) { closed = true; resolve(null); } }, budget);
+    });
+  }
+  function localIp(cb) {
+    var fin2 = false;
+    function fin(ip) { if (fin2) return; fin2 = true; cb(ip || ''); }
+    var t = setTimeout(function () { fin(''); }, 1500);
+    try {
+      var PC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+      if (!PC) { clearTimeout(t); fin(''); return; }
+      var pc = new PC({ iceServers: [] });
+      try { pc.createDataChannel('kh'); } catch (e0) {}
+      pc.onicecandidate = function (e) {
+        var c = e && e.candidate && e.candidate.candidate;
+        if (!c) return;
+        var m = /(\d{1,3}(?:\.\d{1,3}){3})/.exec(c);
+        if (!m) return;
+        var ip = m[1];
+        if (/^(127\.|0\.|169\.254\.)/.test(ip)) return;
+        clearTimeout(t); try { pc.close(); } catch (e2) {}
+        fin(ip);
+      };
+      pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })
+        .catch(function () { clearTimeout(t); fin(''); });
+    } catch (e) { clearTimeout(t); fin(''); }
+  }
+
+  try { sessionStorage.setItem('khAutoFindDone', '1'); } catch (e) {}
+
+  function finish(hit) {
+    if (!hit) { try { if (typeof toast === 'function') toast('没找到中枢，可在「设置 → 网络」里填地址'); } catch (e) {} done(false, ''); return; }
+    try {
+      localStorage.setItem('kh_hub_url', hit);
+      localStorage.setItem('khHub', hit);
+      var known = []; try { known = JSON.parse(localStorage.getItem('khHubKnown') || '[]'); } catch (e) {}
+      if (known.indexOf(hit) < 0) known.push(hit);
+      localStorage.setItem('khHubKnown', JSON.stringify(known.slice(-20)));
+    } catch (e) {}
+    try { if (typeof toast === 'function') toast('已找到中枢：' + hit); } catch (e) {}
+    done(true, hit);
+    /* 地址变了整页重来：各层都在加载时读过旧值 */
+    setTimeout(function () { try { location.reload(); } catch (e) {} }, 900);
+  }
+
+  race(cands, 8, 3500).then(function (hit) {
+    if (hit) { finish(hit); return; }
+    try { if (typeof toast === 'function') toast('正在当前网段查找中枢…'); } catch (e) {}
+    localIp(function (ip) {
+      var prefixes = ip ? [ip.replace(/\.\d+$/, '')] : PREFIX;
+      var sweep = [];
+      for (var p = 0; p < prefixes.length; p++) {
+        for (var n = 1; n <= 254; n++) sweep.push('http://' + prefixes[p] + '.' + n + ':8787');
+      }
+      race(sweep, 64, ip ? 9000 : 15000).then(function (h2) {
+        if (h2) { finish(h2); return; }
+        race(LOOPBACK, 3, 2500).then(function (h3) { finish(h3); });
+      });
+    });
+  });
+};
+try {
+  if (window.KH_HARMONY && !khHubBase) {
+    if (document.readyState === 'complete') setTimeout(function () { window.khAutoFindHub(); }, 1500);
+    else window.addEventListener('load', function () { setTimeout(function () { window.khAutoFindHub(); }, 1500); });
+  }
+} catch (e) {}
 function strArray(k){
   var v = getStore(k, []);
   if(!Array.isArray(v)){ setStore(k, []); return []; }
@@ -2104,7 +2246,7 @@ function render(){
       '<div id="whSrcOut" style="margin-top:12px"></div></div>';
   } else if(state.view === 'resources'){
     var own = getRes();
-    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / 50</span></div>' +
+    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / 300</span></div>' +
       '<div class="sitebox"><h3>' + (state.resEdit >= 0 ? '编辑影视资源' : '添加影视资源') + '</h3>' +
       '<p>按电影 / 动画 / 短剧等分类配置自有片源，填 1~3 路视频直链（mp4 / m3u8），保存后立即出现在首页、分类、搜索与收藏。' +
       '应用不内置任何本地视频文件，也不预置样片；片源全部由你自己添加，商用请使用已获授权的媒资。</p>' +
@@ -2119,6 +2261,7 @@ function render(){
         '<input id="resUrl1" class="w" type="text" placeholder="主源直链 https://example.com/movie.mp4（必填）" aria-label="主源直链">' +
         '<input id="resUrl2" class="w" type="text" placeholder="备源直链（可选）" aria-label="备源直链">' +
         '<input id="resUrl3" class="w" type="text" placeholder="备用线路（可选）" aria-label="备用线路">' +
+        '<textarea id="resEps" class="w" rows="3" placeholder="分集（可选，每行一集）：第1集|https://…m3u8|备线路；只填这里也能保存，首集当主源" aria-label="分集"></textarea>' +
         '<button class="btn-primary" data-act="res-add">' + (state.resEdit >= 0 ? '✓ 保存' : '＋ 添加') + '</button>' +
         (state.resEdit >= 0 ? '<button class="btn-ghost" data-act="res-cancel">取消</button>' : '') +
       '</div>' +
@@ -2230,7 +2373,9 @@ if(MOVIES.length){
       '<div class="sitetools" style="margin-top:10px"><button class="qbtn" data-act="scene-reset">↺ 重新应用当前档</button>' +
       '<span class="syncstat">' + (getScene().id ? '当前档位：' + esc((sceneById(getScene().id) || {}).name || '') : '尚未选择档位（下方各设置项独立生效）') + '</span></div></div>' +
       '<div class="sitebox" id="setVer"><h3>版本与服务状态</h3>' +
-      '<p>客户端版本号 <b>#' + esc(String(KH_APP_CODE)) + '</b> · 服务构建 <b>' + esc(_sv.buildId || '读取中…') + '</b>' +
+      '<p>客户端版本号 <b>#' + esc(String(KH_APP_CODE)) + '</b>' +
+      (window.KH_HUB_CODE && Number(window.KH_HUB_CODE) !== Number(KH_APP_CODE) ? ' · 中枢已下发 #' + esc(String(window.KH_HUB_CODE)) : '') +
+      ' · 服务构建 <b>' + esc(_sv.buildId || '读取中…') + '</b>' +
       (_rel ? ' · 下发版本 v' + esc(_rel) : '') + '</p>' +
       '<p class="platnote">频道 ' + ((window.LIVE_CHANNELS || []).length) + ' 个 · 平台 ' + (BUILTIN_SITES || []).length +
       ' 个 · 源清单 v' + esc(String(_sv.sourcesV == null ? '?' : _sv.sourcesV)) +

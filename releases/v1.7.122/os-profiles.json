@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-05T12:32:52.519Z",
+  "generatedAt": "2026-12-13T06:06:42.737Z",
   "followAllOSVersions": true,
   "families": {
     "windows": {
@@ -12,7 +12,7 @@
         "6.3",
         "11.0"
       ],
-      "devices": 450,
+      "devices": 455,
       "baseline": true
     },
     "unknown": {
@@ -20,12 +20,14 @@
       "versions": [
         "unknown"
       ],
-      "devices": 3,
+      "devices": 4,
       "baseline": true
     },
     "kaihongos": {
       "label": "深开鸿 KaihongOS / OpenHarmony",
       "versions": [
+        "6.1",
+        "6.1.0",
         "4.0",
         "5.0",
         "6.0",
@@ -33,7 +35,7 @@
         "20",
         "26"
       ],
-      "devices": 6,
+      "devices": 25,
       "baseline": true
     },
     "macos": {
@@ -132,12 +134,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "full",
@@ -145,7 +147,7 @@
         "note": "已是最新版本，内容仍自动同步"
       },
       "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
-      "devices": 220
+      "devices": 224
     },
     "windows-6.1": {
       "deviceId": "baseline-windows-6.1",
@@ -203,12 +205,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "full",
@@ -216,7 +218,7 @@
         "note": "已是最新版本，内容仍自动同步"
       },
       "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
-      "devices": 219
+      "devices": 220
     },
     "windows-26": {
       "deviceId": "dev-mwq6p3pe-fci6ep",
@@ -276,7 +278,7 @@
           "id": "stale-client",
           "auto": true,
           "applied": true,
-          "detail": "客户端 #1000196 落后 #1000234，已自动标记同步更新（内容自动拉取，不制造假更新）"
+          "detail": "客户端 #1000196 落后 #1000236，已自动标记同步更新（内容自动拉取，不制造假更新）"
         }
       ],
       "auto": true,
@@ -287,12 +289,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": 1000196,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": true,
         "channel": "full",
@@ -358,12 +360,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -371,7 +373,181 @@
         "note": "免安装在线版随服务端实时更新：功能 / 源 / 播放档位自动保持最新，无需下载安装包"
       },
       "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
-      "devices": 3
+      "devices": 4
+    },
+    "kaihongos-6.1": {
+      "deviceId": "ua-45afe6269fdd",
+      "family": "kaihongos",
+      "familyLabel": "深开鸿 KaihongOS / OpenHarmony",
+      "osVersion": "6.1",
+      "apiVersion": null,
+      "osName": "Mozilla/5.0 (Phone; OpenHarmony 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 ArkWeb/6.1.0.35",
+      "deviceType": null,
+      "caps": null,
+      "at": 1797142001872,
+      "arch": "x64",
+      "memTier": "medium",
+      "channel": "hap",
+      "playback": {
+        "enableWorker": true,
+        "lowLatencyMode": false,
+        "backBufferLength": 20,
+        "maxBufferLength": 12,
+        "maxMaxBufferLength": 24,
+        "maxBufferSize": 24000000,
+        "capLevelToPlayerSize": true,
+        "startLevel": -1,
+        "autoLevelCapping": -1,
+        "abrEwmaDefaultEstimate": 800000,
+        "abrBandWidthFactor": 0.9,
+        "abrBandWidthUpFactor": 0.7,
+        "maxLoadingDelay": 6,
+        "fragLoadingMaxRetry": 3,
+        "manifestLoadingMaxRetry": 2,
+        "levelLoadingMaxRetry": 3,
+        "fragLoadingTimeOut": 18000,
+        "manifestLoadingTimeOut": 16000,
+        "levelLoadingTimeOut": 16000
+      },
+      "compat": {
+        "hls": "native-first",
+        "worker": false,
+        "preload": false,
+        "timeoutMs": 9000,
+        "maxLevels": -1,
+        "nativeFirst": true,
+        "lazyPx": 1000,
+        "concurrency": 2,
+        "notes": [
+          "深开鸿 / OpenHarmony 6.1：ArkWeb 优先原生 HLS，禁用 Worker，快速切源"
+        ]
+      },
+      "fixes": [
+        {
+          "id": "os-version-missing",
+          "auto": true,
+          "applied": true,
+          "detail": "回传缺 OS 版本，已从 UA / API 自动补齐为 6.1"
+        },
+        {
+          "id": "mem-unknown",
+          "auto": true,
+          "applied": true,
+          "detail": "内存未知，按 4GB 常规档兜底（不按高内存放开缓冲）"
+        }
+      ],
+      "auto": true,
+      "noReview": true,
+      "update": {
+        "auto": true,
+        "noReview": true,
+        "autoContentUpdate": true,
+        "clientVersionCode": null,
+        "latest": {
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
+          "downloadUrl": "/download/desktop-setup.exe",
+          "hapUrl": "/download/honghub-harmony.hap",
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
+        },
+        "needUpdate": false,
+        "channel": "hap",
+        "installRequiresConfirm": true,
+        "note": "已是最新版本，内容仍自动同步"
+      },
+      "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
+      "devices": 18
+    },
+    "kaihongos-6.1.0": {
+      "deviceId": "harmony-pc",
+      "family": "kaihongos",
+      "familyLabel": "深开鸿 KaihongOS / OpenHarmony",
+      "osVersion": "6.1.0",
+      "apiVersion": "23",
+      "osName": "OpenHarmony-6.1.0.35",
+      "deviceType": "pc",
+      "caps": {
+        "sdk": "23",
+        "osVersion": "OpenHarmony-6.1.0.35",
+        "osName": "OpenHarmony-6.1.0.35",
+        "deviceType": "pc",
+        "fullscreen": "0",
+        "hideBars": "0",
+        "avoidArea": "1",
+        "orientation": "0",
+        "backKey": "1",
+        "desktop": "1",
+        "maximize": "1"
+      },
+      "at": 1797140736275,
+      "arch": "x64",
+      "memTier": "medium",
+      "channel": "hap",
+      "playback": {
+        "enableWorker": true,
+        "lowLatencyMode": false,
+        "backBufferLength": 20,
+        "maxBufferLength": 12,
+        "maxMaxBufferLength": 24,
+        "maxBufferSize": 24000000,
+        "capLevelToPlayerSize": true,
+        "startLevel": -1,
+        "autoLevelCapping": -1,
+        "abrEwmaDefaultEstimate": 800000,
+        "abrBandWidthFactor": 0.9,
+        "abrBandWidthUpFactor": 0.7,
+        "maxLoadingDelay": 6,
+        "fragLoadingMaxRetry": 3,
+        "manifestLoadingMaxRetry": 2,
+        "levelLoadingMaxRetry": 3,
+        "fragLoadingTimeOut": 18000,
+        "manifestLoadingTimeOut": 16000,
+        "levelLoadingTimeOut": 16000
+      },
+      "compat": {
+        "hls": "native-first",
+        "worker": false,
+        "preload": false,
+        "timeoutMs": 9000,
+        "maxLevels": -1,
+        "nativeFirst": true,
+        "lazyPx": 1000,
+        "concurrency": 2,
+        "notes": [
+          "深开鸿 / OpenHarmony 6.1.0：ArkWeb 优先原生 HLS，禁用 Worker，快速切源"
+        ]
+      },
+      "fixes": [
+        {
+          "id": "mem-unknown",
+          "auto": true,
+          "applied": true,
+          "detail": "内存未知，按 4GB 常规档兜底（不按高内存放开缓冲）"
+        }
+      ],
+      "auto": true,
+      "noReview": true,
+      "update": {
+        "auto": true,
+        "noReview": true,
+        "autoContentUpdate": true,
+        "clientVersionCode": null,
+        "latest": {
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
+          "downloadUrl": "/download/desktop-setup.exe",
+          "hapUrl": "/download/honghub-harmony.hap",
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
+        },
+        "needUpdate": false,
+        "channel": "hap",
+        "installRequiresConfirm": true,
+        "note": "已是最新版本，内容仍自动同步"
+      },
+      "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
+      "devices": 1
     },
     "windows-6.3": {
       "deviceId": "baseline-windows-6.3",
@@ -429,12 +605,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "full",
@@ -500,12 +676,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "full",
@@ -571,12 +747,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -642,12 +818,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -713,12 +889,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -784,12 +960,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -855,12 +1031,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -926,12 +1102,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "hap",
@@ -997,12 +1173,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1068,12 +1244,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1139,12 +1315,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1210,12 +1386,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1281,12 +1457,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1352,12 +1528,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1423,12 +1599,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1494,12 +1670,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1565,12 +1741,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1636,12 +1812,12 @@
         "autoContentUpdate": true,
         "clientVersionCode": null,
         "latest": {
-          "versionName": "1.7.120",
-          "versionCode": 1000234,
+          "versionName": "1.7.122",
+          "versionCode": 1000236,
           "downloadUrl": "/download/desktop-setup.exe",
           "hapUrl": "/download/honghub-harmony.hap",
-          "desktopSha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
-          "hapSha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a"
+          "desktopSha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e",
+          "hapSha256": "1295dc9540fe1013d47afaa983a32f4768481d49320caaa835beb760bc00af8f"
         },
         "needUpdate": false,
         "channel": "lite",
@@ -1653,11 +1829,11 @@
     }
   },
   "summary": {
-    "devices": 469,
-    "realReports": 448,
+    "devices": 494,
+    "realReports": 473,
     "families": 7,
-    "osVersions": 22,
-    "fixesApplied": 677,
+    "osVersions": 24,
+    "fixesApplied": 721,
     "manual": 0,
     "unresolved": 0
   }

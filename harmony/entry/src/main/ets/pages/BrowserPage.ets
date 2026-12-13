@@ -432,8 +432,14 @@ struct BrowserPage {
                   main = event.request.isMainFrame();
                 } catch (e) {
                 }
-                /* 只对主文档的限流类状态码自动重试，子资源 401（图/接口）不折腾整页 */
-                if (main && (code === 401 || code === 403 || code === 429 || code === 503) && this.autoRetry(code)) {
+                /* 1.7.128：子资源的 4xx 不代表整页打不开（页面里的图 / 接口 401 很常见）；
+                   401/403/304 也不再拦整页——中枢开局域网口令时，页面 ?token= 会写进 localStorage，
+                   后续接口自带口令、页面本身是 200，不该被判成「这个平台没打开」（设备端运维面板踩到）。 */
+                if (!main || code === 401 || code === 403 || code === 304 || (code >= 300 && code < 400)) {
+                  return;
+                }
+                /* 只对主文档的限流类状态码自动重试 */
+                if ((code === 429 || code === 503) && this.autoRetry(code)) {
                   return;
                 }
                 this.errText = '站点返回 HTTP ' + String(code) + '（多为临时限流或需登录），点「重试」通常能进。';

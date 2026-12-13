@@ -52,13 +52,31 @@ if (start.status !== 0) result('failed', steps, '启动失败（可设 KH_HAP_AB
 try { hdc(['shell', 'hilog', '-r'], 10000); } catch (e) {}
 // 同步流程里等待首屏与中枢探测：Atomics.wait 阻塞但不空转 CPU
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12000);
-const log = hdc(['shell', 'hilog', '-x'], 30000);
-const text = String(log.stdout || '');
-const hasError = /FATAL|crash|JsEnvException|Ability.*failed/i.test(text);
-record('运行日志无崩溃', !hasError, text.trim().slice(-200));
 const pid = hdc(['shell', 'pidof', BUNDLE], 15000);
 const pidText = String(pid.stdout || '').trim();
+const pidOk = pid.status === 0 && /\d/.test(pidText);
 // pidof 在部分 OpenHarmony 版本不可用：明确记为「未判定」，不把它算作通过
-record('应用进程存活', pid.status === 0 && /\d/.test(pidText) ? true : null,
-  pid.status === 0 ? pidText.slice(0, 120) : 'pidof 不可用，未判定（以运行日志为准）');
-result(hasError ? 'failed' : 'passed', steps, hasError ? '运行日志发现崩溃关键字' : null);
+record('应用进程存活', pidOk ? true : null,
+  pidOk ? pidText.slice(0, 120) : 'pidof 不可用，未判定（以运行日志为准）');
+
+const log = hdc(['shell', 'hilog', '-x'], 30000);
+const text = String(log.stdout || '');
+// 只看本应用范围内的崩溃：整机 hilog 里系统服务的 failed/OnFound 等不能算到应用头上
+const allLines = text.split(/\r?\n/);
+const pidTokens = pidOk ? pidText.split(/\s+/).filter(Boolean) : [];
+const scope = pidTokens.length
+  ? allLines.filter(l => pidTokens.some(p => l.includes(p)) || l.includes(BUNDLE))
+  : allLines.filter(l => l.includes(BUNDLE));
+const crashRe = /FATAL|APP ?CRASH|JsEnvException|Unhandled exception|AppFreeze|SIGSEGV|js crash/i;
+// hilog 行形如「12-13 18:00:33.945 pid tid W 域/TAG: 内容」，W 级的 so 加载探测失败不算崩溃
+const levelOf = l => {
+  const m = l.match(/^\d{2}-\d{2}\s+[\d:.]+\s+\d+\s+\d+\s+([VDIWEF])\s/);
+  return m ? m[1] : '';
+};
+const hits = scope.filter(l => crashRe.test(l) || levelOf(l) === 'F');
+const hasError = hits.length > 0;
+record('运行日志无崩溃', !hasError,
+  hasError
+    ? ('命中 ' + hits.length + ' 行：' + hits[0].trim().slice(0, 220))
+    : ('本应用日志 ' + scope.length + ' 行，未见崩溃关键字'));
+result(hasError ? 'failed' : 'passed', steps, hasError ? '本应用日志发现崩溃关键字' : null);

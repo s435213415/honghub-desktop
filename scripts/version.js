@@ -228,6 +228,13 @@ if (BUMP) {
   m.release.latest.versionName = v.vname;
   m.release.latest.versionCode = v.vcode;
   m.release.latest.publishedAt = v.publishedAt;
+  /* release.hap 是 HAP 出包真正读的那一段（resign_hap.py 的 read_versions 优先读它）。
+     以前只改 latest，bump 之后 HAP 段还停在旧版本，出包会「复用旧签名包」再被门禁判版本不符。 */
+  if (m.release.hap && typeof m.release.hap === 'object') {
+    m.release.hap.versionName = v.vname;
+    m.release.hap.versionCode = v.vcode;
+    if (m.release.hap.publishedAt) m.release.hap.publishedAt = v.publishedAt;
+  }
   m.release.generatedAt = v.publishedAt;
   write(MANIFEST, m);
   const touched = syncAll(v);

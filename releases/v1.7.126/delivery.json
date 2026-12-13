@@ -2,9 +2,9 @@
   "schema": 1,
   "auto": true,
   "noReview": true,
-  "versionName": "1.7.120",
-  "versionCode": 1000234,
-  "generatedAt": "2026-12-05T12:32:52.524Z",
+  "versionName": "1.7.126",
+  "versionCode": 1000240,
+  "generatedAt": "2026-12-13T10:41:01.191Z",
   "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
   "devicePolicy": {
     "unrestricted": true,
@@ -212,8 +212,8 @@
       "note": "深开鸿 / OpenHarmony 设备端轻量签名包",
       "status": "ready",
       "file": "honghub-harmony.hap",
-      "size": 2409187,
-      "sha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a",
+      "size": 2433385,
+      "sha256": "31c2fc16e6ca820c4cae9bffe590f08de7bd732edc2fd54d2f8668a741452912",
       "url": "/download/honghub-harmony.hap"
     },
     "full": {
@@ -227,8 +227,8 @@
           "status": "ready",
           "customer": true,
           "file": "desktop-setup.exe",
-          "size": 111060428,
-          "sha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
+          "size": 111137826,
+          "sha256": "bcaa6788cc61d5fbf7a2aff0ddb69e59668030a479dcf72a0bdce3b072db7fc0",
           "url": "/download/desktop-setup.exe",
           "native": false
         },
@@ -240,7 +240,7 @@
         },
         "arm64": {
           "status": "fallback",
-          "file": "鸿汇影桌面版 Setup 1.7.120-arm64.exe",
+          "file": "鸿汇影桌面版 Setup 1.7.126-arm64.exe",
           "url": "/download/desktop-setup.exe",
           "fallbackTo": "x64",
           "note": "无原生包，自动回退 x64 通用包（ARM64 Windows 可经系统模拟运行）"
@@ -254,8 +254,8 @@
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 111060428,
-      "sha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
+      "size": 111137826,
+      "sha256": "bcaa6788cc61d5fbf7a2aff0ddb69e59668030a479dcf72a0bdce3b072db7fc0",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -267,7 +267,7 @@
     },
     "arm64": {
       "status": "fallback",
-      "file": "鸿汇影桌面版 Setup 1.7.120-arm64.exe",
+      "file": "鸿汇影桌面版 Setup 1.7.126-arm64.exe",
       "url": "/download/desktop-setup.exe",
       "fallbackTo": "x64",
       "note": "无原生包，自动回退 x64 通用包（ARM64 Windows 可经系统模拟运行）"
@@ -276,8 +276,8 @@
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 2409187,
-    "sha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a",
+    "size": 2433385,
+    "sha256": "31c2fc16e6ca820c4cae9bffe590f08de7bd732edc2fd54d2f8668a741452912",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -325,19 +325,19 @@
     ]
   },
   "osProfiles": {
-    "generatedAt": "2026-12-05T12:32:52.519Z",
+    "generatedAt": "2026-12-13T10:41:01.187Z",
     "followAllOSVersions": true,
     "families": {
       "windows": {
         "label": "Windows",
         "versions": [
-          "10.0",
           "6.1",
+          "10.0",
           "26",
           "6.3",
           "11.0"
         ],
-        "devices": 450,
+        "devices": 379,
         "baseline": true
       },
       "unknown": {
@@ -345,12 +345,14 @@
         "versions": [
           "unknown"
         ],
-        "devices": 3,
+        "devices": 4,
         "baseline": true
       },
       "kaihongos": {
         "label": "深开鸿 KaihongOS / OpenHarmony",
         "versions": [
+          "6.1",
+          "6.1.0",
           "4.0",
           "5.0",
           "6.0",
@@ -358,7 +360,7 @@
           "20",
           "26"
         ],
-        "devices": 6,
+        "devices": 129,
         "baseline": true
       },
       "macos": {
@@ -401,11 +403,11 @@
       }
     },
     "summary": {
-      "devices": 469,
-      "realReports": 448,
+      "devices": 522,
+      "realReports": 501,
       "families": 7,
-      "osVersions": 22,
-      "fixesApplied": 677,
+      "osVersions": 24,
+      "fixesApplied": 762,
       "manual": 0,
       "unresolved": 0
     }
@@ -419,29 +421,29 @@
   },
   "release": {
     "schema": 1,
-    "versionName": "1.7.120",
-    "versionCode": 1000234,
-    "publishedAt": "2026-12-05T12:31:44.610Z",
-    "buildAt": "2026-12-05T12:32:30.558Z",
+    "versionName": "1.7.126",
+    "versionCode": 1000240,
+    "publishedAt": "2026-12-13T10:39:44.698Z",
+    "buildAt": "2026-12-13T10:40:35.554Z",
     "hapReused": false,
-    "hapVersion": 1000234,
+    "hapVersion": 1000240,
     "artifacts": {
       "desktop": {
         "file": "desktop-setup.exe",
-        "size": 111060428,
-        "sha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57"
+        "size": 111137826,
+        "sha256": "bcaa6788cc61d5fbf7a2aff0ddb69e59668030a479dcf72a0bdce3b072db7fc0"
       },
       "hap": {
         "file": "honghub-harmony.hap",
-        "size": 2409187,
-        "sha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a",
-        "versionCode": 1000234,
+        "size": 2433385,
+        "sha256": "31c2fc16e6ca820c4cae9bffe590f08de7bd732edc2fd54d2f8668a741452912",
+        "versionCode": 1000240,
         "reused": false
       }
     },
     "features": {
-      "versionName": "1.7.120",
-      "versionCode": 1000234,
+      "versionName": "1.7.126",
+      "versionCode": 1000240,
       "count": 38,
       "hash": "78c545d7ffe9ce9c",
       "ids": [

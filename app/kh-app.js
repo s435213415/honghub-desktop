@@ -766,6 +766,15 @@ function asidePlay(node){
   if(m) openPlayer(m);
 }
 els.asideList.addEventListener('click', function(e){
+  /* 1.7.126：选集按钮在 .aside-item 里，先拦它，避免被当成「换片到本片」 */
+  var epBtn = e.target.closest('[data-act="ep"]');
+  if(epBtn){
+    e.preventDefault();
+    if(e.stopPropagation) e.stopPropagation();
+    var ei = parseInt(epBtn.getAttribute('data-i'), 10);
+    if(!isNaN(ei)) khSelectEp(ei);
+    return;
+  }
   asidePlay(e.target.closest('.aside-item'));
 });
 els.asideList.addEventListener('keydown', function(e){
@@ -1079,9 +1088,20 @@ els.video.addEventListener('loadedmetadata', function(){
 });
 els.video.addEventListener('playing', function(){
   clearWatchdog();
-  els.video.muted = state.userMuted;
+  /* 起播时为了绕过浏览器自动播放限制会强制 muted=true（见 kh-player.js 开头），
+     这里必须把「音量 + 静音位」一起恢复；只恢复静音位会让 volume 停在旧值甚至 0，
+     表现为「有画面、没声音」且界面无任何提示（E1 实测命中）。 */
+  if(typeof khApplyAudioVolume === 'function'){ khApplyAudioVolume(); }
+  else { els.video.muted = state.userMuted; }
+  /* 长播冻结自检随起播挂上（见 kh-player.js 的 khArmFreezeWatch） */
+  if(typeof khArmFreezeWatch === 'function'){ khArmFreezeWatch(); }
+  state.lastFrameAt = Date.now();
   els.tap.classList.remove('show');
   khHideBuffering();
+  /* 真出画了就把之前的失败面板收掉：E1 实测出现过"画面在播、右侧仍挂着
+     E-OFFLINE / 片源不可用"的自相矛盾界面，属于误报残留。 */
+  try{ if(els.msg){ els.msg.innerHTML = ''; els.msg.classList.remove('show'); } }catch(e){}
+  if(state.movie && state.movie.live){ try{ setSrcLabel('直播主源'); }catch(e){} }
   setDiag('state','playing');
   if(state.movie && state.movie.live){
     var _ps = currentSources(state.movie)[state.srcIndex];
@@ -1096,7 +1116,12 @@ els.video.addEventListener('playing', function(){
   }
   syncPlayBtn();
 });
-els.video.addEventListener('pause', syncPlayBtn);
+els.video.addEventListener('pause', function(){
+  /* 切后台才拆自检；播放器自己卡停也会走 pause，这时拆了就再也不会自愈
+     （E1 实测：画面停住十几分钟，无提示、无重连）。 */
+  if(document.hidden && typeof khClearFreezeWatch === 'function'){ khClearFreezeWatch(); }
+  syncPlayBtn();
+});
 els.video.addEventListener('waiting', function(){ if(state.playStats) state.playStats.buffering++; khShowBuffering('缓冲中…'); });
 els.video.addEventListener('stalled', function(){ khShowBuffering('缓冲中…'); });
 els.video.addEventListener('canplay', function(){ khHideBuffering(); });
@@ -1109,6 +1134,16 @@ els.video.addEventListener('error', function(){
   var cur = els.video.currentSrc || '';
   if(tail && cur && cur.toLowerCase().indexOf(tail.toLowerCase()) < 0) return;
   state.lastVideoErr = els.video.error ? els.video.error.code : 0;
+  /* 1.7.126：code=4（MEDIA_ERR_SRC_NOT_SUPPORTED）几乎都是编码/容器不支持，
+     开鸿侧实测常伴 PIPELINE_ERROR_EXTERNAL_RENDERER_FAILED（H.265 硬解起不来）。
+     旧逻辑只默默换源，用户看到的就是「卡在缓冲里」；这里说明原因再换路。 */
+  if(state.lastVideoErr === 4){
+    try{
+      if(window.__khIssue) window.__khIssue('播放', '视频元素不支持该源（MEDIA_ERR_SRC_NOT_SUPPORTED）· 多为 H.265 编码',
+        {code: 'SRC_NOT_SUPPORTED', url: (els.video.currentSrc || '')});
+    }catch(e0){}
+    toast('该片编码本机不支持（多为 H.265），已自动换下一路');
+  }
   setDiag('state','error');
   nextSource();
 });
@@ -1187,6 +1222,19 @@ window.addEventListener('error', function(ev){
 
 /* ---------------- 启动 ---------------- */
 /* 内置种子（客户首次打开自动导入网站 + 影视仓接口；幂等、用户删除后不灌回） */
+/* 开发端 HAP 自带的运维 HUD（中枢地址 / 自动优化 / 优化·反馈·成品·重连·口令）是壳层叠在
+   网页顶部的一条浮层，实测把顶栏搜索框盖住：点搜索框会点到「一键优化」。
+   客户版没有这层 HUD，桌面端也没有，所以只在「非客户版 + OpenHarmony 运行」时给正文让出 34px。 */
+try{
+  var _isHarmony = /OpenHarmony|ArkWeb/i.test(navigator.userAgent || '');
+  var _clientOnly = (typeof KH_CLIENT_ONLY !== 'undefined') ? !!KH_CLIENT_ONLY : false;
+  if(_isHarmony && !_clientOnly){
+    var _hudFix = document.createElement('style');
+    _hudFix.id = 'khHudFix';
+    _hudFix.textContent = 'body{padding-top:68px}';
+    document.head.appendChild(_hudFix);
+  }
+}catch(e){}
 try{ khSeedBuiltin(); }catch(e){}
 applyVolume(1, false);
 /* 1.7.90 偏好生效：动效开关挂到 html 上，历史条数写进 data 属性供调试/冒烟读 */
@@ -1248,7 +1296,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000235;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000243;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
@@ -1381,6 +1429,36 @@ window.__khLoadFeatures = function (list, ver) {
   } catch (e) {}
 };
 
+/* KH_DEVUI_START */
+/* 打开运维面板 /admin（开发端专用）。
+   桌面 / 浏览器：window.open 新窗口；
+   开鸿设备（ArkWeb）：window.open 会被拦，改走原生桥 KaihongBridge.openSiteMode，
+   在应用内「平台浏览」页加载，自带「← 返回 / 刷新」工具栏，不用离开应用。 */
+function khOpenAdmin() {
+  try {
+    var hub = String(window.KH_HUB || '').replace(/\/+$/, '');
+    if (!hub && location.protocol.indexOf('http') === 0) hub = location.origin.replace(/\/+$/, '');
+    var url = (hub || '') + '/admin';
+    try {
+      var tok = (window.KH_ACCESS_TOKEN || localStorage.getItem('khAccessToken') || localStorage.getItem('kh_access_token') || '');
+      if (tok) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(tok);
+    } catch (e) {}
+    if (window.KaihongBridge && typeof window.KaihongBridge.openSiteMode === 'function') {
+      window.KaihongBridge.openSiteMode(url, 'pc');
+      toast('运维面板已在应用内打开，左上角「← 返回」可回影视页');
+      return true;
+    }
+    var w = window.open(url, '_blank');
+    if (!w) { location.href = url; return true; }
+    toast('已在浏览器窗口打开运维面板');
+    return true;
+  } catch (e) {
+    toast('打开运维面板失败：' + (e && e.message ? e.message : '未知原因'));
+    return false;
+  }
+}
+/* KH_DEVUI_END */
+
 function khRenderTools() {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不渲染扩展工具面板 */
   try {
@@ -1409,18 +1487,24 @@ function khRenderTools() {
       esc(os.familyLabel || 'OS 版本检测中') + ' ' + esc(os.osVersion || '') +
       (osS.families ? ' · 跟随 ' + esc(osS.families) + ' 个系统家族 / ' + esc(osS.osVersions) + ' 个版本' : '') +
       ' · 自动优化修复后同步更新</div>';
-    p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">🧩 扩展工具（免重装在线新增）</div>' + vTip + dTip + osTip + items +
+    var adminRow = '';
+    /* KH_DEVUI_START */
+    adminRow = '<div style="margin:0 0 10px"><button id="khOpenAdminBtn" style="width:100%;border:0;border-radius:10px;' +
+      'padding:9px 12px;background:#2E86C1;color:#fff;font-weight:700;cursor:pointer">🛠 运维面板（审计 / 灰度 / 冒烟 / 告警）</button></div>';
+    /* KH_DEVUI_END */
+    p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">🧩 扩展工具（免重装在线新增）</div>' + vTip + dTip + osTip + adminRow + items +
       '<div style="text-align:right;margin-top:6px"><span id="khToolsManage" style="color:#7FA8FF;cursor:pointer;margin-right:10px">功能管理</span><span id="khToolsClose" style="color:#9AA6C4;cursor:pointer">收起</span></div>';
     var mgr = document.getElementById('khToolsManage');
     if (mgr) {
       if (KH_CLIENT_ONLY) mgr.style.display = 'none';   // 客户成品不提供开发端功能管理入口
       /* KH_DEVUI_START */
       else mgr.onclick = function () {
-        var _admin = (window.KH_HUB ? window.KH_HUB.replace(/\/+$/, '') : '') + '/admin';
-        window.open(_admin, '_blank');
+        khOpenAdmin();
       };
       /* KH_DEVUI_END */
     }
+    var ab = document.getElementById('khOpenAdminBtn');
+    if (ab && typeof khOpenAdmin === 'function') ab.onclick = function () { khOpenAdmin(); };
     var close = document.getElementById('khToolsClose');
     if (close) close.onclick = function () { p.style.display = 'none'; };
     Array.prototype.forEach.call(p.querySelectorAll('button[data-fid]'), function (b) {
@@ -1460,9 +1544,10 @@ function khRunFeature(f) {
     /* KH_DEVUI_START */
     if (a === 'builtin:audit' || a === 'builtin:trend' || a === 'builtin:rollout' || a === 'builtin:smoke' || a === 'builtin:alerts') {
       /* 这五项的真界面在开发端运维看板 /admin（审计 / 趋势 / 灰度 / 冒烟 / 告警都做成卡片和按钮了），
-         之前只写了动作名没接界面，点了没反应。客户端本来就被 KH_DEV_ACTION 挡住看不到，这里接上跳转。 */
-      try { var _admin = (window.KH_HUB ? window.KH_HUB.replace(/\/+$/, '') : '') + '/admin'; window.open(_admin, '_blank'); } catch (e) {}
-      toast('运维项在「运维面板 /admin」里：审计 · 趋势 · 灰度 · 冒烟 · 告警');
+         之前只写了动作名没接界面，点了没反应。客户端本来就被 KH_DEV_ACTION 挡住看不到，这里接上跳转。
+         开鸿设备端走原生桥在应用内打开（window.open 在 ArkWeb 会被拦）。 */
+      khOpenAdmin();
+      toast('运维项在「运维面板」里：审计 · 趋势 · 灰度 · 冒烟 · 告警');
       return;
     }
     /* KH_DEVUI_END */
@@ -3694,7 +3779,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.121-desktop', appCode: 1000235
+      densityDPI: 96, appVersion: '1.7.129-desktop', appCode: 1000243
     });
   } catch (e) {}
   function deskUpdate() {
@@ -3798,10 +3883,18 @@ try {
     var _fit = String(getStore('kh_fit', 'contain'));
     if(KH_FIT_MODES.indexOf(_fit) >= 0) khApplyFit(_fit);
   } catch(e){}
-  // 低配设备建议：内存 ≤2GB 或 CPU ≤2 线程且未开兼容模式时，提示可开启兼容播放模式
+  /* 1.7.122 低配设备自动开兼容模式（E1 实测：2 核 i5-6200U 播 8.88Mbps 源两分钟冻结）。
+     只在用户从未设置过 kh_compat_mode 时自动开一次，之后完全由用户决定，不再覆盖。 */
   try{
     var _mem = navigator.deviceMemory || 4, _cores = navigator.hardwareConcurrency || 4;
-    if((_mem <= 2 || _cores <= 2) && !state.compatMode){
+    var _lowSpec = (_mem <= 2 || _cores <= 2);
+    var _rawCompat = null;
+    try{ _rawCompat = localStorage.getItem('kh_compat_mode'); }catch(e){}
+    if(_lowSpec && (_rawCompat === null || _rawCompat === '')){
+      setStore('kh_compat_mode', 1);
+      state.compatMode = true;
+      setTimeout(function(){ toast('本机为低配（≤2 核或 ≤2GB）：已自动开启「兼容播放模式」，可在设置里关闭'); }, 1600);
+    } else if(_lowSpec && !state.compatMode){
       setTimeout(function(){ toast('本机配置偏低：若播放卡顿，可在设置里开启「兼容播放模式」'); }, 1800);
     }
   }catch(e){}
@@ -3916,11 +4009,33 @@ try {
   }catch(e){}
   try{
     if(typeof khRemoteLoad === 'function'){
-      setTimeout(function(){ try{ khRemoteLoad(); }catch(e){} }, 8000);
+      /* 同步任务一定要吃掉 rejection：try/catch 抓不到 Promise，热重装后
+         「访问口令错误」会以 Uncaught (in promise) 刷日志。 */
+      setTimeout(function(){ try{ var p = khRemoteLoad(); if(p && p.catch) p.catch(function(){}); }catch(e){} }, 8000);
       if(!window.__khRemoteTimer){
         window.__khRemoteTimer = setInterval(function(){
-          try{ if(!document.hidden) khRemoteLoad(); }catch(e){}
+          try{ if(!document.hidden){ var p = khRemoteLoad(); if(p && p.catch) p.catch(function(){}); } }catch(e){}
         }, 6 * 3600 * 1000);
+      }
+    }
+  }catch(e){}
+  /* 中枢点播库自动拉取（1.7.126）：设备不再需要手填「远程配置」地址或粘贴 JSON。
+     走 /vod-config.json（公开、CORS 对 HAP 的 origin 'null' 放行），结构与 applyRemoteData 同构。
+     失败静默：中枢不在线时按本机已入库的片源继续用，不打扰用户。 */
+  try{
+    if(typeof khVodPull === 'function'){
+      setTimeout(function(){
+        try{
+          var p = khVodPull(true);
+          /* 1.7.126：拉取完成后补一次体检，让上报里的资源数用真实条数而不是启动瞬间的 0 */
+          if(p && p.then) p.then(function(d){ try{ if(d && typeof runIssueSelfCheck === 'function') runIssueSelfCheck(false); }catch(e){} });
+          if(p && p.catch) p.catch(function(){});
+        }catch(e){}
+      }, 6000);
+      if(!window.__khVodTimer){
+        window.__khVodTimer = setInterval(function(){
+          try{ if(!document.hidden){ var p = khVodPull(true); if(p && p.catch) p.catch(function(){}); } }catch(e){}
+        }, 10 * 60 * 1000);
       }
     }
   }catch(e){}

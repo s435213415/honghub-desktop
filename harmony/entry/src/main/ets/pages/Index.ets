@@ -925,6 +925,11 @@ struct Index {
         .onHttpErrorReceive((event) => {
           if (event && event.response) {
             const code: number = Number(event.response.getResponseCode()) || 0;
+            /* 1.7.126：鉴权类与重定向不算缺陷 —— 中枢未带口令的 401、防盗链 403、304 缓存命中
+               都在预期内；记进问题库只会淹没真问题（实测一轮 166 条 401）。 */
+            if (code === 401 || code === 403 || code === 304 || (code >= 300 && code < 400)) {
+              return;
+            }
             let url: string = '';
             try {
               url = String(event.request.getRequestUrl() || '');

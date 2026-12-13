@@ -186,8 +186,9 @@ const DEV_BUILD = !CLIENT_ONLY && (() => {
 })();
 /* 客户成品加载的页面：明确指向影视页 /index.html，而不是服务根路径
    （根路径过去返回运维看板，客户点开看到的是运维界面，属于入口错位）。
-   开发端反过来：打开就是运维面板 /admin，影视页留在菜单里随时切。 */
-const PAGE_PATH = DEV_BUILD ? '/admin' : '/index.html';
+   1.7.127 起开发端也默认进影视页，运维面板留在菜单栏（Ctrl+1~5）与左下「‹ 开发端」按钮里，
+   需要开机直进看板时设环境变量 KH_START_ADMIN=1（不改包也能切回旧行为）。 */
+const PAGE_PATH = (DEV_BUILD && process.env.KH_START_ADMIN === '1') ? '/admin' : '/index.html';
 const PAGE_MOVIE = '/index.html';
 
 /* 开发端桌面窗口直接带本机口令打开 /admin，避免首屏弹 prompt 要手点确定。
@@ -198,8 +199,16 @@ function adminPath() {
   try {
     const tokenFile = path.join(__dirname, 'server', 'data', 'access-token.txt');
     const tok = fs.readFileSync(tokenFile, 'utf8').trim();
-    return tok ? '/admin?token=' + encodeURIComponent(tok) : PAGE_PATH;
-  } catch (e) { return PAGE_PATH; }
+    return tok ? '/admin?token=' + encodeURIComponent(tok) : '/admin';
+  } catch (e) { return '/admin'; }
+}
+/* 启动首屏：1.7.127 起开发端默认进影视页（/index.html），运维面板只从菜单 / 悬浮按钮 / Alt+← 进。
+   之前启动走的是 adminPath()（带口令的 /admin），只要 server/data 里有 access-token.txt 就必然
+   直进面板 —— 这也是「面板反不回去」的真因：改 PAGE_PATH 对启动加载完全无效。
+   需要开机直进面板时设 KH_START_ADMIN=1。 */
+function startPath() {
+  if (DEV_BUILD && process.env.KH_START_ADMIN === '1') return adminPath();
+  return PAGE_MOVIE;
 }
 
 // 应用名（影响窗口/任务栏默认名称）设为中文
@@ -215,10 +224,10 @@ function injectDevBackButton(win) {
   const href = 'http://127.0.0.1:' + HUB_PORT + adminPath();
   const js = '(function(){try{if(document.getElementById("khDevBack"))return;' +
     'var a=document.createElement("a");a.id="khDevBack";a.href=' + JSON.stringify(href) + ';' +
-    'a.textContent="\\u2039 \\u5f00\\u53d1\\u7aef";a.title="\\u56de\\u8fd0\\u7ef4\\u9762\\u677f\\uff08Ctrl+1 / Alt+\\u2190\\uff09";' +
-    'a.style.cssText="position:fixed;z-index:2147483647;left:14px;bottom:14px;padding:6px 12px;border-radius:999px;' +
-    'background:rgba(22,26,40,.88);color:#fff;font:600 13px/1.2 system-ui,-apple-system,\'Microsoft YaHei\',sans-serif;' +
-    'text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.28);cursor:pointer;";' +
+    'a.textContent="\\u2039 \\u5f00\\u53d1\\u7aef\\u9762\\u677f";a.title="\\u56de\\u8fd0\\u7ef4\\u9762\\u677f\\uff08Ctrl+1 / Alt+\\u2190\\uff09";' +
+    'a.style.cssText="position:fixed;z-index:2147483647;right:16px;top:42%;padding:10px 16px;border-radius:999px;' +
+    'background:linear-gradient(135deg,#ff4d4f,#c2185b);color:#fff;font:700 14px/1.2 system-ui,-apple-system,\'Microsoft YaHei\',sans-serif;' +
+    'text-decoration:none;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 20px rgba(0,0,0,.42);cursor:pointer;letter-spacing:.5px;";' +
     'document.documentElement.appendChild(a);}catch(e){}})();';
   try { win.webContents.executeJavaScript(js, true).catch(function () {}); } catch (e) {}
 }
@@ -2005,7 +2014,7 @@ function createWindow() {
 
   let failed = 0;
   waitForServer(() => {
-    if (mainWin) mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + adminPath());
+    if (mainWin) mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + startPath());
   });
   // 加载失败不立刻定版在错误页：先重试几次（服务可能还在起），仍失败才给可读提示 + 重载按钮
   mainWin.webContents.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
@@ -2013,7 +2022,7 @@ function createWindow() {
     if (failed < 5) {
       failed += 1;
       setTimeout(() => {
-        if (mainWin && !mainWin.isDestroyed()) mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + adminPath());
+        if (mainWin && !mainWin.isDestroyed()) mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + startPath());
       }, 1200 * failed);
       return;
     }
@@ -2034,7 +2043,7 @@ function createWindow() {
       '<h2>本地服务未就绪</h2>' +
       '<p>端口 ' + HUB_PORT + ' · 错误：' + desc + ' (' + code + ')</p>' +
       writeHint + sysHint + diskHint + portHint +
-      '<button onclick="location.href=\'http://127.0.0.1:' + HUB_PORT + adminPath() + '\'" ' +
+      '<button onclick="location.href=\'http://127.0.0.1:' + HUB_PORT + startPath() + '\'" ' +
       'style="margin-top:12px;padding:8px 18px;border-radius:8px;border:0;background:#2E86C1;color:#fff;font-size:14px;cursor:pointer">重新载入</button></body>'));
   });
   // 加载成功后复位失败计数与崩溃计数，后续偶发失败仍能重试

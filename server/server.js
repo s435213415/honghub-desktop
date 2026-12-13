@@ -47,6 +47,9 @@ const releaseCenter = require('./release-center');  // 发布历史 / 发版闸�
 const qualityCenter = require('./quality-center');  // 质量门禁：静态检查 / UI 冒烟 / HAP 冒烟
 const catalogAudit = require('./catalog-audit');    // 平台条目体检：重复 / 缺分组 / 非法类型
 const sourceHealth = require('./source-health');    // 源体检与补备源：单线路 / 慢速 / 优先线路
+const sourceProbe = require('./source-probe');       // 源主动探测：按 manifest 实线路并发实测，结果给设备端消费
+const vodLibrary = require('./vod-library');         // 中枢点播库：片单下发 /vod-config.json，补齐「资源 0 部」
+let lastVodFetch = null;                             // 最近一次设备来拉点播清单的记录（给 /api/vod 验证用）
 const deviceQueue = require('./device-queue');      // 设备批量队列：待下发动作排期
 const distCleanup = require('./dist-cleanup');       // dist 体积治理：归档副本清理
 const opsConfig = require('./ops-config');           // 白名单 / 推荐位 / 更新通道可配置项
@@ -267,12 +270,17 @@ function limited(ip) {
 function cors(res) {
   let origin = '';
   try { origin = String((res.req && res.req.headers && res.req.headers.origin) || ''); } catch (e) {}
-  const ok = opsConfig.origins.isAllowed(origin);
+  /* 开鸿 HAP 的页面是从 rawfile 加载的，Origin 恒为字符串 "null"（不是空值）。
+     以前只放行回环和白名单，null 一律不下发 CORS 头，ARKWEB 直接按 CORS 拦掉，
+     表现就是设备上永远「部分云端内容未同步」（日志里 "from origin 'null' has been blocked"）。
+     平安口径：null 只给开鸿端页面用，且数据接口仍然要口令，没口令只能读到 /health。 */
+  const isAppLocal = origin === 'null';
+  const ok = isAppLocal || opsConfig.origins.isAllowed(origin);
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-KH-Token, X-KH-Fix-Token, X-KH-Access-Token');
   res.setHeader('Access-Control-Max-Age', '86400');
-  if (ok) res.setHeader('Access-Control-Allow-Origin', origin);
+  if (ok) res.setHeader('Access-Control-Allow-Origin', isAppLocal ? 'null' : origin);
 }
 function send(res, code, obj) {
   const body = JSON.stringify(obj);
@@ -852,7 +860,10 @@ function findKhRoot() {
 function runFix(cb) {
   const khRoot = findKhRoot();
   const script = khRoot ? path.join(khRoot, '_signtmp', 'auto_update.py') : '';
-  if (!script || !fs.existsSync(script)) { cb({ ok: false, error: '未找到 HongHubMovie/KaihongMovie 流水线脚本（仅开发者机可用；可用 KH_MOVIE_PROJECT 指定工程目录）' }); return; }
+  /* 1.7.126：本机没有旧影视工程（HongHubMovie / KaihongMovie）时，以前这里直接判定
+     「修复失败」，面板每轮自治都显示 ❌，实际什么都没做。现在改为走仓内自愈：
+     主动探测全部线路（真测活）+ 刷新探测缓存，让设备端拿到修好的线路。 */
+  if (!script || !fs.existsSync(script)) { runInRepoFix(cb); return; }
   let done = false;
   const finish = (r) => { if (done) return; done = true; try { clearTimeout(timer); } catch (e) {} cb(r); };
   let stderr = '';
@@ -889,6 +900,37 @@ function runFix(cb) {
       fs.writeFileSync(MANIFEST_FILE, JSON.stringify(cur, null, 2));
       finish({ ok: true, msg: '已重排坏源并刷新清单到 v' + sources.v, v: sources.v, channels: sources.channels.length });
     } catch (e) { finish({ ok: false, error: String(e && e.message || e) }); }
+  });
+}
+
+/* ---------------- 仓内自愈（没有旧影视工程时的修复实现） ----------------
+   做的是一件真事：按 manifest 把 95 个频道的 121 条线路并发实测一遍，
+   结果写 data/source-probe.json，设备端 60 秒内就会拉到新的「可用 X 路 / 降权 Y 路」。
+   不再拿「找不到别人机器的流水线脚本」冒充修复失败。 */
+function runInRepoFix(cb) {
+  const t0 = Date.now();
+  let done = false;
+  const finish = (r) => { if (done) return; done = true; try { clearTimeout(timer); } catch (e) {} cb(r); };
+  const timer = setTimeout(() => finish({ ok: false, error: '仓内自愈超时（>180s）' }), 180000);
+  let job;
+  try { job = sourceProbe.verify({ force: true }); } catch (e) { finish({ ok: false, error: '仓内自愈启动失败：' + ((e && e.message) || e) }); return; }
+  Promise.resolve(job).then((rep) => {
+    const t = (rep && rep.totals) || {};
+    finish({
+      ok: true,
+      mode: 'in-repo',
+      ms: Date.now() - t0,
+      msg: '已实测线路并刷新探测缓存：频道 ' + (t.channelsOk || 0) + '/' + (t.channels || 0) +
+        '，线路 ' + (t.urlsOk || 0) + '/' + (t.urls || 0) + '，均耗时 ' + (t.avgBestMs || 0) + 'ms',
+      channels: t.channels || 0,
+      channelsOk: t.channelsOk || 0,
+      urls: t.urls || 0,
+      urlsOk: t.urlsOk || 0,
+      at: (rep && rep.at) || new Date().toISOString(),
+      note: '本机未安装旧影视工程，已用中枢自身探测代替外部流水线'
+    });
+  }).catch((e) => {
+    finish({ ok: false, error: '仓内自愈失败：' + ((e && e.message) || e) });
   });
 }
 
@@ -1282,8 +1324,14 @@ const BOARD = [
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=(s.top||[]).map(x=>"<div class=item><div class=t>"+esc(x.kind)+" · "+x.n+" 次</div></div>").join("")||"<div class=empty>暂无数据</div>";',
   'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
-  'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));all.sort((a,b)=>b.i.ts-a.i.ts);',
-  'document.getElementById("detail").innerHTML=all.slice(0,80).map(x=>{var i=x.i;return "<div class=item><div class=t><span class=\\""+(i.sev==="error"?"tag e":"tag w")+"\\">"+esc(i.kind)+"</span>"+esc(i.code||"")+" ×"+(i.n||1)+"</div><div class=m>"+esc(i.msg)+"</div><div class=m>"+tm(i.ts)+" · "+esc(i.view||"-")+" · "+esc(i.host||"-")+" · "+esc(x.d.deviceId)+"</div></div>"}).join("")||"<div class=empty>暂无问题明细</div>";',
+  'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));',
+  // 1.7.126：问题明细按「类型 + 错误码」合并，2 小时内为主区、更早折叠，避免同一条 401 重复成几十张卡
+  "var now=Date.now(),g={};all.forEach(function(x){var i=x.i,k=i.kind+'|'+(i.code||'');var o=g[k];if(!o){o=g[k]={kind:i.kind,code:i.code||'',n:0,dev:{},views:{},msg:i.msg||'',last:0,first:0};}o.n+=(i.n||1);o.dev[x.d.deviceId||'-']=1;if(i.view)o.views[i.view]=1;var t=i.ts||0;if(t>=o.last){o.last=t;if(i.msg)o.msg=i.msg;}if(!o.first||(t&&t<o.first))o.first=t;});",
+  "var arr=Object.keys(g).map(function(k){return g[k]}).sort(function(a,b){return b.last-a.last});var fresh=arr.filter(function(o){return now-o.last<=7200000});var old=arr.filter(function(o){return now-o.last>7200000});",
+  "function nDev(o){return Object.keys(o.dev).length}function vS(o){return Object.keys(o.views).join('/')||'-'}function dS(o){return Object.keys(o.dev).slice(0,1).join('')}",
+  "function card(o,gray){return '<div class=item'+(gray?' style=opacity:.55':'')+'><div class=t><span class=tag'+(gray?'':' e')+'>'+esc(o.kind)+'</span>&nbsp;'+esc(o.code||'')+' ×'+o.n+'<span class=m> · '+nDev(o)+' 台设备</span></div><div class=m>'+esc(o.msg)+'</div><div class=m>'+(o.first&&o.first!==o.last?('首次 '+tm(o.first)+' · 最近 '+tm(o.last)):('最近 '+tm(o.last)))+' · '+esc(vS(o))+' · '+esc(dS(o))+'</div></div>'}",
+  "var htmlH=fresh.map(function(o){return card(o,false)}).join('')||'<div class=empty>近 2 小时没有新问题</div>';if(old.length){htmlH+='<details style=margin-top:10px><summary style=cursor:pointer;color:#7E93B4>历史 '+old.length+' 类（2 小时前，点开看）</summary>'+old.map(function(o){return card(o,true)}).join('')+'</details>'}",
+  "document.getElementById('detail').innerHTML=htmlH;document.getElementById('top').innerHTML=(s.top||[]).map(x=>'<div class=item><div class=t>'+esc(x.kind)+' · '+x.n+' 次</div></div>').join('')||'<div class=empty>暂无数据</div>';",
   'document.getElementById("upd").textContent="更新于 "+tm(Date.now())+(s.writable?"":" · 只读模式");',
   '}).catch(e=>document.getElementById("upd").textContent="加载失败："+e.message)}',
   'function fix(){var b=document.querySelector("button.fix");b.disabled=true;b.textContent="🔧 自愈中…";',
@@ -1395,14 +1443,17 @@ function serveStatic(res, u, req) {
   let p;
   try { p = decodeURIComponent(u.pathname); }
   catch (e) { send(res, 400, { ok: false, error: 'bad uri' }); return; }   // 畸形百分号编码不再打崩进程
-  /* 影视页一律纯净：开发向入口（扩展工具 / PKG 角标 / 运维面板）只在 /admin 里，
-     客户成品、开发端、设备端、局域网访问看到的播放页都一致，不出现开发入口。 */
-  const devViewer = false;
+  /* 影视页纯净判定：默认一律纯净（客户成品 / 设备端 / 局域网访问都不露开发入口）；
+     只有「开发端 + 本机回环」（DEV_MODE 且 127.0.0.1）才注入 KH_UI_CLEAN=0，
+     让开发端在影视页上能看到扩展工具 / 开发端角标，便于边看边调。 */
+  const devViewer = DEV_MODE && isLoopback(req);
   if (p === '/' || p === '') p = '/index.html';
   if (p === '/index.html') {
     /* 走 activePage() 的版本比较，不再无条件发缓存页：
-       旧写法只要 server/data/app.page.html 存在就发它，装了新版仍显示旧频道（v1.7.15 实测踩到）。 */
-    const ap = activePage();
+       旧写法只要 server/data/app.page.html 存在就发它，装了新版仍显示旧频道（v1.7.15 实测踩到）。
+       开发端（devViewer）不走热更缓存页：缓存页可能是客户净化版（剥离了开发入口段），
+       开发端一律用随包 index.html，保证开发面板/扩展工具存在。 */
+    const ap = devViewer ? { buf: Buffer.alloc(0), source: 'bundled-dev' } : activePage();
     if (ap.buf.length) {
       const buf = withUiFlag(ap.buf, devViewer);
       res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'Content-Length': buf.length });
@@ -1432,7 +1483,7 @@ function serveStatic(res, u, req) {
       if (e3) { send(res, 500, { ok: false, error: 'read error' }); return; }
       const ext = path.extname(fp).toLowerCase();
       const out = (p === '/index.html') ? withUiFlag(buf, devViewer) : buf;
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': out.length });
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': out.length, 'Cache-Control': 'no-store, must-revalidate' });
       res.end(out);
     });
   });
@@ -1540,6 +1591,90 @@ function handleRequest(req, res) {
     send(res, 200, {
       ok: true, ready: true, at: rep.at, totals: rep.totals, coverage: rep.coverage,
       lists: (rep.lists || []).map(function (l) { return { url: l.url, ok: l.ok, n: l.n, why: l.why }; })
+    });
+    return;
+  }
+
+  /* 源健康度主动探测：把「实测可用 X 路」从设备本地播放统计，升级为中枢真探测的事实。
+     GET 只读缓存（设备端每轮 sync 拉它），POST 触发一轮（10 分钟内不重复整套，?force=1 强制）。 */
+  if (u.pathname === '/api/sources/probe' && req.method === 'GET') {
+    send(res, 200, sourceProbe.snapshot()); return;
+  }
+  if (u.pathname === '/api/sources/probe' && req.method === 'POST') {
+    sourceProbe.verify({ force: !!u.searchParams.get('force') })
+      .then(function (r) { send(res, 200, r); })
+      .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    return;
+  }
+
+  /* 中枢点播库下发：设备端「设置 → 远程配置地址」填 http://<中枢IP>:8787/vod-config.json
+     即可用现成的 applyRemoteData 通道自动入库（不需要改客户端、不需要重装）。
+     公开 + CORS：设备端那条 fetch 不带口令头；这里只有片单，没有账号与密钥。
+     每次拉取记一行 data/vod-fetch.log，用来验证「设备到底有没有来拿」。 */
+  if (u.pathname === '/vod-config.json' && req.method === 'GET') {
+    let body;
+    try { body = vodLibrary.snapshot(); } catch (e) { body = { schema: 1, v: 'err', count: 0, resources: [], error: String((e && e.message) || e) }; }
+    try {
+      const ip = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
+      const ua = String((req.headers && req.headers['user-agent']) || '').slice(0, 60);
+      lastVodFetch = { at: new Date().toISOString(), ip, ua, count: body.count, v: body.v };
+      fs.appendFile(path.join(__dirname, 'data', 'vod-fetch.log'),
+        JSON.stringify(lastVodFetch) + '\n', function () {});
+    } catch (e) {}
+    const json = JSON.stringify(body);
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
+    res.end(json);
+    return;
+  }
+
+  if (u.pathname === '/api/vod' && req.method === 'GET') {
+    const s = vodLibrary.snapshot();
+    send(res, 200, { ok: true, v: s.v, count: s.count, total: s.total, max: s.max, categories: s.categories, generatedAt: s.generatedAt, file: vodLibrary.FILE, lastFetch: lastVodFetch });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/import' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let data;
+      try { data = JSON.parse(raw || '{}'); } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败：' + e.message }); return; }
+      const items = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+      if (!items) { send(res, 400, { ok: false, error: '请求体要 {items:[…]} 或直接数组' }); return; }
+      let r;
+      try { r = vodLibrary.addMany(items); } catch (e) { send(res, 400, { ok: false, error: String((e && e.message) || e) }); return; }
+      const s = vodLibrary.snapshot();
+      send(res, 200, Object.assign({}, r, { v: s.v, count: s.count }));
+    });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/collect' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      let collector;
+      try { collector = require('./vod-collect'); } catch (e) { send(res, 500, { ok: false, error: '采集器未安装：' + e.message }); return; }
+      collector.run({
+        limit: Number(o.limit) || 50,
+        pages: Number(o.pages) || 2,
+        perSource: Number(o.perSource) || 12,
+        probe: o.probe !== false,
+        dry: !!o.dry
+      }).then(function (r) { send(res, 200, Object.assign({ ok: r.ok !== false }, r)); })
+        .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/remove' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let data;
+      try { data = JSON.parse(raw || '{}'); } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const ids = Array.isArray(data) ? data : (data && (data.ids || data.id || data.title));
+      if (!ids) { send(res, 400, { ok: false, error: '要 {ids:[…]} 或 {id:…} 或 {title:…}' }); return; }
+      const r = vodLibrary.removeIds(ids);
+      const s = vodLibrary.snapshot();
+      send(res, 200, Object.assign({}, r, { v: s.v, count: s.count }));
     });
     return;
   }
@@ -3484,6 +3619,19 @@ server.listen(PORT, HOST, () => {
     console.log('[HongHub-Desktop] 日志轮转（5MB / 保留 3 份）与健康监测（5 分钟）已启用');
   } catch (e) { console.warn('[HongHub-Desktop] 运维监测启动跳过：' + (e && e.message || e)); }
   try { scheduleDailyReport(); } catch (e) { console.warn('[HongHub-Desktop] 每日体检排期跳过：' + (e && e.message || e)); }
+  /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
+     结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */
+  try {
+    const probeFirst = setTimeout(function () {
+      sourceProbe.verify({}).catch(function (e) { console.warn('[源探测] 首轮失败：' + (e && e.message || e)); });
+    }, 20 * 1000);
+    if (probeFirst.unref) probeFirst.unref();
+    const probeIv = setInterval(function () {
+      sourceProbe.verify({}).catch(function (e) { console.warn('[源探测] 定时失败：' + (e && e.message || e)); });
+    }, 30 * 60 * 1000);
+    if (probeIv.unref) probeIv.unref();
+    console.log('[HongHub-Desktop] 源主动探测已排期：启动 20s 后首轮，之后每 30 分钟');
+  } catch (e) { console.warn('[HongHub-Desktop] 源探测排期跳过：' + (e && e.message || e)); }
   // 告警外发：仅在开发端开启（客户包不碰）。没配 Webhook 或没启用时它自己就空转，不产生任何外呼。
   try {
     if (DEV_MODE) {
@@ -3523,3 +3671,4 @@ server.listen(PORT, HOST, () => {
     if (BUGFIX_TICK_MS > 0) setTimeout(autoBugfixTick, BUGFIX_TICK_MS);
   }, 20000);   // 避开打包期自检临时中枢的生命周期，避免构建中途写文件
 });
+

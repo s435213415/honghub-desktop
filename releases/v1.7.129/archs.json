@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "versionName": "1.7.120",
-  "generatedAt": "2026-12-05T12:32:51.492Z",
+  "versionName": "1.7.129",
+  "generatedAt": "2026-12-13T12:53:23.414Z",
   "archs": {
     "x64": {
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 111000880,
-      "sha256": "675e0d98aa5d1d7c8105a3e1d8b79ca254e4ab11c11268bddcdbb5f3fbd48717",
+      "size": 111073862,
+      "sha256": "a0e0ba4dfcab16b6fb48853b24e68500265ac6dd5cf16197a084ae7742b1e4ea",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -20,20 +20,17 @@
     },
     "arm64": {
       "status": "fallback",
-      "file": "鸿汇影桌面版 Setup 1.7.120-arm64.exe",
+      "file": "鸿汇影桌面版 Setup 1.7.129-arm64.exe",
       "url": "/download/desktop-setup.exe",
       "fallbackTo": "x64",
-      "note": "无原生包，自动回退 x64 通用包（ARM64 Windows 可经系统模拟运行）",
-      "size": 110807401,
-      "sha256": "889702bdc9beace8263abb5708f208af1689d88f80f8bfa394cef64c1bd65877",
-      "customer": true
+      "note": "无原生包，自动回退 x64 通用包（ARM64 Windows 可经系统模拟运行）"
     }
   },
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 2409187,
-    "sha256": "bfb53e0ddf7083e5bb17068f5d8a39ec496f8296f1fbb408ec5bee97add9902a",
+    "size": 2437506,
+    "sha256": "c4345b3c72e0fc568d75b4e5cc841d6de70e24c2fbc4d698ee717db335d554fd",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -84,8 +81,8 @@
     "win": {
       "status": "ready",
       "file": "desktop-setup.exe",
-      "size": 111060428,
-      "sha256": "9e1d442809efcb82801855273efb5fe32ac2ab100c38769e010b0a590922da57",
+      "size": 111073862,
+      "sha256": "a0e0ba4dfcab16b6fb48853b24e68500265ac6dd5cf16197a084ae7742b1e4ea",
       "note": "x64 安装包 + 免安装 zip"
     },
     "mac": {

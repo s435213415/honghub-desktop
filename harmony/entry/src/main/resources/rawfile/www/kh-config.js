@@ -483,9 +483,22 @@ function issueTotalCount(){
 function runIssueSelfCheck(manual){
   try{
     var st = srcHealthStat(), m = srcMeta();
-    var line = '资源 ' + allMovies().length + ' 部 / 直播 ' + LIVE_CHANNELS.length +
+    /* 1.7.126：资源数口径修正 —— 中枢片源在启动 6 秒后才拉取，3.5 秒的首次自检读到 0 部，
+       上报就写成「资源 0 部」（实测持续误报 236 条）。改为优先用本机缓存条数并标明状态。 */
+    var resN = allMovies().length, cachedN = 0;
+    try{ var _cr = getStore('kh_vod_res', []); cachedN = Array.isArray(_cr) ? _cr.length : 0; }catch(e){}
+    var resTxt;
+    if(resN > 0) resTxt = '资源 ' + resN + ' 部';
+    else if(cachedN > 0) resTxt = '资源 ' + cachedN + ' 部（本机缓存）';
+    else resTxt = '资源 0 部（本机库为空，等待中枢下发）';
+    /* 1.7.126：探测未完成时报「探测中」，不把 unknown 当 0 报出去
+       （实测同一设备 10 分钟内出现 0 / 1 / 109 三种值）。 */
+    var lineTxt = (st.good > 0 || st.bad > 0)
+      ? ('可用线路 ' + st.good + ' 降权 ' + st.bad)
+      : ('可用线路 探测中（' + st.unknown + ' 条待定）');
+    var line = resTxt + ' / 直播 ' + LIVE_CHANNELS.length +
       ' 频道 / 源清单 v' + (m.v || 0) + ' / 平台 ' + BUILTIN_SITES.length +
-      ' / 可用线路 ' + st.good + ' 降权 ' + st.bad + ' / 已记录问题 ' + issueTotalCount() + ' 次';
+      ' / ' + lineTxt + ' / 已记录问题 ' + issueTotalCount() + ' 次';
     issuePush('自检', (manual ? '手动体检：' : '自动体检：') + line);
     if(st.bad >= 5) issuePush('自检', '降权线路较多（' + st.bad + ' 条），建议检查网络或刷新源清单');
     var rel = window.KH_RELEASE && window.KH_RELEASE.latest, dev = window.KH_DEVICE;
@@ -878,8 +891,42 @@ function syncRemoteNow(){
   toast('正在拉取远程配置…');
   remoteFetchAndApply(url, false);
 }
-function applyRemoteData(data, c, silent){
-  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
+/* ---------------- 中枢点播库 · 自动拉取（1.7.126） ----------------
+   以前设备只能用「网站 → 远程配置」手填一个 JSON 地址，或到「资源」页粘贴备份，
+   页面上摸不到入口就等于没有。这里直接找中枢要 /vod-config.json（公开、无需口令，
+   CORS 对 HAP 的 origin 'null' 放行），拿到的 resources 段与 applyRemoteData 完全同构，
+   合并逻辑一行不用改。拉不到就静默跳过，不影响本机已有片源。 */
+function khVodHubBase(){
+  var b = '';
+  try{ b = String(window.KH_HUB || ''); }catch(e){}
+  if(!b){ try{ b = String(getStore('kh_hub_url', '') || ''); }catch(e){} }
+  if(!b){ try{ b = String(localStorage.getItem('khHub') || ''); }catch(e){} }
+  return b.replace(/\/+$/, '');
+}
+function khVodPull(silent){
+  var base = khVodHubBase();
+  if(!base) return Promise.resolve(null);
+  var c = getRemoteCfg();
+  var url = base + '/vod-config.json';
+  return fetch(url, { cache: 'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(d){
+      if(!d || !Array.isArray(d.resources)) throw new Error('清单不含 resources');
+      if(!d.resources.length) return d;
+      c.url = url;
+      applyRemoteData({ resources: d.resources }, c, !!silent);
+      /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
+      try{
+        if(typeof els !== 'undefined' && els && els.status){
+          els.status.textContent = allMovies().length + ' 影视资源 · ' + LIVE_CHANNELS.length + ' 直播频道';
+        }
+      }catch(e){}
+      return d;
+    })
+    .catch(function(){ return null; });
+}
+
+function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
   var added = 0;
   /* 1. 网站 */
   var sites = Array.isArray(data.sites) ? data.sites : [];
@@ -900,7 +947,7 @@ function applyRemoteData(data, c, silent){
   /* 2. 影视资源（直链片源） */
   var res = Array.isArray(data.resources) ? data.resources : [];
   var rlist = getRes();
-  for(var k=0;k<res.length && rlist.length < 50;k++){
+  for(var k=0;k<res.length && rlist.length < 300;k++){
     var r = res[k];
     if(!r || typeof r.title !== 'string' || !r.title.trim()) continue;
     var urls = [];
@@ -910,14 +957,32 @@ function applyRemoteData(data, c, silent){
       if(ru && urls.indexOf(ru) < 0) urls.push(ru);
     }
     if(!urls.length) continue;
-    var item = makeRes(r.title, (typeof r.subtitle === 'string' && r.subtitle) ? r.subtitle : '远程同步资源', r.category, urls);
-    item.desc = '远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url);
+    /* 1.7.126 分集：中枢下发的 eps（[{name,urls}]）原样落到资源上，播放页右栏据此出「选集」 */
+    var eps = [];
+    if(Array.isArray(r.eps)){
+      for(var ei=0; ei<r.eps.length && eps.length<300; ei++){
+        var ep = r.eps[ei];
+        if(!ep || typeof ep !== 'object') continue;
+        var eus = [];
+        var eraw = Array.isArray(ep.urls) ? ep.urls : [];
+        for(var ej=0; ej<eraw.length && eus.length<3; ej++){
+          var eu = normalizeResUrl(eraw[ej]);
+          if(eu && eus.indexOf(eu) < 0) eus.push(eu);
+        }
+        if(!eus.length) continue;
+        eps.push({ name: String(ep.name || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+      }
+    }
+    var item = makeRes(r.title, (typeof r.subtitle === 'string' && r.subtitle) ? r.subtitle : '远程同步资源', r.category, urls, undefined, eps);
+    item.desc = eps.length > 1
+      ? ('远程配置实时同步的片源，共 ' + eps.length + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
+      : ('远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url));
     var at = -1;
     for(var q=0;q<rlist.length;q++) if(rlist[q].id === item.id){ at = q; break; }
     if(at >= 0) rlist[at] = item;   // 幂等：同片名+主源覆盖更新
     else { rlist.unshift(item); added++; }
   }
-  setStore('kh_vod_res', rlist.slice(0,50));
+  setStore('kh_vod_res', rlist.slice(0,300));
   /* 3. 直播频道 */
   var chs = Array.isArray(data.channels) ? data.channels : [];
   var clist = getLive();
@@ -1880,22 +1945,41 @@ function markSrc(url, ok){
   setStore(SRC_HEALTH_KEY, h);
 }
 function srcHealthStat(){
-  var h = srcHealth(), good = 0, bad = 0, now = Date.now();
-  for(var k in h){
-    if(!Object.prototype.hasOwnProperty.call(h,k)) continue;
-    if(h[k].ban && (now - h[k].ban) < 1800000) bad++;
-    else if(h[k].ok > 0) good++;
+  var h = srcHealth(), now = Date.now();
+  var hub = hubHealth(), hubAt = Number(hub.at) || 0;
+  var hubLive = hubAt && (now - hubAt) < 6 * 3600000;   // 中枢报告 6 小时内有效
+  var urls = {}, k;
+  for(k in h){ if(Object.prototype.hasOwnProperty.call(h,k)) urls[k] = 1; }
+  if(hubLive){ for(k in hub.urls){ if(Object.prototype.hasOwnProperty.call(hub.urls,k)) urls[k] = 1; } }
+  var good = 0, bad = 0, unknown = 0;
+  for(k in urls){
+    if(!Object.prototype.hasOwnProperty.call(urls,k)) continue;
+    var r = h[k] || {};
+    var banned = r.ban && (now - r.ban) < 1800000;
+    var hr = hubLive ? hub.urls[k] : null;
+    if(banned){ bad++; continue; }
+    if(hr && hr.ok){ good++; continue; }                 // 中枢实测能播，比本地"没播过"可信
+    if(r.ok > 0){ good++; continue; }
+    if(hr && !hr.ok){ bad++; continue; }                 // 刚测过播不了
+    unknown++;
   }
-  return {good:good, bad:bad};
+  return {good:good, bad:bad, unknown:unknown, hubAt:hubAt, hubLive:!!hubLive};
 }
 function rankSources(ch){
   var srcs = (ch && ch.sources) ? ch.sources.slice() : [];
   if(srcs.length < 2) return srcs;
   var h = srcHealth(), now = Date.now(), arr = [];
+  var hub = hubHealth(), hubLive = hub.at && (now - Number(hub.at)) < 6 * 3600000;
   for(var i=0;i<srcs.length;i++){
     var r = h[srcs[i].url] || {};
     var banned = r.ban && (now - r.ban) < 1800000;
     var sc = banned ? -1000 : (r.ok || 0) * 10 - (r.fail || 0) * 3;
+    /* 中枢刚测过的结果参与排序：能播 +8，播不了 -60（不足以压过"本地多次成功"，
+       但足以把冷启动时的死链排到最后，避免从 0 路开始一条条试）。 */
+    if(hubLive){
+      var hr = hub.urls[srcs[i].url];
+      if(hr){ sc += hr.ok ? 8 : -60; if(hr.ok && hr.ms) sc += Math.max(-3, (3000 - Math.min(3000, hr.ms)) / 1000); }
+    }
     arr.push({s:srcs[i], i:i, sc:sc});
   }
   arr.sort(function(a,b){ return (b.sc - a.sc) || (a.i - b.i); });
@@ -1907,11 +1991,49 @@ function srcMeta(){
   var m = getStore(SRC_META_KEY, {});
   return (m && typeof m === 'object') ? m : {};
 }
+/* ---------------- 中枢实探测结果（kh_src_hub_v1）----------------
+   设备自己只能记"播过没有"，冷启动时永远是 0 路。中枢按当前清单真探测后
+   把每条线路的 ok/ms/why 下发，设备只管消费；报告超过 6 小时就当没有。 */
+var HUB_HEALTH_KEY = 'kh_src_hub_v1';
+function hubHealth(){
+  var h = getStore(HUB_HEALTH_KEY, {});
+  if(!h || typeof h !== 'object' || !h.urls || typeof h.urls !== 'object') return {urls:{}, at:0};
+  return h;
+}
+function applyHubHealth(d){
+  if(!d || typeof d !== 'object' || !d.urls || typeof d.urls !== 'object') return 0;
+  var at = Number(d.atMs) || 0;
+  if(!at){ at = Date.parse(d.at) || 0; }
+  if(!at) return 0;
+  var urls = {}, n = 0;
+  for(var k in d.urls){
+    if(!Object.prototype.hasOwnProperty.call(d.urls, k)) continue;
+    if(!/^https?:\/\//i.test(k)) continue;
+    var r = d.urls[k] || {};
+    urls[k] = {ok:!!r.ok, ms:Number(r.ms) || 0, why:String(r.why || '').slice(0, 24), at:at};
+    n++;
+  }
+  if(!n) return 0;
+  setStore(HUB_HEALTH_KEY, {at:at, tookMs:Number(d.tookMs) || 0, totals:d.totals || null, urls:urls});
+  return n;
+}
+window.__khApplyHubHealth = function(txt){
+  try{
+    var d = (typeof txt === 'string') ? JSON.parse(txt) : txt;
+    var n = applyHubHealth(d);
+    try{ console.log('[源健康] 应用中枢报告 ' + n + ' 条 · ' + (d.at || '')); }catch(e0){}
+    if(n > 0 && typeof render === 'function'){ try{ render(); }catch(e){} }
+    return String(n);
+  }catch(e){ return '0'; }
+};
 function sourceStatusLine(){
   var m = srcMeta(), st = srcHealthStat();
   var v = m.v ? ('v' + m.v) : '随包基线';
   var t = m.appliedAt ? new Date(m.appliedAt).toLocaleTimeString('zh-CN', {hour12:false}) : '尚未联网更新';
-  return '源清单 ' + v + ' · ' + t + ' · 实测可用 ' + st.good + ' 路 / 自动降权 ' + st.bad + ' 路';
+  var hubTxt = st.hubLive
+    ? ('中枢实测 ' + new Date(st.hubAt).toLocaleTimeString('zh-CN', {hour12:false}))
+    : '中枢未测';
+  return '源清单 ' + v + ' · ' + t + ' · 实测可用 ' + st.good + ' 路 / 自动降权 ' + st.bad + ' 路 · ' + hubTxt;
 }
 /* 只替换已存在频道的 sources，不新增/删除频道：避免缺 epg/color 等渲染字段 */
 var SITES_CLOUD_KEY = 'kh_sites_cloud_v1';
@@ -2635,7 +2757,7 @@ function importLiveM3u(){
   if(!incoming.length){ toast('没有解析到有效频道（需 #EXTINF + http(s) 地址）'); return; }
   var list = getLive(), added = 0, seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].url] = true;
-  for(var j=0;j<incoming.length && list.length < 50;j++){
+  for(var j=0;j<incoming.length && list.length < 300;j++){
     var s = incoming[j];
     if(seen[s.url]) continue;
     seen[s.url] = true;

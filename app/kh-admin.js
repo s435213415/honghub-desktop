@@ -16,11 +16,11 @@ function normalizeResUrl(raw){
   if(!u || !/^https?:\/\//i.test(u)) return '';
   return u;
 }
-function makeRes(title, sub, cat, urls, id){
+function makeRes(title, sub, cat, urls, id, eps){
   var labels = ['在线主源','在线备源','备用线路'];
   var srcs = [];
   for(var i=0;i<urls.length;i++) srcs.push({label:labels[i] || ('备用线路 ' + (i+1)), url:urls[i]});
-  return {
+  var out = {
     id:id || ('res_' + hashId(title + '|' + urls[0])),
     title:String(title).slice(0,24), subtitle:String(sub || '自建影视资源').slice(0,40),
     year:new Date().getFullYear(), rating:0,
@@ -28,6 +28,37 @@ function makeRes(title, sub, cat, urls, id){
     tags:['自建'], desc:'你在「资源配置」里添加的片源，共 ' + urls.length + ' 路，可自动切换。',
     cast:'自建资源', color:'#2A3550', accent:'#5B7BC4', own:true, sources:srcs
   };
+  /* 1.7.126 分集：只有 2 集以上才挂 eps，单集片源结构不变 */
+  if(eps && eps.length > 1){
+    out.eps = eps;
+    out.desc = '分集片源，共 ' + eps.length + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '，播放页右栏可选集。';
+  }
+  return out;
+}
+/* 解析「分集」输入框：每行一集，写作 集名|地址|备地址，集名可省略（自动编第N集） */
+function parseEpsText(text){
+  var eps = [];
+  var lines = String(text || '').split(/\r?\n/);
+  for(var i=0;i<lines.length;i++){
+    var ln = lines[i].trim();
+    if(!ln) continue;
+    var seg = ln.split('|');
+    var name = '', us = [];
+    var start = 0;
+    if(seg.length > 1 && !/^https?:\/\//i.test(seg[0].trim())){ name = seg[0].trim().slice(0, 20); start = 1; }
+    for(var k=start;k<seg.length && us.length<3;k++){
+      var u = normalizeResUrl(seg[k]);
+      if(u && us.indexOf(u) < 0) us.push(u);
+    }
+    if(!us.length) continue;
+    eps.push({ name: name || ('第' + (eps.length + 1) + '集'), urls: us });
+    if(eps.length >= 300) break;
+  }
+  return eps;
+}
+function epsToText(m){
+  if(!m || !m.eps || m.eps.length < 2) return '';
+  return m.eps.map(function(e){ return e.name + '|' + e.urls.join('|'); }).join('\n');
 }
 function addRes(){
   var t = document.getElementById('resTitle'), sub = document.getElementById('resSub'), cat = document.getElementById('resCat');
@@ -39,18 +70,22 @@ function addRes(){
     var u = normalizeResUrl(raw[i]);
     if(u && urls.indexOf(u) < 0) urls.push(u);
   }
-  if(!urls.length){ toast('请填至少 1 路 http(s) 视频直链'); return; }
+  var epEl = document.getElementById('resEps');
+  var eps = epEl ? parseEpsText(epEl.value) : [];
+  /* 只填了分集、没填单路直链时，用首集地址当主源，避免白填 */
+  if(!urls.length && eps.length) urls = eps[0].urls.slice(0, 3);
+  if(!urls.length){ toast('请填至少 1 路 http(s) 视频直链，或在「分集」里每行填一集'); return; }
   var list = getRes();
-  var item = makeRes(title, sub && sub.value.trim(), cat && cat.value, urls);
+  var item = makeRes(title, sub && sub.value.trim(), cat && cat.value, urls, undefined, eps);
   if(state.resEdit >= 0 && state.resEdit < list.length){
     item.id = list[state.resEdit].id;
     list[state.resEdit] = item;
     toast('已保存修改');
   } else {
     list.unshift(item);
-    toast('已添加：' + title);
+    toast(eps.length > 1 ? ('已添加：' + title + '（' + eps.length + ' 集）') : ('已添加：' + title));
   }
-  setStore('kh_vod_res', list.slice(0,50));
+  setStore('kh_vod_res', list.slice(0,300));
   state.resEdit = -1;
   render();
 }
@@ -63,6 +98,7 @@ function startEditRes(index){
   var f = {resTitle:r.title, resSub:r.subtitle, resUrl1:'', resUrl2:'', resUrl3:''};
   for(var i=0;i<r.sources.length;i++) f['resUrl' + (i+1)] = r.sources[i].url;
   for(var k in f){ var el = document.getElementById(k); if(el) el.value = f[k]; }
+  var epEl = document.getElementById('resEps'); if(epEl) epEl.value = epsToText(r);
   var c = document.getElementById('resCat'); if(c) c.value = r.category;
   var t = document.getElementById('resTitle'); if(t) t.focus();
   els.main.scrollTop = 0;
@@ -101,7 +137,7 @@ function importRes(){
   if(!Array.isArray(incoming)){ toast('备份应为资源数组'); return; }
   var list = getRes(), added = 0, seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].id] = true;
-  for(var k=0;k<incoming.length && list.length < 50;k++){
+  for(var k=0;k<incoming.length && list.length < 300;k++){
     var r = incoming[k];
     if(!r || typeof r.title !== 'string') continue;
     var urls = [], ss = Array.isArray(r.sources) ? r.sources : [];
@@ -1847,7 +1883,7 @@ function importSites(){
   var seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].url] = true;
   for(var j=0;j<BUILTIN_SITES.length;j++) seen[BUILTIN_SITES[j].url] = true;
-  for(var k=0;k<incoming.length && list.length < 50;k++){
+  for(var k=0;k<incoming.length && list.length < 300;k++){
     var s = incoming[k];
     if(!s || typeof s.name !== 'string') continue;
     var u = normalizeSiteUrl(s.url);

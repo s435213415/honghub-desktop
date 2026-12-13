@@ -86,3 +86,9 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# ---------- 调试页与运行期备份（2026-12-13 补） ----------
+# hls 调试台：1.7.129 起客户包已不含，源码侧也不入库
+hls-test.html
+server/data/*.bak*
+server/data/*.bak2
