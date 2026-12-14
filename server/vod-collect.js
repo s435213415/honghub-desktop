@@ -112,7 +112,10 @@ function parseEpisodes(v) {
       const urls = [];
       for (const u of tail.split('$')) {
         const x = u.trim();
-        if (/^https?:\/\//i.test(x) && /\.(m3u8|mp4)(\?|$)/i.test(x) && urls.indexOf(x) < 0) urls.push(x);
+        /* 1.7.130：不少采集站的分集地址不带扩展名（/share/<hash>、/play?id=…），
+         旧正则要求 .m3u8/.mp4 结尾，把这些集整段丢掉 —— 结果「标着更新第 20 集，
+         进去只有 1 集、右侧没有选集」。这里放宽：http(s) 且不是图片/网页即收。 */
+      if (/^https?:\/\//i.test(x) && !/\.(jpg|jpeg|png|gif|webp|html?|css|js|json|xml|txt)(\?|$)/i.test(x) && urls.indexOf(x) < 0) urls.push(x);
         if (urls.length >= 3) break;
       }
       if (!urls.length) continue;

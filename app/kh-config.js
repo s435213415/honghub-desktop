@@ -947,8 +947,11 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
   /* 2. 影视资源（直链片源） */
   var res = Array.isArray(data.resources) ? data.resources : [];
   var rlist = getRes();
-  for(var k=0;k<res.length && rlist.length < 300;k++){
+  var hubIds = {};      /* 1.7.130：本次远端下发的 id 白名单 */
+  var hubItems = [];
+  for(var k=0;k<res.length;k++){
     var r = res[k];
+    if(hubItems.length >= 300) break;
     if(!r || typeof r.title !== 'string' || !r.title.trim()) continue;
     var urls = [];
     var raw = (r.urls && Array.isArray(r.urls)) ? r.urls : (r.url ? [r.url] : []);
@@ -977,12 +980,28 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
     item.desc = eps.length > 1
       ? ('远程配置实时同步的片源，共 ' + eps.length + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
       : ('远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url));
-    var at = -1;
-    for(var q=0;q<rlist.length;q++) if(rlist[q].id === item.id){ at = q; break; }
-    if(at >= 0) rlist[at] = item;   // 幂等：同片名+主源覆盖更新
-    else { rlist.unshift(item); added++; }
+    item.origin = 'hub';
+    hubIds[item.id] = 1;
+    hubItems.push(item);
+  }
+  /* 以远端为准：以前同步进来、本次远端已不再下发的条目一并剔除（本机文件夹资源不受影响） */
+  var pruned = 0;
+  rlist = rlist.filter(function(x){
+    var fromHub = (x.origin === 'hub') || (String(x.desc || '').indexOf('远程配置实时同步的片源') === 0);
+    if(fromHub && !hubIds[x.id]){ pruned++; return false; }
+    return true;
+  });
+  for(var h=0; h<hubItems.length && rlist.length < 300; h++){
+    var hi = hubItems[h], at = -1;
+    for(var q=0;q<rlist.length;q++) if(rlist[q].id === hi.id){ at = q; break; }
+    if(at >= 0) rlist[at] = hi;   // 幂等：同片名+主源覆盖更新
+    else { rlist.unshift(hi); added++; }
   }
   setStore('kh_vod_res', rlist.slice(0,300));
+  if(pruned){
+    c.lastPruned = pruned;
+    if(!silent) toast('已按云端清单清理 ' + pruned + ' 条已下线条目');
+  }
   /* 3. 直播频道 */
   var chs = Array.isArray(data.channels) ? data.channels : [];
   var clist = getLive();
@@ -1513,7 +1532,7 @@ setInterval(function () { try { whAutoTick(); } catch (e) { } }, 60000);
    写入本机 localStorage（kh_sites / kh_wh / kh_wh_sites），只做一次（版本标记 kh_seed_v）；
    用户随后删除不会被重新灌回。内置仓 url 留空 → whAutoTick 按 !url 跳过，不会被远程覆盖。 */
 var SEED_VER_KEY = 'kh_seed_v';
-var SEED_VER = 3;   /* 提升到 3：追加 6 个影视网站 + 22 条采集接口 */
+var SEED_VER = 4;   /* 4：内置影视仓剔除实测无效站（量子/影视天涯/影视极速/创享系 404），只留能出片单的 9 站 */
 var SEED_WH_ID = 'wh_builtin_seed';
 var SEED_WH_NAME = '内置资源仓';
 /* 内置网站（来自用户提供清单；zhaoju4 已在 BUILTIN_SITES，按 url 去重自动跳过） */
@@ -1525,30 +1544,20 @@ var SEED_SITES = [
   {name:'电影天堂3',  url:'https://www.jianwuye5.com/',  color:'#3B456B', tag:'电', cat:'影视'},
   {name:'茶杯狐',     url:'https://m.irrmj.cc/',         color:'#3B456B', tag:'茶', cat:'影视'}
 ];
-/* 内置影视仓接口（用户提供，曾实测可用；type=1 走解析器取片单） */
+/* 内置影视仓接口（2026-12-14 逐条 HTTP 实测后重建：只留能返回片单的站）
+   实测无效已剔除：量子资源 lzizy1（超时）、影视天涯 tyyszy（请求失败）、
+   影视极速 jszyapi（超时）、创享影视 ys.cxkjg.cn 及其 9 个 source 变体（全部 404）、
+   光速资源(切)（与光速资源同接口、仅多斜杠） */
 var SEED_WH_APIS = [
   ['光速资源','https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8'],
   ['虎牙采集','https://www.huyaapi.com/api.php/provide/vod/from/hym3u8'],
   ['淘片采集','https://taopianapi.com/cjapi/mc/vod/json.html'],
   ['火狐采集','https://hhzyapi.com/api.php/provide/vod/'],
-  ['量子资源','https://lzizy1.com/api.php/provide/vod/'],
   ['百度采集','https://api.apibdzy.com/api.php/provide/vod/?ac=list'],
-  ['影视天涯','http://tyyszy.com/api.php/provide/vod'],
   ['影视非凡','http://ffzy.tv/api.php/provide/vod/'],
-  ['影视极速','https://jszyapi.com/api.php/provide/vod/?ac=list'],
   ['影视建安','http://154.219.117.232:9981/jacloudapi.php/provide/vod'],
-  ['光速资源(切)','https://api.guangsuapi.com/api.php/provide/vod/'],
-  ['创享影视','https://ys.cxkjg.cn/api/provide/vod'],
-  ['金鹰','https://ys.cxkjg.cn/api/provide/vod?source=2680151544'],
-  ['闪电','https://ys.cxkjg.cn/api/provide/vod?source=3848762792'],
-  ['非凡','https://ys.cxkjg.cn/api/provide/vod?source=1840804598'],
-  ['速博','https://ys.cxkjg.cn/api/provide/vod?source=1016684692'],
-  ['HD(SN)','https://ys.cxkjg.cn/api/provide/vod?source=1208629981'],
-  ['U酷','https://ys.cxkjg.cn/api/provide/vod?source=4194624554'],
-  ['WS','https://ys.cxkjg.cn/api/provide/vod?source=4118858385'],
-  ['樱花','https://ys.cxkjg.cn/api/provide/vod?source=531717376'],
-  ['红牛','https://ys.cxkjg.cn/api/provide/vod?source=2761253814'],
-  ['光速','https://ys.cxkjg.cn/api/provide/vod?source=4247318859']
+  ['金鹰采集','https://jyzyapi.com/api.php/provide/vod/'],
+  ['非凡2','https://api.ffzyapi.com/api.php/provide/vod/']
 ];
 function khSeedBuiltin(){
   if(window.KH_STORE) return;   /* 商店变体：不灌任何内置网站/影视仓种子 */
@@ -1568,29 +1577,31 @@ function khSeedBuiltin(){
     }
     setStore('kh_sites', sites);
     /* 2) 影视仓接口：整成一个内置仓，站点结构与 normalizeWarehouse 一致 */
-    var list = getWhList(), has = false;
-    for(var k=0;k<list.length;k++) if(list[k].id === SEED_WH_ID){ has = true; break; }
-    if(!has){
-      var wh = { id:SEED_WH_ID, name:SEED_WH_NAME, url:'', enabled:true, kind:'builtin',
-                 last:Date.now(), lastOk:Date.now(), n:0, subs:0, lives:0, err:'' };
-      var rows = [], seen = {};
-      for(var m=0;m<SEED_WH_APIS.length;m++){
-        var a = SEED_WH_APIS[m], api = String(a[1]||'').trim(), uu = '';
-        try{ var u = new URL(api); uu = u.origin; }catch(e){}
-        if(!uu) continue;
-        /* 按完整 api 去重：创享多 source 是同域名不同片库源，必须全部保留 */
-        var dk = api.replace(/\/+$/, '');
-        if(seen[dk]) continue;
-        seen[dk] = 1;
-        rows.push({ name:String(a[0]).slice(0,20), url:uu, tag:String(a[0]).slice(0,1),
-          color:'#3B456B', cat:'采集', api:api, type:1, ext:'', header:'', jar:0,
-          wh:SEED_WH_ID, whName:SEED_WH_NAME });
-      }
-      wh.n = rows.length;
-      list.push(wh);
-      saveWhList(list);
-      var map = whSitesMap(); map[SEED_WH_ID] = rows; saveWhSitesMap(map);
+    var list = getWhList(), hasAt = -1;
+    for(var k=0;k<list.length;k++) if(list[k].id === SEED_WH_ID){ hasAt = k; break; }
+    var rows = [], seen = {};
+    for(var m=0;m<SEED_WH_APIS.length;m++){
+      var a = SEED_WH_APIS[m], api = String(a[1]||'').trim(), uu = '';
+      try{ var u = new URL(api); uu = u.origin; }catch(e){}
+      if(!uu) continue;
+      /* 按完整 api 去重 */
+      var dk = api.replace(/\/+$/, '');
+      if(seen[dk]) continue;
+      seen[dk] = 1;
+      rows.push({ name:String(a[0]).slice(0,20), url:uu, tag:String(a[0]).slice(0,1),
+        color:'#3B456B', cat:'采集', api:api, type:1, ext:'', header:'', jar:0,
+        wh:SEED_WH_ID, whName:SEED_WH_NAME });
     }
+    if(hasAt < 0){
+      list.push({ id:SEED_WH_ID, name:SEED_WH_NAME, url:'', enabled:true, kind:'builtin',
+                  last:Date.now(), lastOk:Date.now(), n:rows.length, subs:0, lives:0, err:'' });
+    } else {
+      /* 已装机：SEED_VER 提升时同步替换站点表，把已下线的无效站清掉 */
+      list[hasAt].n = rows.length;
+      list[hasAt].err = '';
+    }
+    saveWhList(list);
+    var map = whSitesMap(); map[SEED_WH_ID] = rows; saveWhSitesMap(map);
     setStore(SEED_VER_KEY, SEED_VER);
   }catch(e){ /* 种子失败不影响启动，用户仍可手动导入 */ }
 }
