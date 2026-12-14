@@ -1283,8 +1283,14 @@ setTimeout(requestSourceUpdate, 1200);
 })();
 pullNativeIssues();
 document.addEventListener('visibilitychange', function(){
-  if(document.hidden){ try{ if(state.movie && els.video && !els.video.paused) els.video.pause(); }catch(e){} }
-  else { pullNativeIssues(); }
+  /* 1.7.130：只在「确实可见过之后才隐藏」时暂停。ArkWeb 页面刚创建时
+     visibilityState 可能还是 hidden，旧逻辑一进后台就 pause，正好打断刚发起的
+     play() —— 红条「play() request was interrupted by a call to pause()」、
+     画面永远卡在「缓冲中…00:00」（开发端实测）。 */
+  if(document.visibilityState === 'visible'){ state.wasVisible = 1; pullNativeIssues(); return; }
+  if(state.wasVisible && state.movie && els.video && !els.video.paused){
+    try{ els.video.pause(); }catch(e){}
+  }
 });
 setTimeout(function(){ runIssueSelfCheck(false); }, 3500);
 setInterval(function(){ requestSourceUpdate(); runIssueSelfCheck(false); }, 600000);

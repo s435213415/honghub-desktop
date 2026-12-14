@@ -370,8 +370,20 @@ function playVideo(){
   els.tap.classList.remove('show');
   var p = els.video.play();
   if(p && p.catch) p.catch(function(){
-    els.tap.classList.add('show');
-    els.msg.textContent = '点一下画面中的播放按钮即可开始';
+    /* 1.7.130：play() 常被同一时刻的 pause() 打断（ArkWeb 起播/切前后台时序），
+       直接亮「点击播放」会把画面永远挡住。这里先静默重试一次，仍失败才提示。 */
+    setTimeout(function(){
+      try{
+        var p2 = els.video.play();
+        if(p2 && p2.catch) p2.catch(function(){
+          els.tap.classList.add('show');
+          els.msg.textContent = '点一下画面中的播放按钮即可开始';
+        });
+      }catch(e){
+        els.tap.classList.add('show');
+        els.msg.textContent = '点一下画面中的播放按钮即可开始';
+      }
+    }, 350);
   });
   syncPlayBtn();
 }
