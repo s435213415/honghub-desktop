@@ -454,12 +454,13 @@ function scan() {
     (r.issues || []).forEach((i) => {
       if (i.sev !== 'error') return;
       /* 指纹与前端一致：类别|错误码|页面|域名|文案前 60 字，跨设备同类问题才能聚到一起 */
-      const k = [i.kind || 'unknown', i.code || '', i.view || '', i.host || '', i.ver || '', i.plat || '', String(i.msg || '').slice(0, 60)].join('|');
+      const k = errKey(i);
       const ts = Number(i.ts || r.receivedAt || 0);
       if (wm[k] && ts <= wm[k]) return;
       const e = errMap[k] || (errMap[k] = { key: k, kind: i.kind || 'unknown', code: i.code || '',
-        host: i.host || '', ver: i.ver || '', plat: i.plat || '', n: 0 });
+        host: i.host || '', ver: i.ver || '', plat: i.plat || '', n: 0, last: 0 });
       e.n += (i.n || 1);
+      e.last = Math.max(e.last || 0, ts);
     });
   });
   const topErrors = Object.keys(errMap).map((k) => errMap[k]).sort((a, b) => b.n - a.n).slice(0, 5);
@@ -594,6 +595,12 @@ function rebuildHarmony() {
   append(QUEUE, { at: Date.now(), id: 'hap-mark', action: '下次出包自动重生成' });
   return '已自动登记适配页面重建队列（无需人工复核）';
 }
+/* 错误上报的统一指纹（2026-12-14 修复「归档了却仍每轮复检报出」）：
+   扫描与归档必须用同一个键，否则水位写进去也命中不了——历史事故是归档用了前端自带
+   的 i._fp（不含 ver/plat），扫描用七段完整键，两边永远对不上，复检连续 3 轮不归零。 */
+function errKey(i) {
+  return [i.kind || 'unknown', i.code || '', i.view || '', i.host || '', i.ver || '', i.plat || '', String(i.msg || '').slice(0, 60)].join('|');
+}
 function autoHandleReports(b) {
   const top = b._topErrors || [];
   const reports = b._reports || [];
@@ -603,7 +610,7 @@ function autoHandleReports(b) {
   reports.forEach((r) => (r.issues || []).forEach((i) => {
     const ts = Number(i.ts || r.receivedAt || 0);
     if (i.sev === 'error') maxTs = Math.max(maxTs, ts);
-    const k = i._fp || [i.kind || '', i.code || '', i.view || '', i.host || '', i.ver || '', i.plat || '', String(i.msg || '').slice(0, 60)].join('|');
+    const k = errKey(i);
     const e = fps[k] || (fps[k] = { key: k, kind: i.kind || '', code: i.code || '', host: i.host || '',
       msg: String(i.msg || '').slice(0, 80), n: 0, devices: new Set(), last: 0 });
     e.n += (i.n || 1);
@@ -612,13 +619,18 @@ function autoHandleReports(b) {
   }));
   const now = Date.now();
   const fpList = Object.keys(fps).map((k) => fps[k]).sort((x, y) => y.n - x.n).slice(0, 20);
-  /* 按指纹处置：同一指纹归档一次，后续只报新增；处置记录带设备数便于判断影响面 */
+  /* 归档记录：同一指纹记一次，带设备数便于判断影响面；水位不在这里写 */
   fpList.forEach((e) => {
-    wm[e.key] = maxTs || now;
     append(HANDLED, { at: now, fp: e.key, kind: e.kind, code: e.code, host: e.host, msg: e.msg,
       n: e.n, devices: e.devices.size, last: e.last, action: '按指纹归档，后续只报新增' });
   });
-  top.forEach((e) => { if (!wm[e.kind]) wm[e.kind] = maxTs || now; });
+  /* 水位只按「本轮扫描真的报出来的指纹」写，且键与 scan 完全一致：
+     历史上这里遍历全量历史 issue 取 n 最大者写水位，结果写进去的是 category/旧版号，
+     而 scan 报的是 home/新版号，两条永远对不上，复检连续 3 轮不归零。 */
+  top.forEach((e) => {
+    if (!e.key) return;
+    wm[e.key] = Math.max(Number(e.last) || 0, Number(wm[e.key]) || 0, now);
+  });
   fs.writeFileSync(WM, JSON.stringify(wm, null, 2) + '\n');
   /* 闭环率：已归档指纹 / 观测到的指纹总数 */
   let closure = { at: now, observed: 0, archived: 0, rate: 0 };
