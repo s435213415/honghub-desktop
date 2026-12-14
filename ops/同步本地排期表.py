@@ -1,101 +1,194 @@
-import sys, os, shutil, hashlib
-from copy import copy
-from openpyxl import load_workbook
+#!/usr/bin/env python3
+"""同步本地排期表.py
 
-SRC = r"C:\Users\admin\Desktop\鸿汇影项目\排期与产品\鸿汇影·未来立项排期_2026-12-13.xlsx"
-BACKUPS = [
-    r"D:\USB盘备份_20261211\鸿汇影\03_文档\01_排期与计划\鸿汇影·未来立项排期_2026-12-13.xlsx",
-    r"D:\C盘迁移\工程归档\鸿汇影项目\鸿汇影项目\排期与产品\鸿汇影·未来立项排期_2026-12-13.xlsx",
+用途：把飞书排期表导出为 xlsx，并同步到桌面 / D 盘 / 工程的 6 处副本。
+用法：python 同步本地排期表.py
+
+说明：2026-12-14 改写。旧版是把过期行硬编码进 xlsx 的补丁脚本（E1「未实测」、E2「未达成」等旧结论会被写回），已废弃。
+      现在改为「飞书原生导出 → 内容签名比对 → 仅在内容变化时备份旧版并覆盖」，源只有飞书一处。
+      比对用「单元格值签名」而不是文件字节哈希：同一份内容两次导出，xlsx 字节会因生成时间戳不同而变，字节比对会误判为有变化并重复备份。
+"""
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from datetime import datetime
+
+URL = "https://feishu.doubao.com/sheets/YI8psnbzqh32RNtQOsAcxCkOnHd"
+NAME = "鸿汇影·未来立项排期_2026-12-13.xlsx"
+
+HERE = os.path.dirname(os.path.abspath(__file__))          # ...\鸿汇影项目\工具
+PROJ = os.path.dirname(HERE)                                # ...\鸿汇影项目
+EXPORT = os.path.join(HERE, "_导出_" + NAME)
+
+REQUIRED_SHEETS = ["立项排期总表", "闸门现状", "执行排班_一次性"]
+
+TARGETS = [
+    os.path.join(PROJ, "排期与产品", NAME),
+    os.path.join(PROJ, "文档", "当前版本", NAME),
+    os.path.join(r"D:\USB盘备份_20261211\鸿汇影\03_文档\01_排期与计划", NAME),
+    os.path.join(r"D:\USB盘备份_20261211\鸿汇影\03_文档\当前版本", NAME),
+    os.path.join(r"D:\USB盘备份_20261211\鸿汇影\01_源码\honghub-src\docs\当前版本", NAME),
+    os.path.join(r"C:\Users\admin\WorkBuddy\2026-11-15-18-33-52\HongHub-Desktop\docs\当前版本", NAME),
 ]
 
-ROWS = [
-    ["【新增】对外分发出口闸 — 六条全绿才允许外发",
-     "六条全绿之前一律不外发：不做 /pair 配对链接、不开自动更新、不清理商店版、不接第二个人",
-     "自用测试中（2026-12-13 起）",
-     "自测工具：鸿汇影项目\\工具\\自测-启动中枢.ps1、自测-部署设备.ps1",
-     "仅本人设备自测"],
-    ["E1 播放主线稳",
-     "真机连续看片 ≥30 分钟不崩、不白屏、不卡死；中途切清晰度 1 次、拖进度 2 次",
-     "未实测",
-     "com.honghub.harmony 已装机启动、无白屏、UI 完整渲染；一键部署脚本可复现，30 分钟连播尚未做",
-     "进入下一轮真机功能验证"],
-    ["E2 配置零手输",
-     "新设备装上即可用，不要求用户手输 IP 与口令",
-     "未达成（现为手填地址＋口令）",
-     "客户端设置页需手填「中枢地址」「局域网访问口令」；真机上拼音输入法会把 http:// 转成中文，键盘弹起还会顶偏按钮",
-     "允许给第二个人装机"],
-    ["E3 版本号唯一",
-     "关于页、UA、package.json 三处版本号一致",
-     "未达成（三处不一致）",
-     "关于页 v1.7.116（版号 1000235）、UA 自称 v1.7.121-desktop、package.json 为 1.7.121",
-     "允许对外出现版本号"],
-    ["E4 更新可自证",
-     "设备端能自己发现新版并安装成功",
-     "未达成",
-     "manifest.json 中 hapAutoInstall=false；/api/releases 未接入客户端流程，现在只能手动 hdc 装包",
-     "允许对外说「有新版本」"],
-    ["E5 报错能自证",
-     "出错时给出具体原因，而不是「重试 2 次仍失败」",
-     "未达成",
-     "app/kh-p2.js 的 khP2Retry 把真实原因收进 err.attempts 未透出；本次真机联调就是被这条挡住定位",
-     "允许让非本人排查问题"],
-    ["E6 环境可重建",
-     "换一台电脑能照文档从零装出同版本包",
-     "部分通过",
-     "node 22.23 / python 3.13 / SDK 26.0.1 齐备，文档在；未实跑从零重建，ffmpeg、ffprobe 仍未入 PATH",
-     "允许交付源码或工程"],
-]
 
-if not os.path.exists(SRC):
-    print("MISSING", SRC); sys.exit(1)
-
-wb = load_workbook(SRC)
-if "闸门现状" not in wb.sheetnames:
-    print("NO SHEET 闸门现状", wb.sheetnames); sys.exit(1)
-ws = wb["闸门现状"]
-
-# 幂等：已写过出口闸就不重复追加
-already = any((ws.cell(row=r, column=1).value or "").__str__().startswith("E1 ") for r in range(1, ws.max_row + 1))
-if already:
-    print("SKIP already synced")
-else:
-    last = 0
-    for r in range(1, ws.max_row + 1):
-        if ws.cell(row=r, column=1).value not in (None, ""):
-            last = r
-    style_src = last  # 以最后一条已有闸门行为样式模板
-    start = last + 1
-    for i, row in enumerate(ROWS):
-        r = start + i
-        for c, val in enumerate(row, start=1):
-            cell = ws.cell(row=r, column=c, value=val)
-            src = ws.cell(row=style_src, column=c)
-            cell._style = copy(src._style)
-            if src.has_style:
-                cell.alignment = copy(src.alignment)
-        ws.row_dimensions[r].height = None
-    # 分区标题行加粗
-    for c in range(1, 6):
-        cell = ws.cell(row=start, column=c)
-        f = copy(cell.font)
-        f.bold = True
-        cell.font = f
-    print("WROTE rows", start, "-", start + len(ROWS) - 1, "style_from", style_src)
-
-wb.save(SRC)
-print("SAVED", SRC)
-
-def sha(p):
+def sha_bytes(path):
     h = hashlib.sha256()
-    with open(p, "rb") as f:
+    with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    return h.hexdigest()[:16]
+    return h.hexdigest()
 
-print("MAIN", sha(SRC))
-for b in BACKUPS:
-    d = os.path.dirname(b)
-    if not os.path.exists(d):
-        print("BACKUP_DIR_MISSING", d); continue
-    shutil.copy2(SRC, b)
-    print("COPIED", b, sha(b))
+
+def _xml_unescape(s):
+    return (s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+             .replace("&apos;", "'").replace("&amp;", "&"))
+
+
+def content_signature(path):
+    """按「子表名 + 单元格坐标 + 值」计算内容签名，忽略样式与文件字节差异。"""
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            xml = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
+            for si in re.findall(r"<si>(.*?)</si>", xml, re.S):
+                shared.append(_xml_unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", si, re.S))))
+        wb = z.read("xl/workbook.xml").decode("utf-8", "replace")
+        rels = z.read("xl/_rels/workbook.xml.rels").decode("utf-8", "replace")
+        relmap = {}
+        for m in re.finditer(r"<Relationship\b[^>]*>", rels):
+            tag = m.group(0)
+            rid = re.search(r'Id="([^"]+)"', tag)
+            tgt = re.search(r'Target="([^"]+)"', tag)
+            if rid and tgt:
+                relmap[rid.group(1)] = tgt.group(1)
+        entries = re.findall(r"<sheet\b[^>]*>", wb)
+        sig = hashlib.sha256()
+        for ent in entries:
+            nm = re.search(r'name="([^"]+)"', ent)
+            rid = re.search(r'r:id="([^"]+)"', ent)
+            if not (nm and rid):
+                continue
+            sheet_name = _xml_unescape(nm.group(1))
+            target = relmap.get(rid.group(1), "")
+            part = "xl/" + target.lstrip("/").replace("xl/", "")
+            if part not in names:
+                continue
+            xml = z.read(part).decode("utf-8", "replace")
+            sig.update(("S|" + sheet_name + "\n").encode("utf-8"))
+            for cm in re.finditer(r"<c\b[^>]*?(?:/>|>.*?</c>)", xml, re.S):
+                frag = cm.group(0)
+                ref = re.search(r'r="([^"]+)"', frag)
+                if not ref:
+                    continue
+                typ = re.search(r't="([^"]+)"', frag)
+                t = typ.group(1) if typ else "n"
+                if t == "s":
+                    vm = re.search(r"<v>(\d+)</v>", frag)
+                    val = shared[int(vm.group(1))] if vm and int(vm.group(1)) < len(shared) else ""
+                elif t == "inlineStr":
+                    val = _xml_unescape("".join(re.findall(r"<t[^>]*>(.*?)</t>", frag, re.S)))
+                else:
+                    vm = re.search(r"<v>(.*?)</v>", frag, re.S)
+                    val = _xml_unescape(vm.group(1)) if vm else ""
+                sig.update(("C|%s|%s\n" % (ref.group(1), val)).encode("utf-8"))
+        return sig.hexdigest()
+
+
+def sheets_in(path):
+    with zipfile.ZipFile(path) as z:
+        wb = z.read("xl/workbook.xml").decode("utf-8")
+    return [_xml_unescape(n) for n in re.findall(r'<sheet[^>]*name="([^"]+)"', wb)]
+
+
+def _is_xlsx(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(2) == b"PK"
+    except Exception:
+        return False
+
+
+def export_from_feishu(attempts=3):
+    exe = shutil.which("lark-cli")
+    if not exe:
+        print("[FAIL] 找不到 lark-cli，请先确认它在 PATH 中")
+        return False
+    rel = "./" + os.path.basename(EXPORT)  # lark-cli 的 --output-path 只接受 cwd 内相对路径
+    for i in range(1, attempts + 1):
+        if os.path.exists(EXPORT):
+            os.remove(EXPORT)
+        r = subprocess.run(
+            [exe, "sheets", "+workbook-export", "--url", URL, "--output-path", rel],
+            cwd=HERE, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        # 取 token 失败时 lark-cli 会把错误文本写进 output-path，必须按 PK 头校验真伪
+        if r.returncode == 0 and os.path.exists(EXPORT) and _is_xlsx(EXPORT):
+            return True
+        msg = (r.stderr or r.stdout or "").strip()
+        if not msg and os.path.exists(EXPORT) and not _is_xlsx(EXPORT):
+            try:
+                with open(EXPORT, "r", encoding="utf-8", errors="replace") as f:
+                    msg = f.read().strip()
+            except Exception:
+                pass
+        if os.path.exists(EXPORT) and not _is_xlsx(EXPORT):
+            os.remove(EXPORT)
+        print("[重试 %d/%d] 导出失败：%s" % (i, attempts, msg.replace("\n", " ")[:300]))
+        if i < attempts:
+            time.sleep(3)
+    return False
+
+
+def main():
+    print("== 同步本地排期表 ==")
+    print("源：飞书工作簿（唯一真源）")
+
+    if not export_from_feishu():
+        sys.exit(1)
+
+    sheets = sheets_in(EXPORT)
+    missing = [s for s in REQUIRED_SHEETS if s not in sheets]
+    if missing:
+        print("[FAIL] 导出缺少关键子表：", "、".join(missing))
+        print("        实际子表：", "、".join(sheets))
+        sys.exit(1)
+    print("子表校验通过（%d 张）：%s" % (len(sheets), "、".join(sheets)))
+
+    sig_new = content_signature(EXPORT)
+    print("内容签名：%s    体积：%.1f KB" % (sig_new[:12], os.path.getsize(EXPORT) / 1024))
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    changed = 0
+    for t in TARGETS:
+        d = os.path.dirname(t)
+        if not os.path.isdir(d):
+            print("  [跳过] 目录不存在：%s" % d)
+            continue
+        if os.path.exists(t):
+            if content_signature(t) == sig_new:
+                print("  [内容已一致] %s" % t)
+                continue
+            bak = os.path.join(d, "_bak-%s_%s" % (stamp, NAME))
+            shutil.copy2(t, bak)
+            print("  [备份旧版] %s" % os.path.basename(bak))
+        shutil.copy2(EXPORT, t)
+        ok = content_signature(t) == sig_new
+        print("  [%s] %s" % ("写入" if ok else "校验失败", t))
+        changed += 1
+
+    os.remove(EXPORT)
+    print("== 完成：更新 %d 处 ==" % changed)
+    if changed == 0:
+        print("   飞书表与本地副本内容一致，未产生任何改动。")
+
+
+if __name__ == "__main__":
+    main()
