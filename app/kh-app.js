@@ -1320,7 +1320,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000244;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000245;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
@@ -1348,7 +1348,7 @@ function khInstallUpdate() {
   if (!pre.ok) { khUpgradeSetStage('failed', pre.reason, {failKind: pre.kind}); toast('⚠️ ' + pre.reason); return; }
   /* 1.7.86：设置里开了「静默装」就用静默通道 —— 服务端下包+校验后把绝对路径交回，主进程退出自身、/S 覆盖、自动重开。
      免安装 zip 目录会被主进程拒绝（目录里没有卸载程序），这里如实提示并改回弹向导。 */
-  var silent = (Number(getStore('kh_silent_install', 0)) === 1) && !!window.khUpdater;
+  var silent = (Number(getStore('kh_silent_install', 1)) === 1) && !!window.khUpdater;
   var msg = silent
     ? '将校验最新安装包后静默覆盖安装：\n· 应用会自动关闭，约 10 秒后重新打开；\n· 同目录覆盖，数据与设置保留，无需先卸载；\n· 免安装版目录会自动拒绝并改回弹向导。\n继续吗？'
     : '将校验最新安装包并以「覆盖安装」方式更新：\n· 无需先卸载当前版本，也无需手动删除任何文件；\n· 同目录覆盖安装，你的数据与设置都会保留；\n· 若提示程序被占用，请先退出本应用再继续。\n继续吗？';
@@ -1499,8 +1499,11 @@ function khRenderTools() {
         'background:#262B3B;color:#E7ECF5;cursor:pointer">打开</button></div>';
     }).join('') || '<div style="color:#9AA6C4">暂无扩展功能（在 server/features 增加即可在线生效）</div>';
     var fv = window.KH_FEATURE_VERSION;
-    var vTip = fv ? '<div style="color:#8A8FA3;font-size:11px;margin:-4px 0 8px">功能 v' + esc(fv.versionName || '-') +
-      ' · ' + esc(fv.count) + ' 项' + (fv.inSync ? ' · 已随发版同步' : ' · 清单有改动，待发版') + '</div>' : '';
+    /* 版本号一律跟本机包走；中枢下发的是功能清单版本，可能比包旧，不能拿来当包版本显示 */
+    var pkgv = (typeof khLocalVer === 'function' ? khLocalVer() : '') || (fv && fv.versionName) || '';
+    var fcount = fv ? fv.count : ((window.KH_FEATURES || []).length);
+    var vTip = '<div style="color:#8A8FA3;font-size:11px;margin:-4px 0 8px">包 v' + esc(pkgv || '-') +
+      ' · 功能 ' + esc(fcount) + ' 项' + (fv && fv.inSync ? ' · 已随发版同步' : (fv ? ' · 清单有改动，待发版' : '')) + '</div>';
     var dp = window.KH_DELIVERY_PLAN;
     var dTip = dp ? '<div style="color:#7FD1A6;font-size:11px;margin:-2px 0 8px">🌐 所有包不限设备 · ' +
       esc(dp.memoryTier) + ' 内存档 · ' + esc(dp.channel) + ' 通道 · 内容自动最新 v' +
@@ -1692,7 +1695,7 @@ function khFeatureUpdateCheck() {
         /* 自动升级（设置页开启后）：静默下载 + SHA256 校验 + 启动安装向导；
            同一版本只试一次，失败不重试（kh_update_tried 记录），安装本身仍需在向导里确认 */
         var auto = false, tried = '';
-        try { auto = getStore('kh_auto_update', 0) === 1; tried = String(localStorage.getItem('kh_update_tried') || ''); } catch (e) {}
+        try { auto = getStore('kh_auto_update', 1) === 1; tried = String(localStorage.getItem('kh_update_tried') || ''); } catch (e) {}
         if (auto && tried !== String(lat.versionCode)) {
           try { localStorage.setItem('kh_update_tried', String(lat.versionCode)); } catch (e) {}
           try { khMarkUpgradeAttempt('auto'); } catch (e) {}
@@ -1705,9 +1708,31 @@ function khFeatureUpdateCheck() {
             toast('自动升级：正在下载 v' + lat.versionName + ' 并校验（失败不重试）…');
             khUpgradeSetStage('verify', '自动升级：正在下载并校验 v' + lat.versionName + '…', {channel:'auto'});
             var autoFallback = lat && (lat.downloadPage || lat.downloadUrl || lat.hapUrl);
-            khFetch('/api/update/install', { method: 'POST', cache: 'no-store' })
+            var autoSilent = (Number(getStore('kh_silent_install', 1)) === 1) && !!window.khUpdater;
+            khFetch('/api/update/install', {
+              method: 'POST', cache: 'no-store',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ silent: autoSilent })
+            })
               .then(function (r) { return r.json(); })
               .then(function (x) {
+                /* 静默通道：服务端下包 + SHA256 校验 → 主进程退出自身、/S 覆盖、自动重开。
+                   免安装目录会被拒绝，此时自动落回安装向导分支。 */
+                if (x && x.ok && x.silent && x.absPath && window.khUpdater) {
+                  khUpgradeSetStage('done', '自动升级：校验通过，正在静默安装 v' + (x.version || '') + '，应用会自动重开', {channel:'auto'});
+                  try { toast('✅ 校验通过，正在静默安装 v' + (x.version || '') + '，应用会自动重开'); } catch (e6) {}
+                  window.khUpdater.installSilent({ file: x.absPath }).then(function (r2) {
+                    if (r2 && r2.ok) return;
+                    setStore('kh_silent_install', 0);
+                    var why2 = (r2 && r2.reason) || '静默安装未执行';
+                    khUpgradeSetStage('failed', why2, {channel:'auto', failKind:'silent'});
+                    try { toast('⚠️ ' + why2 + '，已改回弹向导，请再点一次更新横幅'); } catch (e7) {}
+                  }).catch(function (e8) {
+                    setStore('kh_silent_install', 0);
+                    khUpgradeSetStage('failed', '静默安装调用失败：' + ((e8 && e8.message) || e8), {channel:'auto', failKind:'silent'});
+                  });
+                  return;
+                }
                 if (x && x.ok) {
                   khUpgradeSetStage('done', '安装向导已启动（v' + (x.version || '') + ' · ' + (x.verified === 'sha256' ? 'SHA256 校验通过' : '体积校验通过') + '）', {channel:'auto'});
                   toast('✅ 安装向导已启动（v' + (x.version || '') + ' · ' + (x.verified === 'sha256' ? 'SHA256 校验通过' : '体积校验通过') + '），请在向导里确认');
@@ -3560,7 +3585,7 @@ function khBindSettings(){
   }
   /* 版本与升级 / 显示与辅助：回填当前值并拉归档列表 */
   var au = byId('khAutoUpd'); if(au) au.value = String(getStore('kh_auto_update', 0));
-  var silEl = byId('khSilentIns'); if(silEl) silEl.value = String(getStore('kh_silent_install', 0) === 1 ? 1 : 0);
+  var silEl = byId('khSilentIns'); if(silEl) silEl.value = String(getStore('kh_silent_install', 1) === 1 ? 1 : 0);
   var ns = byId('khNightSel'); if(ns) ns.value = String(getStore('kh_night', 0));
   var ss = byId('khSeniorSel'); if(ss) ss.value = String(getStore('kh_senior', 0));
   var asSel = byId('khAutostartSel');
@@ -3629,6 +3654,25 @@ function khBindSettings(){
    客户装完包后不需要等任何“运维动作”，打开就是云端最新；
    定时再同步一次，源修好后下一次打开即生效。 */
 window.KH_SERVICE = window.KH_SERVICE || {};
+/* 本机包版本以包内 index.html 内嵌清单（KH_RELEASE）为准，先落到 KH_SERVICE.release；
+   后续中枢 /health 的 release 只存 hubRelease，不再覆盖本机版本。 */
+/* 本机包版本三源优先级：启动时对包内清单打的快照（KH_PKG_VER，不会被云端下发覆盖）
+   → 设备端原生注入的 appVersion → KH_SERVICE.release。
+   中枢 /health 与 /api/manifest 的 release 一律只进 hubRelease / KH_CLOUD_RELEASE。 */
+window.KH_PKG_VER = (function(){
+  try{ return (window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || ''; }catch(e){ return ''; }
+})();
+function khLocalVer(){
+  try{ if(window.KH_PKG_VER) return String(window.KH_PKG_VER); }catch(e){}
+  try{ var d = window.KH_DEVICE; if(d && d.appVersion) return String(d.appVersion); }catch(e){}
+  var s = (window.KH_SERVICE || {}).release;
+  return (s && s.versionName) ? String(s.versionName) : '';
+}
+try{
+  if(!window.KH_SERVICE.release && window.KH_RELEASE && window.KH_RELEASE.latest){
+    window.KH_SERVICE.release = window.KH_RELEASE.latest;
+  }
+}catch(e){}
 window.KH_ISSUES = window.KH_ISSUES || null;
 /* 启动云端拉取失败态（P2-B05）：按来源记录失败，页面顶部给独立失败条 + 重试按钮；
    失败时回退本机/内置基线，不编造假在线数据。成功后对应失败项自动消除。 */
@@ -3652,13 +3696,28 @@ function bootBannerHtml(){
 }
 function khBootSync(force){
   if(!window.fetch) return;
+  /* 片库同步进行中：分类页据此显示骨架屏，而不是甩一句「暂无片源」。
+     6 秒兜底，任何情况下都不会一直卡在骨架态。 */
+  try{
+    window.KH_BOOT = window.KH_BOOT || { errors: {} };
+    window.KH_BOOT.syncing = true;
+    window.KH_BOOT.startedAt = Date.now();
+    setTimeout(function(){
+      try{
+        if(!window.KH_BOOT) return;
+        window.KH_BOOT.syncing = false;
+        if(state && state.view === 'category') render();
+      }catch(e){}
+    }, 6000);
+  }catch(e){}
   try{
     khFetch('/health', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(h){
       if(!h || !h.ok) return;
       window.KH_SERVICE = Object.assign(window.KH_SERVICE || {}, {
-        buildId: h.buildId || '', devMode: !!h.devMode, sourcesV: h.manifest,
-        release: h.release || (window.KH_SERVICE || {}).release
+        devMode: !!h.devMode, sourcesV: h.manifest,
+        hubRelease: h.release || null, hubBuildId: h.buildId || ''
       });
+      try{ window.KH_BOOT.syncing = false; }catch(e0){}
       bootOk('health');
       if(state.view === 'settings') render();
     }).catch(function(e){ bootErr('health', e && e.message || e); });
@@ -3667,7 +3726,7 @@ function khBootSync(force){
     khFetch('/api/manifest', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(m){
       if(!m) return;
       window.KH_SERVICE = window.KH_SERVICE || {};
-      if(m.buildId) window.KH_SERVICE.buildId = m.buildId;
+      if(m.buildId) window.KH_SERVICE.hubBuildId = m.buildId;
       if(m.release && typeof window.__khSetRelease === 'function'){ try{ window.__khSetRelease(JSON.stringify(m.release)); }catch(e){} }
       if(m.sources){
         window.__khApplySources(JSON.stringify(m.sources));
@@ -3803,7 +3862,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.130-desktop', appCode: 1000244
+      densityDPI: 96, appVersion: '1.7.131-desktop', appCode: 1000245
     });
   } catch (e) {}
   function deskUpdate() {
@@ -4764,7 +4823,7 @@ function khLanToggle(){
 }
 function khUpdateCheck(){
   if(window.KH_STORE){ try{ toast('商店版由应用市场统一更新'); }catch(e){} return; }
-  var cur = ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || '');
+  var cur = khLocalVer();
   var out = { at: Date.now(), cur: cur, latest: '', state: 'checking', msg: '正在检查…' };
   setStore('kh_update_check', out);
   if(state.view === 'settings') render();
@@ -4781,7 +4840,9 @@ function khUpdateCheck(){
       var latest = rel.versionName || '';
       if(!latest){ finish('ok', '中枢没有返回版本信息（可能未接中枢）', ''); return; }
       var newer = !!(cur && latest && latest !== cur);
-      finish('ok', newer ? ('有新版：' + latest + '（当前 ' + cur + '）') : ('已是最新：' + latest), latest);
+      finish('ok', newer
+        ? ('发现新版：中枢 v' + latest + '（本机 v' + cur + '）')
+        : ('已是最新：本机 v' + (cur || latest) + ' · 中枢 v' + latest), latest);
     }).catch(function(e){
       finish('fail', '检查失败：' + ((e && e.message) || '中枢不可达'), '');
     });

@@ -403,7 +403,10 @@ try {
      store 只是附加变体，产物留在 dist/client 带 -store 后缀即可。 */
   if (EDITION === 'A') {
     fs.copyFileSync(dest, path.join(DIST, setupName));
-    fs.copyFileSync(zipPath, path.join(DIST, '鸿汇影桌面版 Setup ' + VER + SUFFIX + '.zip'));
+    /* 1.7.131：dist 根的免安装别名改成正式口径「鸿汇影免安装 <ver>.zip」。
+       过去叫「鸿汇影桌面版 Setup <ver>.zip」，只差一个后缀就和安装包混淆，
+       发版和交付时极易把免安装包当成 Setup（1.7.130 已错贴过一次）。 */
+    fs.copyFileSync(zipPath, path.join(DIST, '鸿汇影免安装 ' + VER + SUFFIX + '.zip'));
     const stamp = clientStamp.write(DIST, ARCH, VER, dest, zipPath);
     log('[5/5] 客户版指纹已写：dist/client/.client-build-' + ARCH + '.json（Setup ' +
         stamp.setup.size + ' B · ' + String(stamp.setup.sha256).slice(0, 12) + '…' +

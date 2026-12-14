@@ -206,7 +206,11 @@ function buildPortableZip() {
   if (process.argv.includes('--skip-zip')) { console.log('  --skip-zip：跳过免安装包（由一键流水线统一补打）'); return; }
   const ver = pkgVersion();
   const unpacked = path.join(DIST, 'win-unpacked');
-  const zip = path.join(DIST, '鸿汇影桌面版 Setup ' + ver + '.zip');
+  /* 1.7.131 命名对齐：这里打的是「开发端」win-unpacked，过去却命名成
+     「鸿汇影桌面版 Setup <ver>.zip」，与客户版 Setup 安装包只差后缀，
+     发版时极易被当成客户免安装包（实测 1.7.130 就错贴过一次）。
+     改成带「开发端」口径的名字，客户免安装包只由 build-client-exe 产出。 */
+  const zip = path.join(DIST, '鸿汇影免安装 ' + ver + '（开发端）.zip');
   if (!fs.existsSync(unpacked)) { console.warn('  win-unpacked 不存在，跳过免安装包'); return; }
   if (fs.existsSync(zip)) fs.unlinkSync(zip);
   let ok = false;

@@ -67,9 +67,16 @@ const rel = JSON.parse(fs.readFileSync(path.join(DIST, 'release.json'), 'utf8'))
 /* dist 根同时躺着 x64 与 arm64 两个同名 zip，readdir 顺序不保证：
    以前这里会随机取到 -arm64.zip 当 x64 免安装包，导致文档、公网 bin 的尺寸/哈希全是 arm64 的值。
    这里明确排除 arm64，并优先「鸿汇影免安装 VER.zip」。 */
-const zipName = fs.readdirSync(DIST).find((f) =>
-  f.endsWith('.zip') && f.includes(VER) && !/arm64/i.test(f)) ||
-  fs.readdirSync(DIST).find((f) => f.endsWith('.zip') && f.includes(VER));
+/* 1.7.131：免安装包选源优先认「客户版」目录里的正式命名
+   dist/client/鸿汇影免安装 <ver>.zip；dist 根只放开发端免安装包（名字带「开发端」），
+   绝不能拿来当客户包发布。 */
+const clientZipName = '鸿汇影免安装 ' + VER + '.zip';
+const clientZipPath = path.join(DIST, 'client', clientZipName);
+const zipName = fs.existsSync(clientZipPath)
+  ? path.join('client', clientZipName)
+  : (fs.readdirSync(DIST).find((f) =>
+      f.endsWith('.zip') && f.includes(VER) && !/arm64|开发端/i.test(f)) ||
+    fs.readdirSync(DIST).find((f) => f.endsWith('.zip') && f.includes(VER)));
 if (!zipName) throw new Error('找不到 v' + VER + ' 的免安装 zip');
 
 const SRC = {
@@ -319,8 +326,8 @@ if (!NO_DESKTOP) {
     ...(arm64Setup ? ['  Windows ARM64（骁龙本 / Windows on ARM）：装「鸿汇影桌面版 Setup ' + VER + '-arm64.exe」；',
       '    免安装用「鸿汇影免安装 ' + VER + '-arm64.zip」。'] : []),
     '  深开鸿 / OpenHarmony：装「HongHubMovie.hap」（应用市场直装，或 hdc install）。',
-    '  「鸿汇影桌面版 Setup ' + VER + '.zip」（含 -arm64 版同名 zip）是免安装包的别名，',
-    '  内容与对应免安装 zip 完全相同，下一个即可。',
+    '  「鸿汇影免安装 ' + VER + '.zip」（含 -arm64 版同名 zip）就是免安装包本体，',
+    '  解压即用、无需安装，与 Setup 是两种交付形态。',
     '',
     '二、文件与校验值（SHA-256）',
     '  鸿汇影桌面版 Setup ' + VER + '.exe',

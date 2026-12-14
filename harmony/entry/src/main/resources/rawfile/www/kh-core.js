@@ -332,7 +332,7 @@ var KH_CFG_REG = [
   { g: '通知与启动', k: 'kh_close_act', n: '关窗口行为', t: 'text', d: 'tray', h: 'tray / min / quit' },
   { g: '通知与启动', k: 'kh_autostart', n: '开机自启', t: 'bool', d: 0 },
   { g: '通知与启动', k: 'kh_auto_update', n: '自动更新', t: 'bool', d: 1 },
-  { g: '通知与启动', k: 'kh_silent_install', n: '静默安装', t: 'bool', d: 0 },
+  { g: '通知与启动', k: 'kh_silent_install', n: '静默安装', t: 'bool', d: 1 },
   { g: '儿童', k: 'kh_kid', n: '儿童模式', t: 'bool', d: 0 },
   { g: '儿童', k: 'kh_kid_pin', n: '家长 PIN', t: 'text', d: '', max: 4 },
   { g: '儿童', k: 'kh_kid_min', n: '时长上限(分)', t: 'num', d: 0, min: 0, max: 720 },
@@ -1238,19 +1238,42 @@ function poster(m, kw){
   (movieAllDead(m) ? '<div class="badge" style="left:auto;right:8px;background:#7A2323" title="本机探测：全部线路连不上">⚠ 线路不可用</div>' : '') +
       '<div class="play-badge">▶</div>' +
       '<div class="ptitle">' + highlight(esc(m.title), kw) + '</div>' +
-      '<div class="psub">' + esc(m.subtitle) + '</div>' +
+      ((m.subtitle && String(m.subtitle) !== String(m.title)) ? '<div class="psub">' + esc(m.subtitle) + '</div>' : '') +
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
     '<div class="card-meta"><div class="t">' + highlight(esc(m.title), kw) + '</div>' +
-    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (m.own ? ' · 自建' : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
+    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
   return html;
 }
+/* 片库同步中判定 + 骨架屏：进入分类页时若还在拉清单，先给占位卡，避免「暂无片源」误判 */
+function khBootPending(){
+  try{ return !!(window.KH_BOOT && window.KH_BOOT.syncing); }catch(e){ return false; }
+}
+function khSkeletonCards(n){
+  var card = '<div class="card" style="pointer-events:none">' +
+    '<div class="poster" style="background:#1B1F2A;position:relative;overflow:hidden">' +
+      '<div style="position:absolute;left:10px;right:10px;top:10px;bottom:26px;border-radius:12px;' +
+      'background:linear-gradient(150deg,#262B39,#1D212B)"></div></div>' +
+    '<div class="card-meta"><div class="t" style="height:12px;width:72%;background:#272C39;border-radius:6px"></div>' +
+      '<div class="s" style="height:10px;width:46%;background:#232734;border-radius:6px;margin-top:6px"></div></div></div>';
+  var out = '';
+  for(var i=0;i<(n||8);i++) out += card;
+  return '<div class="grid">' + out + '</div>';
+}
 function cardsHtml(list, grid, kw){
   if(!list.length) return '<div class="empty"><span class="ico">🎬</span>这里还没有内容，去首页挑一部吧</div>';
-  var body = '';
-  for(var i=0;i<list.length;i++) body += poster(list[i], kw);
+  var body = '', seen = {};
+  /* 同一部片在「推荐 + 分类 + 仓站」合并后可能被传进来两次，这里按 id 去重，
+     避免同屏出现两张一模一样的卡片。 */
+  for(var i=0;i<list.length;i++){
+    var m = list[i];
+    var key = String((m && m.id) || (m && m.title) || ('#' + i));
+    if(seen[key]) continue;
+    seen[key] = 1;
+    body += poster(m, kw);
+  }
   return grid ? '<div class="grid">' + body + '</div>' : '<div class="row">' + body + '</div>';
 }
 function siteItem(s, index, builtin){
@@ -1772,10 +1795,15 @@ function render(){
     }
     list = khRecentFirst(list);
     if(!list.length){
-      html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」暂无片源<br>' +
-        '这个分类走平台官方入口观看，或把你自己的直链加到「资源」页</div>' +
-        '<div class="chips"><button class="chip" data-act="view" data-view="sites">🌐 平台入口看「' + esc(state.category) + '」</button>' +
-        '<button class="chip" data-act="view" data-view="resources">📦 添加自己的片源</button></div>';
+      if(khBootPending()){
+        html += '<div class="section-head" style="margin-top:4px"><h2>正在同步片库…</h2>' +
+          '<span>本地缓存优先，同步完自动刷新</span></div>' + khSkeletonCards(8);
+      } else {
+        html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」暂无片源<br>' +
+          '这个分类走平台官方入口观看，或把你自己的直链加到「资源」页</div>' +
+          '<div class="chips"><button class="chip" data-act="view" data-view="sites">🌐 平台入口看「' + esc(state.category) + '」</button>' +
+          '<button class="chip" data-act="view" data-view="resources">📦 添加自己的片源</button></div>';
+      }
     } else html += cardsHtml(list, true);
   } else if(state.view === 'search'){
     var res = kw ? allMovies().filter(function(m){
@@ -1817,7 +1845,12 @@ function render(){
         }
       }catch(e1){}
     }
-    var offlineNow = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    /* 离线判定只认「真实请求失败」：navigator.onLine 在 ArkWeb / Electron 下不可靠，
+       表现是明明在线却提示「本机当前离线」。这里必须同时满足两个条件才认定离线：
+       系统网络标志为断 + 本次启动同步确实失败（KH_BOOT.errors 里有 health 或 sources）。 */
+    var bootErrs = (window.KH_BOOT && window.KH_BOOT.errors) || {};
+    var syncFailed = !!(bootErrs.health || bootErrs.sources);
+    var offlineNow = (typeof navigator !== 'undefined' && navigator.onLine === false) && syncFailed;
     var _searchChips = _searchCats.length > 1 ? '<div class="chips">' +
       '<button class="chip ' + (!state.searchCat ? 'on' : '') + '" data-act="search-cat" data-cat="">全部</button>' +
       _searchCats.map(function(c){ return '<button class="chip ' + (state.searchCat === c ? 'on' : '') + '" data-act="search-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') +
