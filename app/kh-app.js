@@ -1333,12 +1333,12 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000253;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000254;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.139')
+  || (window.KH_VERSION_NAME || '1.7.140')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -3663,6 +3663,11 @@ function khBindSettings(){
       }
     }).catch(function(e){ toast('导出失败：' + (e && e.message || e)); });
   };
+  /* 1.7.140：复制现场文本——客户在微信里粘贴一段话就能把现场带回来，不用传文件 */
+  var cx = byId('khSetCtx');
+  if(cx) cx.onclick = function(){
+    try{ khCtxCopy({}); }catch(e){ toast('生成现场文本失败：' + (e && e.message || e)); }
+  };
   var sv = byId('khSetTokenSave');
   if(sv) sv.onclick = function(){
     var el = byId('khSetToken'), v = (el && el.value || '').trim();
@@ -3928,7 +3933,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.139-desktop', appCode: 1000253
+      densityDPI: 96, appVersion: '1.7.140-desktop', appCode: 1000254
     });
   } catch (e) {}
   function deskUpdate() {
@@ -4799,6 +4804,87 @@ function khDiagCopy(){
     }
   }catch(e){}
   fallback();
+}
+/* 1.7.140：一条能直接粘贴的现场文本。
+   以前只有「复制诊断报告」（仅源探测结果）和「导出诊断包」（json 文件，客户在微信里传文件很费劲）。
+   客户报问题时真正需要的是：版本 / 系统 / 中枢 / 出错片目与线路 / 最近异常 / 自检结论，一段话讲完。 */
+function khClipText(txt, okMsg){
+  if(!txt) return false;
+  function fb(){
+    try{
+      var ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+      document.body.removeChild(ta); toast(okMsg || '已复制'); return true;
+    }catch(e){ toast('复制失败，请改用「导出诊断包」'); return false; }
+  }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){ toast(okMsg || '已复制'); }).catch(fb);
+      return true;
+    }
+  }catch(e){}
+  return fb();
+}
+function khCtxText(extra){
+  extra = extra || {};
+  var L = [], pad = function(n){ return (n < 10 ? '0' : '') + n; }, d = new Date();
+  L.push('【鸿汇影现场】' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+    pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()));
+  var ver = '', code = '';
+  try{ ver = String(window.KH_APP_VERSION || ''); }catch(e){}
+  try{ code = String(typeof KH_APP_CODE !== 'undefined' ? KH_APP_CODE : (window.KH_APP_CODE || '')); }catch(e){}
+  L.push('版本 v' + (ver || '未知') + ' (#' + (code || '?') + ') · ' + (window.KH_HARMONY ? '开鸿设备' : '桌面版'));
+  var dev = window.KH_DEVICE || {};
+  var osLine = [dev.osFullName || dev.os || '', dev.osVersion || '', dev.arch || ''].filter(Boolean).join(' ');
+  if(!osLine){ try{ osLine = (navigator.userAgent.match(/Windows NT [\d.]+|Mac OS X [\d_.]+/) || [''])[0]; }catch(e){} }
+  L.push('系统 ' + (osLine || '未识别') + ' · 内存 ' + ((dev.mem ? (dev.mem + 'GB') : '未知')));
+  var hub = '';
+  try{ hub = String(window.KH_HUB || getStore('kh_hub_url', '') || localStorage.getItem('khHub') || ''); }catch(e){}
+  L.push('中枢 ' + (hub || '未配置（本地模式）'));
+  if(extra.title || extra.reason || extra.url){
+    L.push('片目 ' + (extra.title || '未选片') +
+      (extra.total ? (' · 线路 ' + ((Number(extra.srcIndex) || 0) + 1) + '/' + extra.total) : ''));
+    if(extra.reason) L.push('原因 ' + String(extra.reason).replace(/<[^>]*>/g, '').slice(0, 160));
+    if(extra.url) L.push('地址 ' + String(extra.url).slice(0, 180));
+  }
+  try{
+    var pl = getStore('kh_play_log', []) || [];
+    if(pl.length){
+      L.push('最近异常 ' + pl.length + ' 条（新→旧，最多 5 条）：');
+      pl.slice(0, 5).forEach(function(x){
+        var t = new Date(x.at || 0);
+        L.push('  ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':' + pad(t.getSeconds()) + ' ' +
+          (x.reason || ('code ' + x.code)) + (x.hls ? (' · hls=' + x.hls) : '') +
+          (x.src ? (' · ' + String(x.src).slice(0, 120)) : ''));
+      });
+    }else{ L.push('最近异常 无记录'); }
+  }catch(e){}
+  try{
+    var dg = getStore('kh_diag_last', null);
+    if(dg && dg.items && dg.items.length){
+      var bad = dg.items.filter(function(x){ return !x.ok; });
+      L.push('播放诊断 ' + dg.items.length + ' 项 · 失败 ' + bad.length +
+        (bad.length ? ('（' + bad.slice(0, 2).map(function(x){
+          return (x.code == null ? 'code?' : ('code ' + x.code)) + ' ' + String(x.label || '').slice(0, 24);
+        }).join(' / ') + '）') : ''));
+    }
+  }catch(e){}
+  try{
+    var sc = getStore('kh_selfcheck', null);
+    if(sc && sc.at){
+      var bits = [(sc.storage && sc.storage.ok) ? '存储可写' : '存储不可写'];
+      if(sc.env && sc.env.diskFreeBytes != null) bits.push('磁盘 ' + Math.round(sc.env.diskFreeBytes / 1073741824) + 'GB');
+      if(sc.env && sc.env.vcRuntime) bits.push(sc.env.vcRuntime.ok ? 'VC++ 齐全' : 'VC++ 缺');
+      bits.push(sc.hub ? (sc.hub.ok ? '中枢可达' : '中枢不可达') : '中枢未测');
+      L.push('自检 ' + bits.join(' · '));
+    }
+  }catch(e){}
+  try{ var id = localStorage.getItem('khDeviceId'); if(id) L.push('设备 ' + id); }catch(e){}
+  return L.join('\n');
+}
+function khCtxCopy(extra){
+  return khClipText(khCtxText(extra), '现场已复制，粘贴发给开发者即可');
 }
 function khSelfCheckHtml(){
   var r = getStore('kh_selfcheck', null);

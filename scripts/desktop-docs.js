@@ -128,7 +128,8 @@ function buildBlock(env, kind) {
   if (kind === 'nav') {
     /* 导航：只解决「东西在哪」，不重复讲改动和发布流程 */
     rows.push('一、桌面四个夹子分别装什么');
-    rows.push('  鸿汇影·客户成品_' + v + '   四个 Windows 包（x64 / arm64 各含 Setup 与免安装）+ HAP，只放成品');
+    const pkgDesc = [setup && 'Setup x64', zip && '免安装 x64', setupArm && 'Setup arm64', zipArm && '免安装 arm64'].filter(Boolean).join(' / ') || '暂无 Windows 包';
+    rows.push('  鸿汇影·客户成品_' + v + '   ' + pkgDesc + ' + HAP，只放成品');
     rows.push('  鸿汇影·开发端_' + v + '     开发端 exe、签名密钥、快捷方式脚本，不下发');
     rows.push('  鸿汇影·文档资料          本文件、开发端说明、发布手册（三份都由发版自动刷新）');
     rows.push('  鸿汇影·历史归档          旧版本整夹留存，需要回退时取用');

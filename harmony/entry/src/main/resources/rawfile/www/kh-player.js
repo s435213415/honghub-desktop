@@ -1230,6 +1230,14 @@ function khFailReport(){
     view: 'player', movie: { id: m.id || '', title: m.title || '', srcIndex: state.srcIndex, totalSwitch: state.totalSwitch || 0 },
     url: state.curUrl || '', reason: reason
   };
+  /* 1.7.140：报障时先把现场复制进剪贴板——客户在微信里直接粘贴，不必再找文件。
+     诊断包仍照旧导出，给需要深挖时用。 */
+  try{
+    if(typeof khCtxCopy === 'function'){
+      khCtxCopy({ title: m.title || '', url: state.curUrl || '', reason: reason,
+        srcIndex: state.srcIndex, total: (currentSources(m) || []).length });
+    }
+  }catch(e){}
   try{
     if(window.khDiag && typeof window.khDiag.exportPack === 'function'){
       toast('正在生成诊断包…');

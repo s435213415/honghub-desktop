@@ -2499,6 +2499,7 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetCheck">🔄 检查更新</button>' +
       '<button class="qbtn" id="khSetDiag">📋 复制诊断报告</button>' +
       '<button class="qbtn" id="khSetPack">📦 导出诊断包</button>' +
+      '<button class="qbtn" id="khSetCtx" title="复制一段可直接粘贴发给开发者的现场说明（版本/系统/最近异常/自检）">📋 复制现场（发给开发者）</button>' +
       '</div></div>' +
       '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
