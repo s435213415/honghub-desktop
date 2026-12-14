@@ -131,6 +131,25 @@ for (const rel of pageScripts) {
 }
 if (pageScripts.length) log('[0/4] 已同步页面外链脚本 ' + pageScripts.length + ' 个：' + pageScripts.join(', '));
 if (fs.existsSync(srcPre)) fs.copyFileSync(srcPre, dstPre);
+/* 1.7.133：主进程新增的本地模块也要同步。diag-log 漏过一次 —— 包内 electron-main.js
+   require('./diag-log') 找不到模块，主进程崩溃、整窗白屏（用户实测截图命中）。 */
+const extraMainModules = ['diag-log.js'];
+for (const name of extraMainModules) {
+  const src = path.join(ROOT, name);
+  const dst = path.join(UNPACKED, 'resources', 'app', name);
+  if (!fs.existsSync(src)) throw new Error('主进程依赖模块缺失，无法出包：' + name);
+  fs.copyFileSync(src, dst);
+}
+log('[0/4] 已同步主进程模块 ' + extraMainModules.join(', '));
+/* 1.7.135：出厂种子库必须随包。客户机首次启动没有 data/vod.jsonl，server.js 会用
+   server/seed/vod.jsonl 初始化本地片库；漏同步的后果就是「分类片单 共 0 部 / 暂无片源」
+   （1.7.134 客户包实测就是这个空白页）。 */
+const seedSrc = path.join(ROOT, 'server', 'seed', 'vod.jsonl');
+const seedDstDir = path.join(UNPACKED, 'resources', 'app', 'server', 'seed');
+if (!fs.existsSync(seedSrc)) throw new Error('出厂种子库缺失，无法出包：server/seed/vod.jsonl');
+fs.mkdirSync(seedDstDir, { recursive: true });
+fs.copyFileSync(seedSrc, path.join(seedDstDir, 'vod.jsonl'));
+log('[0/4] 已同步出厂种子库 ' + fs.statSync(path.join(seedDstDir, 'vod.jsonl')).size + ' B');
 /* 图标资源必须同步：托盘（Tray）与窗口都从包内 assets 读图标，
    不同步就会出现「exe 图标新、托盘还是旧图」的不一致。 */
 const assetsSrc = path.join(ROOT, 'assets');

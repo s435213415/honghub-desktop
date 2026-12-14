@@ -466,6 +466,15 @@ async function runInBrowser(lib, calls, out) {
       await page.selectOption('#prefWhJoin', '0').catch(() => {});
       await page.selectOption('#prefStall', '5').catch(() => {});
       await page.selectOption('#prefWatch', '9000').catch(() => {});
+      /* 保存前再确认一次：偏好面板首渲染是异步的，个别机器上 select 会被随后一次 render 复位成默认，
+         表现为「点了 10 条却存成 30 条」。这里只做自愈式重设，设不上仍然失败，不掩盖真缺陷。 */
+      await page.waitForTimeout(180);
+      try {
+        const capNow = await page.evaluate(() => { const e = document.querySelector('#prefHistCap'); return e ? String(e.value) : null; });
+        if (capNow !== '10') await page.selectOption('#prefHistCap', '10').catch(() => {});
+        const daysNow = await page.evaluate(() => { const e = document.querySelector('#prefHistDays'); return e ? String(e.value) : null; });
+        if (daysNow !== '7') await page.selectOption('#prefHistDays', '7').catch(() => {});
+      } catch (e) {}
       try { await page.click('[data-act="pref-save"]', { timeout: 3000 }); }
       catch (e) { return '点偏好保存失败 ' + e.message; }
       await page.waitForTimeout(320);

@@ -303,6 +303,11 @@ function loadSource(index, keepPos){
      在只有一两路源的片子上表现为无限从头重开的死循环（E1 实测「一直重复」）。
      清零只在新开片时做（openPlayer）。 */
   var s = srcs[index];
+  /* 1.7.134：采集站入库的多是「播放页」地址（/play/xxx），把它直接塞进 <video>
+     必然 MEDIA_ERR_SRC_NOT_SUPPORTED(code=4)，随后被自动换线反复重开 —— 这就是
+     桌面端/开发端/设备端「同一个片子反复几秒不前进」的根因。这里统一规范化成
+     真实 HLS 清单地址再进播放分支。 */
+  if(s && s.url){ var _nu = khNormalizeSrcUrl(s.url); if(_nu && _nu !== s.url) s.url = _nu; }
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
   els.msg.textContent = '';
@@ -330,6 +335,20 @@ function loadSource(index, keepPos){
     v.load();
     playVideo();
   }
+}
+/* 1.7.134 片源地址规范化：把「站点播放页」还原成「可直连的媒体地址」。
+   规则保守，只处理已验证的形态，无法判断的原样返回（交给失败兜底提示）。
+     https://play.hhuus.com/play/bkRwL15a        → …/play/bkRwL15a/index.m3u8
+     https://play.hhuus.com/play/bkRwL15a/       → 同上
+   已带媒体扩展名（.m3u8/.mp4/.ts/.flv…）的一律不动。 */
+function khNormalizeSrcUrl(u){
+  if(!u || typeof u !== 'string') return u;
+  var t = u.trim();
+  if(!/^https?:\/\//i.test(t)) return t;
+  if(/\.(m3u8|mp4|m4v|webm|ts|flv|mkv|mov)(\?|#|$)/i.test(t)) return t;
+  var m = t.match(/^(https?:\/\/[^\/?#]+\/play\/[A-Za-z0-9_\-]+)\/?(?:\?[^#]*)?$/i);
+  if(m) return m[1] + '/index.m3u8';
+  return t;
 }
 function setSrcLabel(t){
   var el = document.getElementById('srcLabel');
@@ -374,7 +393,18 @@ function playVideo(){
        直接亮「点击播放」会把画面永远挡住。这里先静默重试一次，仍失败才提示。 */
     setTimeout(function(){
       try{
-        var p2 = els.video.play();
+        var vv = els.video;
+        /* 1.7.138：被 pause 打断后若视频源已被卸掉（duration 变 0/NaN），
+           光重试 play() 永远回不来，页面停在 00:00/00:00「缓冲中」（设备实测）。
+           这里按当前线路原地重建一次，同一片同一路只救一次，避免反复从头播。 */
+        var dead = !vv || ((!isFinite(vv.duration) || vv.duration <= 0) && !vv.readyState);
+        var key = state.movie ? (String(state.movie.id) + '|' + state.srcIndex) : '';
+        if(dead && state.movie && key && state.playRecovered !== key){
+          state.playRecovered = key;
+          loadSource(state.srcIndex, true);
+          return;
+        }
+        var p2 = vv.play();
         if(p2 && p2.catch) p2.catch(function(){
           els.tap.classList.add('show');
           els.msg.textContent = '点一下画面中的播放按钮即可开始';
@@ -908,7 +938,7 @@ function khArmFreezeWatch(){
       if(_pausedMs > 2500 && (state.pauseRevive || 0) < 2){
         state.pauseRevive = (state.pauseRevive || 0) + 1;
         state.pausedAt = Date.now();
-        try{ vv.muted = true; vv.play(); }catch(e){}
+        try{ vv.muted = true; var _pr = vv.play(); if(_pr && _pr.catch) _pr.catch(function(){}); }catch(e){}
         return;
       }
       if(_pausedMs > 6000){
@@ -1166,10 +1196,47 @@ function showAllFailed(){
     return;
   }
   els.msg.innerHTML = esc(failReasonText()) +
-    ' <button class="cbtn" data-retry="1" style="margin-left:8px">↻ 重试全部线路</button>';
+    ' <button class="cbtn" data-retry="1" id="khFbRetry" style="margin-left:8px">↻ 重试全部线路</button>' +
+    ' <button class="cbtn" id="khFbBack">← 返回片单</button>' +
+    ' <button class="cbtn" id="khFbReport">⚠ 报障</button>';
+  try{
+    var _b1 = document.getElementById('khFbRetry');
+    if(_b1) _b1.onclick = function(ev){ try{ ev.stopPropagation(); }catch(e){} retryAllSources(); };
+    var _b2 = document.getElementById('khFbBack');
+    if(_b2) _b2.onclick = function(ev){ try{ ev.stopPropagation(); }catch(e){} closePlayer(); };
+    var _b3 = document.getElementById('khFbReport');
+    if(_b3) _b3.onclick = function(ev){ try{ ev.stopPropagation(); }catch(e){} khFailReport(); };
+  }catch(e){}
   setDiag('state','error');
   setSrcLabel('片源不可用');
   khHideBuffering();
+}
+/* 1.7.133：全线路失败后的终极出口——报障。
+   记一条问题（带片名/线路/错误码），桌面端顺带导出一份诊断包，不用再教用户找日志。 */
+function khFailReport(){
+  var m = (state && state.movie) || {};
+  var reason = '';
+  try{ reason = String(failReasonText() || '').replace(/<[^>]*>/g, '').slice(0, 120); }catch(e){}
+  try{
+    if(window.__khIssue){
+      window.__khIssue('报障', '用户报障：' + (m.title || '未知片目') + ' · ' + reason,
+        { code: 'user-report', url: state.curUrl || '' });
+    }
+  }catch(e){}
+  var st = {
+    view: 'player', movie: { id: m.id || '', title: m.title || '', srcIndex: state.srcIndex, totalSwitch: state.totalSwitch || 0 },
+    url: state.curUrl || '', reason: reason
+  };
+  try{
+    if(window.khDiag && typeof window.khDiag.exportPack === 'function'){
+      toast('正在生成诊断包…');
+      window.khDiag.exportPack({ issues: [], state: st }).then(function(r){
+        toast(r && r.ok ? ('报障已记录 · 诊断包：' + r.file) : '报障已记录（诊断包导出失败）');
+      }).catch(function(){ toast('报障已记录'); });
+      return;
+    }
+  }catch(e){}
+  toast('报障已记录，可在设置页导出诊断包发给开发者');
 }
 function retryAllSources(){
   if(!state.movie) return;

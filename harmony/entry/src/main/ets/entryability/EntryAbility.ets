@@ -4,7 +4,9 @@ import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
 import hilog from '@ohos.hilog';
 import deviceInfo from '@ohos.deviceInfo';
+import bundleManager from '@ohos.bundle.bundleManager';
 import { KhBridgeStore } from '../common/KhBridgeStore';
+import { KhDiag } from '../common/KhDiag';
 
 /* 窗口管理桥（原生侧）
    1) 全屏：布局铺满 + 隐藏状态栏/导航栏，安全区由 avoidAreaChange 实时推给网页
@@ -26,10 +28,29 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'HongHub', '%{public}s', 'HongHub-Harmony onCreate');
+    /* 诊断日志：先判上次是否正常退出（run.flag 还在 = 崩溃 / 强杀 / 断电），再写本轮标记。
+       全程 try 包裹——取不到目录就静默降级为"无日志"，不能因此起不来。 */
+    try {
+      KhDiag.init(this.context.filesDir);
+      let ver: string = '';
+      try {
+        let bi = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+        ver = String(bi.versionName || '');
+      } catch (e) {
+        ver = '';
+      }
+      KhDiag.begin(ver);
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'diag init failed: %{public}s', JSON.stringify(e));
+    }
   }
 
   onDestroy(): void {
     hilog.info(0x0000, 'HongHub', '%{public}s', 'HongHub-Harmony onDestroy');
+    try {
+      KhDiag.end();
+    } catch (e) {
+    }
   }
 
   /* 自动适配操作系统：不假设某个 API 一定存在，逐个探测，把"这台机器实际支持什么"
@@ -142,9 +163,20 @@ export default class EntryAbility extends UIAbility {
     this.win = null;
   }
 
-  onForeground(): void {}
+  onForeground(): void {
+    try {
+      KhDiag.setPhase('foreground');
+    } catch (e) {
+    }
+  }
 
-  onBackground(): void {}
+  onBackground(): void {
+    /* 记成后台：系统回收后台进程属正常调度，下次启动不会误报"上次非正常退出" */
+    try {
+      KhDiag.setPhase('background');
+    } catch (e) {
+    }
+  }
 
   private applyOrientation(mode: string): void {
     if (!this.win) {

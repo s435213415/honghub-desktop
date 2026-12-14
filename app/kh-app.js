@@ -1320,7 +1320,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000245;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000252;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
@@ -3617,6 +3617,33 @@ function khBindSettings(){
   if(dg) dg.onclick = function(){
     try{ copyIssueText(issueReport(), '诊断报告'); }catch(e){ toast('诊断报告生成失败：' + (e && e.message || e)); }
   };
+  /* 1.7.133：一键导出诊断包（日志 + 上报 + 系统信息），客户出问题时唯一取证入口。
+     桌面端走主进程打包到桌面；HAP / 网页无此桥，提示用「复制诊断报告」。 */
+  var pk = byId('khSetPack');
+  if(pk) pk.onclick = function(){
+    var api = window.khDiag;
+    if(!api || typeof api.exportPack !== 'function'){
+      toast('当前环境不支持导出诊断包，请点「复制诊断报告」');
+      return;
+    }
+    var issues = null;
+    try{ issues = JSON.parse(localStorage.getItem('kh_issues_v1') || '[]'); }catch(e){ issues = null; }
+    var st = {
+      view: (typeof state !== 'undefined' && state && state.view) ? state.view : '',
+      appCode: (typeof KH_APP_CODE !== 'undefined') ? KH_APP_CODE : null,
+      pkgVer: (window.KH_PKG_VER || ''),
+      ua: navigator.userAgent,
+      href: location.href
+    };
+    toast('正在打包诊断信息…');
+    Promise.resolve(api.exportPack({ issues: issues || [], state: st })).then(function(r){
+      if(r && r.ok){
+        toast('已导出：' + (r.file || '桌面') + '（' + Math.round((r.bytes || 0) / 1024) + ' KB）');
+      }else{
+        toast('导出失败：' + ((r && r.error) || '未知原因'));
+      }
+    }).catch(function(e){ toast('导出失败：' + (e && e.message || e)); });
+  };
   var sv = byId('khSetTokenSave');
   if(sv) sv.onclick = function(){
     var el = byId('khSetToken'), v = (el && el.value || '').trim();
@@ -3680,6 +3707,12 @@ window.KH_BOOT = window.KH_BOOT || { errors: {} };
 var BOOT_ERR_LABEL = { sources:'源/平台清单', issues:'问题记录', features:'功能清单', health:'中枢状态' };
 function bootErr(key, msg){
   window.KH_BOOT.errors[key] = { msg: String(msg || '').slice(0, 80), at: Date.now() };
+  /* 同步失败也进问题队列（断网时落本地，联网补发），支撑「报错能自证」 */
+  try{
+    if(typeof issuePush === 'function'){
+      issuePush('网络', '云端同步失败（' + (BOOT_ERR_LABEL[key] || key) + '）：' + String(msg || ''), { code: 'boot-' + key });
+    }
+  }catch(e0){}
   if(state && !state.movie) render();
 }
 function bootOk(key){
@@ -3722,22 +3755,36 @@ function khBootSync(force){
       if(state.view === 'settings') render();
     }).catch(function(e){ bootErr('health', e && e.message || e); });
   }catch(e){ bootErr('health', e && e.message || e); }
+  /* 源清单同步（1.7.132）：先取 /api/manifest/meta 轻量探测（只回版本与计数），
+     版本没变就跳过 40KB 全量清单的下载与解析；变了才走全量。首次启动 sourcesV 为空，必然全量。 */
+  function khFullManifest(){
+    try{
+      khFetch('/api/manifest', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(m){
+        if(!m) return;
+        window.KH_SERVICE = window.KH_SERVICE || {};
+        if(m.buildId) window.KH_SERVICE.hubBuildId = m.buildId;
+        if(m.release && typeof window.__khSetRelease === 'function'){ try{ window.__khSetRelease(JSON.stringify(m.release)); }catch(e){} }
+        if(m.sources){
+          window.__khApplySources(JSON.stringify(m.sources));
+          window.KH_SERVICE.sourcesV = m.sources.v;
+          window.KH_SERVICE.channels = (m.sources.channels || []).length;
+          window.KH_SERVICE.platforms = (m.sources.sites || []).length;
+        }
+        bootOk('sources');
+        if(state.view === 'settings') render();
+      }).catch(function(e){ bootErr('sources', e && e.message || e); });
+    }catch(e){ bootErr('sources', e && e.message || e); }
+  }
   try{
-    khFetch('/api/manifest', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(m){
-      if(!m) return;
-      window.KH_SERVICE = window.KH_SERVICE || {};
-      if(m.buildId) window.KH_SERVICE.hubBuildId = m.buildId;
-      if(m.release && typeof window.__khSetRelease === 'function'){ try{ window.__khSetRelease(JSON.stringify(m.release)); }catch(e){} }
-      if(m.sources){
-        window.__khApplySources(JSON.stringify(m.sources));
-        window.KH_SERVICE.sourcesV = m.sources.v;
-        window.KH_SERVICE.channels = (m.sources.channels || []).length;
-        window.KH_SERVICE.platforms = (m.sources.sites || []).length;
-      }
-      bootOk('sources');
-      if(state.view === 'settings') render();
-    }).catch(function(e){ bootErr('sources', e && e.message || e); });
-  }catch(e){ bootErr('sources', e && e.message || e); }
+    khFetch('/api/manifest/meta', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(meta){
+      var sv = window.KH_SERVICE || {};
+      var rel = meta && meta.release;
+      var sameSrc = !!(meta && meta.ok) && String(meta.sourcesV || '') === String(sv.sourcesV || '') && sv.sourcesV;
+      var newerRel = !!(rel && Number(rel.versionCode || 0) > Number((sv.hubRelease || {}).versionCode || 0));
+      if(sameSrc && !newerRel){ bootOk('sources'); return; }   /* v 未变：省掉整包清单 */
+      khFullManifest();
+    }).catch(function(){ khFullManifest(); });
+  }catch(e){ khFullManifest(); }
   try{
     khFetch('/api/issues', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
       if(d && d.ok){ window.KH_ISSUES = d; bootOk('issues'); if(state.view === 'issues') render(); }
@@ -3862,7 +3909,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.131-desktop', appCode: 1000245
+      densityDPI: 96, appVersion: '1.7.138-desktop', appCode: 1000252
     });
   } catch (e) {}
   function deskUpdate() {
@@ -4606,7 +4653,7 @@ setInterval(function(){
 
 /* ---------------- 1.7.103 环境自检 ---------------- */
 function khSelfCheck(){
-  var r = { at: Date.now(), ua: (navigator.userAgent || ''), ver: ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || ''), build: ((window.KH_SERVICE && window.KH_SERVICE.buildId) || ''), desktop: false, env: null, storage: null, hub: null };
+  var r = { at: Date.now(), ua: (navigator.userAgent || ''), ver: ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || ''), build: ((window.KH_SERVICE && (window.KH_SERVICE.hubBuildId || window.KH_SERVICE.buildId)) || ''), desktop: false, env: null, storage: null, hub: null };
   try{
     var k = 'kh_probe_' + Date.now();
     localStorage.setItem(k, '1'); localStorage.removeItem(k);
@@ -4856,9 +4903,17 @@ function khUpdateHtml(){
     ? '<p class="platnote">桌面端：发现新版后走「设置 → 更新」的静默升级（下载 → 校验 SHA256 → 安装）。</p>'
     : '<p class="platnote">设备端（HAP）不自动安装：发现新版后需要手动把新 HAP 传到设备点开安装，系统会提示覆盖升级，数据保留。</p>';
   if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比中枢版本。</p>' + tip;
-  var tone = (r.state === 'fail') ? '#8C3A32' : (r.state === 'ok' && r.latest && r.cur && r.latest !== r.cur ? '#8A6A1F' : '#2E7D5B');
+  /* 缓存里的结论属于「上次检查那一刻的本机版本」：本机装过新版后必须标出来，
+     否则会出现「装的是 1.7.133，页面却写已是最新 1.7.126」这种自相矛盾的显示。 */
+  var curNow = '';
+  try{ curNow = khLocalVer(); }catch(e){}
+  var msg = r.msg || '';
+  var stale = !!(r.cur && curNow && String(r.cur) !== String(curNow));
+  if(stale) msg = '上次检查结论已过期（当时本机 v' + r.cur + '，现为 v' + curNow + '），请重新检查';
+  var tone = stale ? '#8A6A1F'
+    : ((r.state === 'fail') ? '#8C3A32' : (r.state === 'ok' && r.latest && r.cur && r.latest !== r.cur ? '#8A6A1F' : '#2E7D5B'));
   return '<p class="platnote" id="khUpdOut"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + tone + ';margin-right:6px"></span>' +
-    esc(r.msg || '') + ' · ' + esc(new Date(r.at).toLocaleString('zh-CN', { hour12: false })) + '</p>' + tip;
+    esc(msg) + ' · ' + esc(new Date(r.at).toLocaleString('zh-CN', { hour12: false })) + '</p>' + tip;
 }
 function khPlayLogList(){
   var arr = getStore('kh_play_log', []);

@@ -86,9 +86,16 @@ else {
 
 // 3) 桌面交付物与 dist 产物逐字节一致（桌面已按「客户成品夹/开发端夹」归拢，兼容旧平铺位置）
 const setupName = '鸿汇影桌面版 Setup ' + V + '.exe';
-const deliverDirs = (fs.existsSync(DESKTOP) ? fs.readdirSync(DESKTOP, { withFileTypes: true }) : [])
-  .filter(d => d.isDirectory() && /^鸿汇影·客户成品_v/i.test(d.name))
-  .map(d => path.join(DESKTOP, d.name));
+/* 交付口径（1.7.133 起）：成品统一收拢到「鸿汇影项目\交付\当前版本」，
+   桌面上不再保留版本夹；旧口径（桌面 鸿汇影·客户成品_v*）作为兼容回退。 */
+const CUR_DELIVER = path.join(DESKTOP, '鸿汇影项目', '交付', '当前版本');
+const deliverDirs = []
+  .concat(fs.existsSync(CUR_DELIVER) ? [CUR_DELIVER] : [])
+  .concat((fs.existsSync(DESKTOP) ? fs.readdirSync(DESKTOP, { withFileTypes: true }) : [])
+    .filter(d => d.isDirectory() && /^鸿汇影·客户成品_v/i.test(d.name))
+    .map(d => path.join(DESKTOP, d.name))
+    // 本版本交付夹优先，避免 v1.7.132 与 v1.7.133 并存时认到旧夹（旧夹哈希必然不符）
+    .sort((a, b) => (b.includes('_v' + V) ? 1 : 0) - (a.includes('_v' + V) ? 1 : 0)));
 function firstExisting(list) { for (const p of list) if (fs.existsSync(p)) return p; return list[0]; }
 /* 优先认版本化交付夹：桌面根可能残留上一版平铺 HAP/Setup，拿它比当前版必然误报。 */
 for (const [src, dst] of [

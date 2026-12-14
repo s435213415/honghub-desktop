@@ -12,6 +12,7 @@ import http from '@ohos.net.http';
 import { KhBridgeStore } from '../common/KhBridgeStore';
 import { DlnaNative } from '../common/DlnaNative';
 import { UploadNative } from '../common/UploadNative';
+import { KhDiag } from '../common/KhDiag';
 
 /* 原生 → JS 的窗口能力桥：
    1) 全屏 + 安全区（刘海 / 状态栏 / 手势条）实时注入，网页据此避让
@@ -270,6 +271,13 @@ class HapBridge {
   constructor(controller: webview.WebviewController, ctx: common.UIAbilityContext | null) {
     this.controller = controller;
     this.ctx = ctx;
+    /* 诊断日志目录就绪（幂等）：EntryAbility 已 init 过，这里兜住"页面先起来"的顺序 */
+    try {
+      if (ctx) {
+        KhDiag.init(ctx.filesDir);
+      }
+    } catch (e) {
+    }
     this.dlna = new DlnaNative((evtJson: string) => { this.pushCast(evtJson); });
     this.upload = new UploadNative(ctx ? ctx.filesDir : '', (evtJson: string) => { this.pushUpload(evtJson); });
   }
@@ -359,6 +367,43 @@ class HapBridge {
     }
     let out: Record<string, Object> = { 'ok': ok, 'reason': reason };
     return JSON.stringify(out);
+  }
+
+  /* ===== 设备端诊断日志（第十二轮）=====
+     桌面端有 diag-log.js：日志落盘、崩溃留档、一键打包。设备端此前只有"复制到剪贴板"，
+     客户出问题时拿不到任何可发出的文件。这里补三个同步方法（实现在 common/KhDiag.ets）：
+       - diagAppend(level, tag, msg)：网页日志写沙箱 diag/app.log（512KB 轮转）
+       - diagRead(maxChars)：读末尾一段，供导出诊断包
+       - diagInfo()：路径 / 字节数 / 上次是否异常退出
+     导出落「下载」目录由网页复用 saveText（系统文件选择器），原生不越权硬写公共目录。 */
+  diagAppend(level: string, tag: string, msg: string): string {
+    try {
+      KhDiag.append(String(level || 'INFO'), String(tag || 'web'), String(msg || ''));
+      return JSON.stringify({ 'ok': true, 'ready': KhDiag.isReady() });
+    } catch (e) {
+      return JSON.stringify({ 'ok': false, 'reason': String((e as Error).message || e) });
+    }
+  }
+
+  diagRead(maxChars: string): string {
+    try {
+      let n: number = parseInt(String(maxChars || '20000'), 10);
+      if (!(n > 0)) {
+        n = 20000;
+      }
+      let txt: string = KhDiag.read(n);
+      return JSON.stringify({ 'ok': true, 'text': txt, 'len': txt.length });
+    } catch (e) {
+      return JSON.stringify({ 'ok': false, 'text': '', 'len': 0, 'reason': String((e as Error).message || e) });
+    }
+  }
+
+  diagInfo(): string {
+    try {
+      return KhDiag.info();
+    } catch (e) {
+      return JSON.stringify({ 'ok': false, 'dir': '', 'logPath': '', 'logSize': 0, 'crashLast': '' });
+    }
   }
 
   /* 文件导出 / 导入（第十一轮）：
@@ -866,7 +911,8 @@ struct Index {
       if (this.hapBridge) {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
-            'castDetect', 'castDiscover', 'castCast', 'uploadStart', 'uploadStop']);
+            'castDetect', 'castDiscover', 'castCast', 'uploadStart', 'uploadStop',
+            'diagAppend', 'diagRead', 'diagInfo']);
       }
       this.proxiesReady = true;
     } catch (e) {

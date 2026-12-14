@@ -148,30 +148,48 @@ function download(url, dest, cb) {
   const finish = (err) => { if (done) return; done = true; cb(err); };
   try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
   const part = dest + '.part';
-  try { fs.unlinkSync(part); } catch (e) {}
-  try {
-    const req = require('https').get(url, { timeout: 300000, headers: { 'user-agent': 'HongHubAutoUpdate/1.0' } }, (res) => {
-      if ([301, 302, 303, 307, 308].indexOf(res.statusCode) >= 0 && res.headers.location) {
-        res.resume();
-        const next = res.headers.location;
-        let abs; try { abs = new URL(next, url).toString(); } catch (e) { return finish(new Error('跳转地址非法')); }
-        if (!/^https:/i.test(abs)) return finish(new Error('跳转后不是 https，拒绝'));
-        done = true;   // 交给下一跳
-        return download(abs, dest, cb);
-      }
-      if (res.statusCode !== 200) { res.resume(); return finish(new Error('HTTP ' + res.statusCode)); }
-      const out = fs.createWriteStream(part);
-      res.pipe(out);
-      out.on('finish', () => {
-        try { fs.renameSync(part, dest); } catch (e) { return finish(e); }
-        finish(null);
+  /* 断点续传（1.7.132）：上次中断留下的 .part 直接接着下，不再从 0 重来。
+     弱网重下 105MB 是最贵的失败成本，这里用 Range + 追加写把它消掉。 */
+  let from = 0;
+  try { if (fs.existsSync(part)) from = fs.statSync(part).size; } catch (e) { from = 0; }
+  const go = (start) => {
+    const headers = { 'user-agent': 'HongHubAutoUpdate/1.0' };
+    if (start > 0) headers.range = 'bytes=' + start + '-';
+    let req;
+    try {
+      req = require('https').get(url, { timeout: 300000, headers: headers }, (res) => {
+        if ([301, 302, 303, 307, 308].indexOf(res.statusCode) >= 0 && res.headers.location) {
+          res.resume();
+          let abs; try { abs = new URL(res.headers.location, url).toString(); } catch (e) { return finish(new Error('跳转地址非法')); }
+          if (!/^https:/i.test(abs)) return finish(new Error('跳转后不是 https，拒绝'));
+          done = true;   // 交给下一跳
+          return download(abs, dest, cb);
+        }
+        /* 416：本地 .part 比远端还大（多半是旧版本残片），清掉重下 */
+        if (res.statusCode === 416) {
+          res.resume();
+          try { fs.unlinkSync(part); } catch (e) {}
+          done = true;
+          return download(url, dest, cb);
+        }
+        if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); return finish(new Error('HTTP ' + res.statusCode)); }
+        const append = (res.statusCode === 206 && start > 0);
+        /* 续传请求却回 200（服务端不支持 Range）：必须清空重下，否则前后段重复拼接 */
+        if (start > 0 && !append) { try { fs.unlinkSync(part); } catch (e) {} }
+        const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
+        res.pipe(out);
+        out.on('finish', () => {
+          try { fs.renameSync(part, dest); } catch (e) { return finish(e); }
+          finish(null);
+        });
+        out.on('error', finish);
+        res.on('error', finish);
       });
-      out.on('error', finish);
-      res.on('error', finish);
-    });
-    req.on('timeout', () => { try { req.destroy(); } catch (e) {} finish(new Error('下载超时')); });
-    req.on('error', finish);
-  } catch (e) { finish(e); }
+      req.on('timeout', () => { try { req.destroy(); } catch (e) {} finish(new Error('下载超时')); });
+      req.on('error', finish);
+    } catch (e) { finish(e); }
+  };
+  go(from);
 }
 
 function isSetupDir(appDir) {
@@ -213,8 +231,23 @@ function checkOnce(opts) {
       const dir = String(o.updateDir || st.updateDir || path.join(os.tmpdir(), 'kh-updates'));
       st.updateDir = dir;
       const dest = path.join(dir, p.file);
-      emit('download-start', { remote: p.remote, url: p.url });
-      download(p.url, dest, (e2) => {
+      /* 包级增量复用（1.7.132）：本地已有同版本且 SHA256 相符的安装包，直接跳过下载。
+         与 blockmap 同源思路但零风险——块级拼装留到下一轮，这里先把「重复下整包」消掉。 */
+      let reused = false;
+      try {
+        if (fs.existsSync(dest)) {
+          const h = sha256File(dest);
+          if (h && h.toLowerCase() === String(p.sha256).toLowerCase()) reused = true;
+        }
+      } catch (e0) {}
+      if (reused) {
+        emit('reuse', { version: p.remote, file: dest });
+        st.lastResult = '本地已有同版本安装包，复用不重下';
+        writeState(st);
+      } else {
+        emit('download-start', { remote: p.remote, url: p.url });
+      }
+      const afterDownload = (e2) => {
         if (e2) {
           st.attempts = 1;
           st.lastResult = '下载失败：' + e2.message;
@@ -251,7 +284,9 @@ function checkOnce(opts) {
           return resolve({ ok: true, plan: p, ready: true, installed: true });
         }
         resolve({ ok: true, plan: p, ready: true, installed: false });
-      });
+      };
+      if (reused) { afterDownload(null); return; }
+      download(p.url, dest, afterDownload);
     });
   });
 }

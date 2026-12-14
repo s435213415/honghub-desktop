@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-14T05:30:12.700Z",
+  "generatedAt": "2026-12-14T10:57:06.552Z",
   "latest": {
-    "versionName": "1.7.131",
-    "versionCode": 1000245
+    "versionName": "1.7.138",
+    "versionCode": 1000252
   },
   "versions": [
     {
-      "versionName": "1.7.131",
-      "versionCode": 1000245,
-      "publishedAt": "2026-12-14T05:27:45.488Z",
+      "versionName": "1.7.138",
+      "versionCode": 1000252,
+      "publishedAt": "2026-12-14T10:55:05.176Z",
       "features": {
-        "versionName": "1.7.131",
-        "versionCode": 1000245,
+        "versionName": "1.7.138",
+        "versionCode": 1000252,
         "count": 38,
         "hash": "78c545d7ffe9ce9c",
         "ids": [
@@ -57,182 +57,166 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.131",
+      "dir": "releases/v1.7.138",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.131/鸿汇影桌面版 Setup 1.7.131.exe",
+          "path": "releases/v1.7.138/鸿汇影桌面版 Setup 1.7.138.exe",
+          "size": 111208187,
+          "sha256": "22607214cf6c654716f8722d311b12c815e27e011089b28ec86592b6d5591a13"
+        },
+        "hap": {
+          "path": "releases/v1.7.138/HongHubMovie.hap",
+          "size": 2457786,
+          "sha256": "92852be732e2b319dbad901da0c84ece1f63bb99a08040b7d9ca4271ad9850a6"
+        }
+      },
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.138.exe",
+      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.138"
+    },
+    {
+      "versionName": "1.7.137",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.137",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.137/desktop-setup.exe",
+          "size": 111202815,
+          "sha256": "13260272806462e1238810651927125665b446397bb92a681f35bec7614da005"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.137/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.137"
+    },
+    {
+      "versionName": "1.7.136",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.136",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.136/desktop-setup.exe",
+          "size": 111195854,
+          "sha256": "a0a52194a9a4895df2daec19889d08c3cfc66e16f5c8746e9ec9d15183831359"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.136/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.136"
+    },
+    {
+      "versionName": "1.7.135",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.135",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.135/desktop-setup.exe",
+          "size": 111190949,
+          "sha256": "5f6d09c660dd6877b7e248a19f2aaa700ba37ee4cb76a7954707031f869ea56e"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.135/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.135"
+    },
+    {
+      "versionName": "1.7.134",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.134",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.134/desktop-setup.exe",
+          "size": 111116783,
+          "sha256": "be80b613d6abacf8926604ab58df0067653c8979a9ff25ef03ed46306943e47a"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.134/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.134"
+    },
+    {
+      "versionName": "1.7.133",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.133",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.133/desktop-setup.exe",
+          "size": 111107018,
+          "sha256": "7e2f9f291e8aa6ec2bb563ebb7a701a2b3c31a6872ff1862411181623656f2ef"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.133/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.133"
+    },
+    {
+      "versionName": "1.7.132",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.132",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.132/desktop-setup.exe",
+          "size": 111094725,
+          "sha256": "4db7f2640e4ff019657dbe8da23d87328978a6eb525ec7cf7a70c40bef7a0cfe"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.132/desktop-setup.exe",
+      "rollbackUrl": "/api/update/rollback?version=1.7.132"
+    },
+    {
+      "versionName": "1.7.131",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.131",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.131/鸿汇影桌面版 Setup 1.7.131.exe",
           "size": 111085032,
           "sha256": "2fe9ddbcac7e3f6130caca86a01e425795140de698c8c4212defed7faca79d76"
         },
-        "hap": {
-          "path": "releases/v1.7.131/HongHubMovie.hap",
-          "size": 2441603,
-          "sha256": "732ee506d18a2d07d557a88c296997c6dd5e82288c05228725aa6d7c753462fc"
-        }
+        "hap": null
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.131.exe",
-      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "downloadUrl": "/download/archive/v1.7.131/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.131.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.131"
     },
     {
       "versionName": "1.7.130",
       "versionCode": null,
-      "dir": "dist",
+      "dir": "dist/_archive_public_versions/v1.7.130",
       "historical": true,
       "artifacts": {
         "desktop": {
-          "path": "dist/鸿汇影桌面版 Setup 1.7.130.exe",
+          "path": "dist/_archive_public_versions/v1.7.130/鸿汇影桌面版 Setup 1.7.130.exe",
           "size": 111080963,
           "sha256": "c03a5cb3e6f1ac87bf224365dd307bad057b185461fed3108a02fe35af8cc54f"
         },
         "hap": null
       },
-      "downloadUrl": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.130.exe",
+      "downloadUrl": "/download/archive/v1.7.130/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.130.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.130"
     },
     {
       "versionName": "1.7.129",
       "versionCode": null,
-      "dir": "dist",
+      "dir": "dist/_archive_public_versions/v1.7.129",
       "historical": true,
       "artifacts": {
         "desktop": {
-          "path": "dist/鸿汇影桌面版 Setup 1.7.129.exe",
+          "path": "dist/_archive_public_versions/v1.7.129/desktop-setup.exe",
           "size": 111073862,
           "sha256": "a0e0ba4dfcab16b6fb48853b24e68500265ac6dd5cf16197a084ae7742b1e4ea"
         },
         "hap": null
       },
-      "downloadUrl": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.129.exe",
+      "downloadUrl": "/download/archive/v1.7.129/desktop-setup.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.129"
-    },
-    {
-      "versionName": "1.7.128",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.128",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.128/鸿汇影桌面版 Setup 1.7.128.exe",
-          "size": 111067409,
-          "sha256": "7617909a29370126777e340ad21745f131958feed3259602e1ce128795c8c0d3"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.128/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.128.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.128"
-    },
-    {
-      "versionName": "1.7.127",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.127",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.127/鸿汇影桌面版 Setup 1.7.127.exe",
-          "size": 111066524,
-          "sha256": "4061791c4bce469dc4965f3e9c916bacb1c0bb97104bb8cca0e67b6b59936ca1"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.127/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.127.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.127"
-    },
-    {
-      "versionName": "1.7.126",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.126",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.126/鸿汇影桌面版 Setup 1.7.126.exe",
-          "size": 111066491,
-          "sha256": "bb222e4c5530ea29db93d37a63059368f6251cd15cbf501c6f219213a55734e8"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.126/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.126.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.126"
-    },
-    {
-      "versionName": "1.7.125",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.125",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.125/鸿汇影桌面版 Setup 1.7.125.exe",
-          "size": 111056723,
-          "sha256": "fd6b5796b2ff86006cf559a36ba46668b8cce491ab6231da8ac2529b9bda70d0"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.125/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.125.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.125"
-    },
-    {
-      "versionName": "1.7.124",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.124",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.124/鸿汇影桌面版 Setup 1.7.124.exe",
-          "size": 111026218,
-          "sha256": "03171b84375629e63bfd1420524df277fd339d33a0839bee50b48d2fcb38b191"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.124/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.124.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.124"
-    },
-    {
-      "versionName": "1.7.123",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.123",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.123/鸿汇影桌面版 Setup 1.7.123.exe",
-          "size": 111025992,
-          "sha256": "730eaa38e971342f26d3f53df02f13afae285d0cd3dbf0bb31bb45a4d9414c23"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.123/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.123.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.123"
-    },
-    {
-      "versionName": "1.7.122",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.122",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.122/鸿汇影桌面版 Setup 1.7.122.exe",
-          "size": 111024715,
-          "sha256": "291407ba269a09a345fd1f34cf4cef539cfa34b030a22501499951b241eddc9e"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.122/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.122.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.122"
-    },
-    {
-      "versionName": "1.7.121",
-      "versionCode": null,
-      "dir": "dist/_archive_public_versions/v1.7.121",
-      "historical": true,
-      "artifacts": {
-        "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.121/鸿汇影桌面版 Setup 1.7.121.exe",
-          "size": 111024587,
-          "sha256": "7dabf1da41008f5851574e47e6a857a79f5f5c7ec4e1401b262f6dce49c25172"
-        },
-        "hap": null
-      },
-      "downloadUrl": "/download/archive/v1.7.121/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.121.exe",
-      "rollbackUrl": "/api/update/rollback?version=1.7.121"
     }
   ]
 }

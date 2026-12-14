@@ -19,6 +19,28 @@ const os = require('os');
 const dgram = require('dgram');
 const path = require('path');
 const fs = require('fs');
+/* 诊断日志（1.7.133）：主进程输出落盘 + 崩溃记录 + 一键导出诊断包。
+   1.7.133 修复：打包白名单曾漏掉 diag-log.js，导致主进程 require 失败整窗白屏。
+   这里改成「拿不到就降级为空实现」，任何缺失都只丢日志能力，绝不拖垮启动。 */
+const diagLog = (function () {
+  try {
+    const m = require('./diag-log');
+    if (m && typeof m.installConsoleHook === 'function') return m;
+  } catch (e) {
+    try { console.error('[diag-log] 模块不可用，诊断日志已降级：' + ((e && e.message) || e)); } catch (e2) {}
+  }
+  const noop = function () {};
+  return {
+    setUserData: noop, installConsoleHook: noop, installCrashHooks: noop,
+    onRendererGone: noop, renderLog: function () { return { ok: false, error: 'diag-log 未加载' }; },
+    exportPack: function () { return Promise.resolve({ ok: false, error: 'diag-log 未加载' }); },
+    logDir: function () { return ''; }, writeCrash: noop, scrub: function (s) { return String(s == null ? '' : s); },
+    scrubUrl: function (s) { return String(s == null ? '' : s); }, buildZip: noop, degraded: true
+  };
+})();
+try { diagLog.setUserData(app.getPath('userData')); } catch (e) {}
+try { diagLog.installConsoleHook(); } catch (e) {}
+try { diagLog.installCrashHooks(); } catch (e) {}
 
 const APP_TITLE = '鸿汇影桌面版';
 const HUB_ID = 'HongHub-Desktop';
@@ -384,6 +406,28 @@ ipcMain.handle('kh:device-id-set', (e, id) => {
 
 ipcMain.handle('kh:crash-log', () => {
   try { return readCrashLog().slice(0, 30); } catch (e) { return []; }
+});
+
+/* 诊断日志（1.7.133）：导出一键诊断包 / 渲染层写一条日志 */
+ipcMain.handle('kh:diag-export', (ev, arg) => {
+  try {
+    const extra = arg && typeof arg === 'object' ? arg : {};
+    const out = diagLog.exportPack(extra);
+    if (out && out.ok) console.log('[诊断] 已导出诊断包：' + path.basename(out.file) + ' · ' + out.bytes + ' B');
+    return out;
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || '导出失败' };
+  }
+});
+ipcMain.handle('kh:diag-log', (ev, arg) => {
+  try {
+    const a = arg || {};
+    diagLog.renderLog(a.level || 'I', a.msg || '', a.meta);
+    return { ok: true };
+  } catch (e) { return { ok: false }; }
+});
+ipcMain.handle('kh:diag-dir', () => {
+  try { return { ok: true, dir: diagLog.logDir() }; } catch (e) { return { ok: false }; }
 });
 
 /* 启动状态（#96）：返回上次是否非正常退出（崩溃标记），前端据此提示并引导诊断报告 */
@@ -2097,6 +2141,7 @@ function createWindow() {
   };
   mainWin.webContents.on('render-process-gone', (e, details) => {
     console.error('[窗口] 渲染进程退出：', details && details.reason);
+    try { diagLog.onRendererGone(details); } catch (err) {}
     reportCrash('render-process-gone', details && details.reason);
     if (quitting) return;
     if (crashReloads >= 3) {

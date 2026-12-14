@@ -901,6 +901,10 @@ function khVodHubBase(){
   try{ b = String(window.KH_HUB || ''); }catch(e){}
   if(!b){ try{ b = String(getStore('kh_hub_url', '') || ''); }catch(e){} }
   if(!b){ try{ b = String(localStorage.getItem('khHub') || ''); }catch(e){} }
+  /* 1.7.137：三处都没填就回退同源。客户版自带中枢，自己就是源；
+     以前这里返回空串，khVodPull 第一行就 return null，一次都不拉，
+     新装机因此永远「资源 0 部」——而本机 /vod-config.json 明明有 176 条。 */
+  if(!b){ try{ var o = String(location.origin || ''); if(/^https?:\/\//i.test(o)) b = o; }catch(e){} }
   return b.replace(/\/+$/, '');
 }
 function khVodPull(silent){
@@ -908,22 +912,33 @@ function khVodPull(silent){
   if(!base) return Promise.resolve(null);
   var c = getRemoteCfg();
   var url = base + '/vod-config.json';
-  return fetch(url, { cache: 'no-store' })
-    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function(d){
-      if(!d || !Array.isArray(d.resources)) throw new Error('清单不含 resources');
-      if(!d.resources.length) return d;
-      c.url = url;
-      applyRemoteData({ resources: d.resources }, c, !!silent);
-      /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
-      try{
-        if(typeof els !== 'undefined' && els && els.status){
-          els.status.textContent = allMovies().length + ' 影视资源 · ' + LIVE_CHANNELS.length + ' 直播频道';
-        }
-      }catch(e){}
-      return d;
-    })
-    .catch(function(){ return null; });
+  var selfOrigin = '';
+  try{ var o0 = String(location.origin || ''); if(/^https?:\/\//i.test(o0)) selfOrigin = o0.replace(/\/+$/, ''); }catch(e){}
+  /* 拉不到时再用同源兜一次：用户填过旧中枢地址（换了机器 / 旧云端 403）时，
+     本机自带的库仍然能兜住，不至于整页 0 部。回退这次不改 c.url，避免把错地址写成"已生效"。 */
+  function attempt(u, isFallback){
+    return fetch(u, { cache: 'no-store' })
+      .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(d){
+        if(!d || !Array.isArray(d.resources)) throw new Error('清单不含 resources');
+        if(!d.resources.length) return d;
+        if(!isFallback) c.url = u;
+        applyRemoteData({ resources: d.resources }, c, !!silent);
+        /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
+        try{
+          if(typeof els !== 'undefined' && els && els.status){
+            els.status.textContent = allMovies().length + ' 影视资源 · ' + LIVE_CHANNELS.length + ' 直播频道';
+          }
+        }catch(e){}
+        return d;
+      });
+  }
+  return attempt(url, false).catch(function(){
+    if(selfOrigin && selfOrigin !== base){
+      return attempt(selfOrigin + '/vod-config.json', true).catch(function(){ return null; });
+    }
+    return null;
+  });
 }
 
 function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
@@ -2861,3 +2876,58 @@ if(window.KH_STORE){
     window.__KID_ALL_LIVE = [];
   }catch(e){}
 }
+
+/* ---------------- 异常离线落盘 + 联网即时补传（1.7.132） ----------------
+   借鉴 Sentry「异常离线落盘、联网补传」：脚本错误 / Promise 拒绝 / 云端同步失败
+   也走 issuePush，与播放、网络类问题共用同一队列，所以断网时照样落 localStorage，
+   由 issueRemoteSend 增量补发（带版本与页面上下文），不依赖实时联网。
+   风暴保护沿用 issuePush 自带口径（同类 1 小时内超阈值只加计数）。 */
+(function(){
+  if(window.__khErrHookOn) return;
+  window.__khErrHookOn = true;
+  function hook(kind, msg, code){
+    try{ if(typeof issuePush === 'function') issuePush(kind, msg, {code: code}); }catch(e){}
+  }
+  /* 捕获阶段：既能接脚本异常，也能接 img/script/link/video 的资源加载失败 */
+  window.addEventListener('error', function(ev){
+    try{
+      if(!ev) return;
+      var tg = ev.target;
+      if(tg && tg !== window && tg.tagName){
+        var t = String(tg.tagName).toLowerCase();
+        if(t === 'img' || t === 'script' || t === 'link' || t === 'video' || t === 'audio'){
+          hook('资源', '加载失败：' + t + ' ' + (tg.src || tg.href || ''));
+          return;
+        }
+      }
+      var m = String(ev.message || (ev.error && ev.error.message) || '脚本错误').slice(0, 200);
+      var at = ev.filename ? (' @' + String(ev.filename).split('/').pop() + ':' + (ev.lineno || 0)) : '';
+      hook('脚本', m + at, 'js');
+    }catch(e){}
+  }, true);
+  window.addEventListener('unhandledrejection', function(ev){
+    try{
+      var r = ev && ev.reason;
+      var nm = String((r && r.name) || '');
+      var m = (r && (r.message || r.msg)) || r || 'Promise 未处理拒绝';
+      if(typeof m !== 'string'){ try{ m = JSON.stringify(m); }catch(e2){ m = String(m); } }
+      /* 1.7.138：播放器时序噪音不上红条。play() 被 pause() / 切源 / 切前后台打断
+         会抛 AbortError（Chrome 的 "The play() request was interrupted by a call to pause()"），
+         这是正常时序而不是故障；以前直接当错误盖在画面上，用户以为播放坏了
+         （设备实测：误触后红条 + 画面停在 00:00 无法恢复）。只静默丢弃，不记问题队列。 */
+      if(nm === 'AbortError' || nm === 'NotAllowedError' ||
+         /play\(\) request was interrupted|The play\(\) request|AbortError|NotAllowedError/i.test(String(m))){
+        return;
+      }
+      hook('异步', String(m).slice(0, 200), 'promise');
+    }catch(e){}
+  });
+})();
+/* 网络恢复即补发：不再等下一次启动 */
+try{
+  window.addEventListener('online', function(){
+    try{
+      if(issueRemoteCfg().enabled && issueList().length) issueRemoteSend(false);
+    }catch(e){}
+  });
+}catch(e){}

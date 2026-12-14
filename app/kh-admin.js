@@ -339,7 +339,14 @@ function resAction(act, node){
   }
   else if(act === 'pref-save'){
     /* 1.7.90 偏好与行为（清单 #27 #28 #29 #43 #50 #51）：写键 + 立即生效 */
-    var pv2 = function(id){ var el = document.getElementById(id); return el ? el.value : null; };
+    /* 1.7.132：取值优先用草稿——设置页会被异步回调重绘，用户刚选的值可能已被弹回旧值，
+       直接读 DOM 会把选择吞掉。草稿由 kh-core 的 change 委托记录。 */
+    var pv2 = function(id){
+      try{
+        if(window.__KH_PREF_DRAFT && window.__KH_PREF_DRAFT[id] !== undefined) return window.__KH_PREF_DRAFT[id];
+      }catch(e){}
+      var el = document.getElementById(id); return el ? el.value : null;
+    };
     var cap = Number(pv2('prefHistCap')); if(!isFinite(cap) || cap < 10) cap = 30;
     var days = Number(pv2('prefHistDays')); if(!isFinite(days) || days < 0) days = 0;
     setStore('kh_hist_cap', cap);
@@ -363,6 +370,7 @@ function resAction(act, node){
     toast('偏好已保存：历史 ' + cap + ' 条 / ' + (days ? days + ' 天' : '不限天') + ' · 续播 ' +
       ({ ask: '先问', always: '直接跳', never: '从头' }[khPref().resume] || '先问') +
       ' · 自动下一部 ' + (khPref().autoNext ? '开' : '关'));
+    try{ if(typeof khPrefDraftClear === 'function') khPrefDraftClear(); }catch(e){}
     render();
   }
   else if(act === 'b8-save'){

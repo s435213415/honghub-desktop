@@ -52,6 +52,27 @@ async function postChatWithFallback(messages, opts) {
   return Object.assign({}, last, { via: null, tried });
 }
 
+/* 1.7.133：AI 双灯的「实测通过」—— 配置存在只说明填了，能不能通要真发一次最小请求。
+   与 diagnose 分开：这里只求「通/不通 + 耗时 + 实际命中的通道」，不产生诊断内容。 */
+async function ping() {
+  if (!isConfigured()) return { ok: false, configured: false, reason: 'not-configured' };
+  const t0 = Date.now();
+  const r = await postChatWithFallback([{ role: 'user', content: '只回复两个字母：OK' }], { maxTokens: 12, maxReply: 40 });
+  const c = config();
+  return {
+    ok: !!r.ok,
+    configured: true,
+    model: r.model || c.model,
+    base: c.base,
+    via: r.via || null,
+    ms: Date.now() - t0,
+    reply: r.reply ? String(r.reply).replace(/\s+/g, ' ').slice(0, 40) : '',
+    reason: r.ok ? '' : String(r.reason || 'unknown'),
+    tried: r.tried || null,
+    at: new Date().toISOString()
+  };
+}
+
 function postChat(messages, c, opts) {
   opts = opts || {};
   const maxTokens = opts.maxTokens || 1600;
@@ -271,4 +292,4 @@ async function draftReleaseNotes(meta, gitText, styleSample) {
   }
 }
 
-module.exports = { diagnose, analyze, translate, translateBatch, summarizeCi, draftReleaseNotes, isConfigured, config };
+module.exports = { diagnose, analyze, translate, translateBatch, summarizeCi, draftReleaseNotes, isConfigured, config, ping };

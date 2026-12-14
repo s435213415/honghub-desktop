@@ -1,0 +1,117 @@
+/* 交付物收拢（出包后不再把版本夹堆在桌面）
+   背景：build-exe.js / auto-release.js 习惯把成品写到桌面
+         「鸿汇影·开发端_vX」「鸿汇影·客户成品_vX」，每出一版桌面就多两个夹。
+   本脚本把这两个夹收进项目目录：
+     当前版本 → 交付\当前版本\（平铺成品）+ 当前版本\_配套\（签名密钥、启动脚本等子目录）
+     历史版本 → 交付\历史版本\v<版本>\（整体保留原夹结构）
+   桌面不再保留任何版本夹。移动不删除，随时可从历史版本取回。
+
+   调用位置：package.json 的 pack / pack:release 末尾（在 sync-dev-hotdir 之后）。
+*/
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const DESK = path.join(os.homedir(), 'Desktop');
+const PROJ = path.join(DESK, '鸿汇影项目');
+const CUR_DIR = path.join(PROJ, '交付', '当前版本');
+const CUR_EXTRA = path.join(CUR_DIR, '_配套');
+const HIS_DIR = path.join(PROJ, '交付', '历史版本');
+/* 1.7.134：交付分两层，客户夹只放「客户能直接双击的成品」。
+   此前开发端 exe / 开发端 zip / 启动开发者端.cmd / 安装后转开发端.cmd 与客户 Setup 平铺在
+   同一个夹里，打开一看全是「开发端」，客户/自己都分不清（用户反馈「这是开发版」）。
+   开发端件一律进 交付\开发端\v<版本>\。 */
+const DEV_ROOT = path.join(PROJ, '交付', '开发端');
+const CARGO_RE = /^(鸿汇影桌面版 开发端|启动开发者端|安装后转开发端|密钥与口令清单)/i;
+
+const VER_RE = /^鸿汇影·(开发端|客户成品)_v([\d.]+)$/;
+
+function log(m) { console.log('[交付收拢] ' + m); }
+function curVersion() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DIST, 'release.json'), 'utf8'));
+    return String(j.versionName || '');
+  } catch (e) { return ''; }
+}
+function ensure(d) { fs.mkdirSync(d, { recursive: true }); }
+function moveInto(src, dir) {
+  ensure(dir);
+  let dst = path.join(dir, path.basename(src));
+  if (fs.existsSync(dst)) {
+    /* 同名同体积 = 同一件（HAP 每次打包尺寸一致但哈希会变，这里以新件为准直接覆盖） */
+    try {
+      fs.rmSync(dst, { recursive: true, force: true });
+    } catch (e) {
+      dst = path.join(dir, path.basename(src, path.extname(src)) + '_' + Date.now() + path.extname(src));
+    }
+  }
+  fs.renameSync(src, dst);
+  return dst;
+}
+
+function moveTo(src, dstFile) {
+  ensure(path.dirname(dstFile));
+  if (fs.existsSync(dstFile)) { try { fs.rmSync(dstFile, { recursive: true, force: true }); } catch (e) {} }
+  fs.renameSync(src, dstFile);
+  return dstFile;
+}
+
+(function main() {
+  if (!fs.existsSync(DESK)) { log('无桌面目录，跳过'); return; }
+  const cur = curVersion();
+  if (!cur) { log('读不到当前版本（dist/release.json），跳过'); return; }
+
+  const dirs = fs.readdirSync(DESK, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && VER_RE.test(d.name))
+    .map((d) => ({ name: d.name, full: path.join(DESK, d.name), m: d.name.match(VER_RE) }));
+
+  if (!dirs.length) { log('桌面没有版本夹，已整齐'); return; }
+
+  let curMoved = 0, hisMoved = 0;
+  const DEV_DIR = path.join(DEV_ROOT, 'v' + cur);
+  for (const d of dirs) {
+    const kind = d.m[1], ver = d.m[2];
+    if (ver === cur) {
+      /* 当前版本：开发端件 → 交付\开发端\vX；客户成品平铺到 当前版本\；子目录进 _配套\ */
+      const items = fs.readdirSync(d.full, { withFileTypes: true });
+      for (const it of items) {
+        const src = path.join(d.full, it.name);
+        if (kind === '开发端') {
+          if (/\.hap$/i.test(it.name)) moveTo(src, path.join(DEV_DIR, 'HongHubMovie-dev.hap'));
+          else moveInto(src, DEV_DIR);
+        } else if (it.isDirectory()) {
+          moveInto(src, CUR_EXTRA);
+        } else if (CARGO_RE.test(it.name)) {
+          /* 客户夹里混进来的开发端件（历史遗留）也一并挪走 */
+          moveInto(src, DEV_DIR);
+        } else {
+          moveInto(src, CUR_DIR);
+        }
+        curMoved++;
+      }
+      try { fs.rmdirSync(d.full); } catch (e) { log('夹未空，保留：' + d.name); }
+      log('当前版本 ' + d.name + ' → 交付\\当前版本 / 交付\\开发端（' + items.length + ' 项）');
+    } else {
+      const dst = path.join(HIS_DIR, 'v' + ver);
+      moveInto(d.full, dst);
+      hisMoved++;
+      log('历史版本 ' + d.name + ' → 交付\\历史版本\\v' + ver);
+    }
+  }
+  /* 扫尾：客户夹顶层若还躺着开发端件（上一版遗留），搬到 交付\开发端\vX */
+  let swept = 0;
+  for (const it of fs.existsSync(CUR_DIR) ? fs.readdirSync(CUR_DIR, { withFileTypes: true }) : []) {
+    if (it.isDirectory() || !CARGO_RE.test(it.name)) continue;
+    moveInto(path.join(CUR_DIR, it.name), DEV_DIR);
+    swept++;
+  }
+  if (swept) log('客户夹扫尾：搬走开发端件 ' + swept + ' 项 → 交付\\开发端\\v' + cur);
+  /* 扫尾 2：_配套 里的 dev HAP 也算开发端件，客户夹不再留可安装的开发端包 */
+  const devHap = path.join(CUR_EXTRA, 'HongHubMovie-dev.hap');
+  if (fs.existsSync(devHap)) {
+    try { moveTo(devHap, path.join(DEV_DIR, 'HongHubMovie-dev.hap')); log('_配套 里的 HongHubMovie-dev.hap → 交付\\开发端\\v' + cur); } catch (e) {}
+  }
+  log('完成：当前版本收拢 ' + curMoved + ' 项，历史版本归档 ' + hisMoved + ' 个夹');
+})();

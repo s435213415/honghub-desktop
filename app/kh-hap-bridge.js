@@ -287,4 +287,185 @@
       };
     }
   };
+
+  /* ===== 设备端诊断日志（第十二轮）=====
+     桌面端 window.khDiag 由主进程提供：日志落 userData、exportPack 直接打包到桌面。
+     设备端没有主进程，这里补同形能力，让设置页「📦 导出诊断包」和播放报障在 HAP 上也能用：
+       - info()：沙箱日志路径 / 字节数 / 上次是否异常退出
+       - append(level, tag, msg)：写原生 app.log（512KB 轮转）
+       - exportPack({issues,state})：拼环境 + 版本 + 问题队列 + 日志尾部，
+         经系统文件选择器（khFile.saveText）落到用户选的目录，默认就是「下载」。
+     不假装上传：只有真的写盘成功（拿到 path）才回 ok:true。 */
+  var diagCache = null;
+  function diagInfo() {
+    if (diagCache) { return diagCache; }
+    diagCache = has('diagInfo') ? parse(window.KHHap.diagInfo(), {}) : {};
+    /* 页面启动逻辑（kh-app.js）读 window.KH_LAST_CRASH 提示"上次非正常退出"，这里接上原生判定 */
+    if (diagCache && diagCache.crashLast) {
+      window.KH_LAST_CRASH = { kind: '异常退出', detail: String(diagCache.crashLast) };
+    }
+    return diagCache;
+  }
+  function pad2(n) { return n < 10 ? ('0' + n) : String(n); }
+  function diagName() {
+    var d = new Date();
+    return '鸿汇影诊断_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' +
+      pad2(d.getHours()) + pad2(d.getMinutes()) + '.txt';
+  }
+  function diagTail(maxChars) {
+    if (!has('diagRead')) { return ''; }
+    try {
+      var r = parse(window.KHHap.diagRead(String(maxChars || 20000)), {});
+      return String(r.text || '');
+    } catch (e) { return ''; }
+  }
+  if (!window.khDiag) {
+    window.khDiag = {
+      info: function () { return P(diagInfo()); },
+      append: function (level, tag, msg) {
+        if (!has('diagAppend')) { return P({ ok: false, reason: '当前设备没有诊断桥' }); }
+        try {
+          return P(parse(window.KHHap.diagAppend(String(level || 'INFO'), String(tag || 'web'), String(msg || '')), { ok: false }));
+        } catch (e) { return P({ ok: false, reason: (e && e.message) || String(e) }); }
+      },
+      exportPack: function (arg) {
+        var di = diagInfo();
+        var env = {};
+        try { env = has('getEnv') ? parse(window.KHHap.getEnv(), {}) : {}; } catch (e) { env = {}; }
+        var L = [];
+        L.push('鸿汇影 · 设备端诊断包');
+        L.push('生成时间：' + new Date().toString());
+        L.push('');
+        L.push('== 环境 ==');
+        L.push('平台：鸿蒙 HAP（ArkWeb）');
+        for (var k in env) {
+          if (Object.prototype.hasOwnProperty.call(env, k)) { L.push(k + '：' + env[k]); }
+        }
+        L.push('页面版本：' + (window.KH_PKG_VER || window.KH_APP_VER || '(未上报)'));
+        L.push('UA：' + (navigator.userAgent || ''));
+        L.push('HREF：' + (location && location.href ? location.href : ''));
+        L.push('');
+        L.push('== 日志落点 ==');
+        L.push('沙箱目录：' + (di.dir || '(不可用)'));
+        L.push('日志文件：' + (di.logPath || '(不可用)') + '  ·  ' + (di.logSize || 0) + ' B / 上限 ' + (di.maxBytes || 0) + ' B');
+        L.push('上次异常退出：' + (di.crashLast || '无'));
+        L.push('');
+        if (arg && arg.state) {
+          L.push('== 页面状态 ==');
+          for (var s in arg.state) {
+            if (Object.prototype.hasOwnProperty.call(arg.state, s)) { L.push(s + '：' + arg.state[s]); }
+          }
+          L.push('');
+        }
+        var issues = (arg && arg.issues) || [];
+        if (issues.length) {
+          /* 问题队列按「码 + 文本」聚合：设备上 boot-* 这类重复条目能攒到几百条，
+             原样罗列会把诊断包撑成噪音，聚合后一行一个类别、后面跟次数。
+             文本里的数字先归一成 #——"已记录问题 518 次 / 520 次"其实是同一类，
+             不归一就会聚成几十条看起来各不相同的行。 */
+          var aggMap = {};
+          var aggList = [];
+          for (var i = 0; i < issues.length; i++) {
+            var it = issues[i] || {};
+            var title = String(it.title || it.msg || it.text || it.detail || it.reason || it.name || '')
+              .replace(/\s+/g, ' ').slice(0, 140);
+            var code = String(it.code || '');
+            var key = code + '|' + title.replace(/\d+/g, '#');
+            if (!aggMap[key]) {
+              aggMap[key] = { 'code': code, 'title': title, 'n': 0, 'at': '' };
+              aggList.push(aggMap[key]);
+            } else if (title) {
+              aggMap[key].title = title;
+            }
+            aggMap[key].n += 1;
+            if (it.at) { aggMap[key].at = String(it.at); }
+          }
+          L.push('== 问题队列（原始 ' + issues.length + ' 条 · 聚合 ' + aggList.length + ' 类）==');
+          for (var j = 0; j < aggList.length; j++) {
+            var g = aggList[j];
+            L.push((j + 1) + '. ' + (g.title || '(无标题)') +
+              (g.code ? (' · 码 ' + g.code) : '') +
+              ' ×' + g.n + (g.at ? (' · ' + g.at) : ''));
+          }
+          L.push('');
+        }
+        L.push('== 运行日志（末尾 24KB）==');
+        L.push(diagTail(24 * 1024));
+        var text = L.join('\n');
+        var bytes = text.length;
+        return window.khFile.saveText(diagName(), text).then(function (r) {
+          if (r && r.ok) {
+            return { ok: true, file: (r.path || r.name || diagName()), bytes: bytes };
+          }
+          return { ok: false, error: (r && r.reason) || '未保存（可能已取消）' };
+        });
+      }
+    };
+  }
+
+  /* 页面日志接入原生：错误/警告走 console 与全局异常钩子写入 app.log。
+     频繁报错会刷爆设备存储，所以同一句 3 秒内只写一次、每分钟最多 80 行。 */
+  var logSeen = {};
+  var logWinStart = 0;
+  var logWinCount = 0;
+  function logToNative(level, tag, msg) {
+    try {
+      if (!window.khDiag || typeof window.khDiag.append !== 'function') { return; }
+      var s = String(msg || '').replace(/\s+/g, ' ').slice(0, 300);
+      if (!s) { return; }
+      var key = level + '|' + tag + '|' + s;
+      var now = Date.now();
+      if (logSeen[key] && now - logSeen[key] < 3000) { return; }
+      logSeen[key] = now;
+      if (now - logWinStart > 60000) { logWinStart = now; logWinCount = 0; }
+      if (logWinCount >= 80) { return; }
+      logWinCount++;
+      window.khDiag.append(level, tag, s);
+    } catch (e) { }
+  }
+  window.__khLogToNative = logToNative;
+  try {
+    var ce = console.error;
+    var cw = console.warn;
+    console.error = function () {
+      try { logToNative('ERROR', 'console', Array.prototype.join.call(arguments, ' ')); } catch (e) { }
+      return ce.apply(console, arguments);
+    };
+    console.warn = function () {
+      try { logToNative('WARN', 'console', Array.prototype.join.call(arguments, ' ')); } catch (e) { }
+      return cw.apply(console, arguments);
+    };
+    window.addEventListener('error', function (ev) {
+      var m = (ev && ev.message) ? ev.message : 'script error';
+      var where = (ev && ev.filename) ? (ev.filename + ':' + (ev.lineno || 0)) : '';
+      logToNative('ERROR', 'js', m + (where ? (' @' + where) : ''));
+    });
+    if (window.addEventListener) {
+      window.addEventListener('unhandledrejection', function (ev) {
+        var r = ev && ev.reason;
+        var nm = String((r && r.name) || '');
+        var msg = String((r && (r.message || r)) || 'unhandled rejection');
+        /* 1.7.138：播放器时序噪音按 INFO 记，不按 ERROR 记——AbortError 是
+           play() 被 pause()/切源打断的正常时序，记成 ERROR 会让诊断包看起来像播放坏了。 */
+        if (nm === 'AbortError' || nm === 'NotAllowedError' ||
+            /play\(\) request was interrupted|The play\(\) request/i.test(msg)) {
+          logToNative('INFO', 'promise', msg.slice(0, 200));
+          return;
+        }
+        logToNative('ERROR', 'promise', msg);
+      });
+    }
+    /* 启动留一条基线：版本 + 上次是否异常退出，方便对时间线。
+     Web 组件在本机会把首页加载两轮（首屏自愈重载），每次都是新的 JS 上下文，
+     所以用 sessionStorage 记住"这轮会话已经写过"，避免日志里两条同样的 web ready。 */
+    setTimeout(function () {
+      try {
+        if (window.sessionStorage && sessionStorage.getItem('kh_boot_logged') === '1') { return; }
+        if (window.sessionStorage) { sessionStorage.setItem('kh_boot_logged', '1'); }
+      } catch (e) { }
+      var di = diagInfo();
+      logToNative('INFO', 'boot', 'web ready · v' + (window.KH_PKG_VER || '?') +
+        ' · 上次异常退出：' + (di && di.crashLast ? '是' : '否'));
+    }, 1500);
+  } catch (e) { }
 })();

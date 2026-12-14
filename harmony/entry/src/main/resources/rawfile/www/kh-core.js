@@ -109,6 +109,33 @@ var KH_LOCK_UI = {
   kh_close_act: 'prefClose', kh_player_exe: 'prefPlayerExe', kh_player_args: 'prefPlayerArgs',
   kh_kid: 'prefKid', kh_kid_pin: 'prefKidPin', kh_kid_min: 'prefKidMin'
 };
+/* 偏好面板草稿（1.7.132）：设置页会被 7 个异步回调重绘（health / manifest / issues /
+   features / 自更新状态回来时都 render 一次）。用户刚在下拉框选完、还没点保存时，
+   任何一次重绘都会把选项弹回 localStorage 里的旧值——表现就是「选 10 条，一保存还是 30 条」。
+   这里加一层草稿：change 就记下来，重绘时按草稿回填，保存成功才清掉。 */
+window.__KH_PREF_DRAFT = window.__KH_PREF_DRAFT || {};
+var KH_PREF_IDS = /^pref(HistCap|HistDays|Resume|AutoNext|Open|Scope|Motion|WhJoin|Stall|Watch|Audio|SubAuto|SubDir|Notify|NotifySound|Top|Close|Kid|KidMin)$/;
+function khPrefDraftOf(id, cur){
+  try{
+    var d = window.__KH_PREF_DRAFT || {};
+    if(KH_PREF_IDS.test(String(id)) && d[id] !== undefined) return d[id];
+  }catch(e){}
+  return cur;
+}
+function khPrefDraftClear(){
+  try{ window.__KH_PREF_DRAFT = {}; }catch(e){}
+}
+try{
+  if(!window.__khPrefDraftHooked){
+    window.__khPrefDraftHooked = true;
+    /* 捕获阶段委托：面板反复重建也不用逐个重挂监听 */
+    document.addEventListener('change', function(ev){
+      var t = ev && ev.target;
+      if(!t || !t.id || !KH_PREF_IDS.test(t.id)) return;
+      try{ window.__KH_PREF_DRAFT[t.id] = t.value; }catch(e){}
+    }, true);
+  }
+}catch(e){}
 function khDeviceId(){
   var id = getStore('kh_dev_id', '');
   if (!id) {
@@ -2408,7 +2435,7 @@ if(MOVIES.length){
       '<div class="sitebox" id="setVer"><h3>版本与服务状态</h3>' +
       '<p>客户端版本号 <b>#' + esc(String(KH_APP_CODE)) + '</b>' +
       (window.KH_HUB_CODE && Number(window.KH_HUB_CODE) !== Number(KH_APP_CODE) ? ' · 中枢已下发 #' + esc(String(window.KH_HUB_CODE)) : '') +
-      ' · 服务构建 <b>' + esc(_sv.buildId || '读取中…') + '</b>' +
+      ' · 服务构建 <b>' + esc(_sv.hubBuildId || _sv.buildId || '读取中…') + '</b>' +
       (_rel ? ' · 下发版本 v' + esc(_rel) : '') + '</p>' +
       '<p class="platnote">频道 ' + ((window.LIVE_CHANNELS || []).length) + ' 个 · 平台 ' + (BUILTIN_SITES || []).length +
       ' 个 · 源清单 v' + esc(String(_sv.sourcesV == null ? '?' : _sv.sourcesV)) +
@@ -2417,6 +2444,7 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetRefresh">⟳ 刷新状态</button>' +
       '<button class="qbtn" id="khSetCheck">🔄 检查更新</button>' +
       '<button class="qbtn" id="khSetDiag">📋 复制诊断报告</button>' +
+      '<button class="qbtn" id="khSetPack">📦 导出诊断包</button>' +
       '</div></div>' +
       '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
@@ -2622,7 +2650,7 @@ if(MOVIES.length){
       var c = khP2Cfg();
       function sel(id, label, opts, cur){
         return '<select id="' + id + '" aria-label="' + label + '">' + opts.map(function(o){
-          return '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
+          return '<option value="' + o[0] + '"' + (String(khPrefDraftOf(id, cur)) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select>';
       }
       var html = '<div class="sitebox"><h3>性能与网络</h3>' +
@@ -2694,7 +2722,7 @@ if(MOVIES.length){
       var p = khPref();
       function psel(id, label, opts, cur){
         return '<select id="' + id + '" aria-label="' + label + '">' + opts.map(function(o){
-          return '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
+          return '<option value="' + o[0] + '"' + (String(khPrefDraftOf(id, cur)) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select>';
       }
       return '<div class="sitebox"><h3>偏好与行为</h3>' +
@@ -2724,7 +2752,7 @@ if(MOVIES.length){
       var hkk = b8p.hotkeys || {};
       function psel(id, label, opts, cur){
         return '<select id="' + id + '" aria-label="' + label + '">' + opts.map(function(o){
-          return '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
+          return '<option value="' + o[0] + '"' + (String(khPrefDraftOf(id, cur)) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select>';
       }
       return '<div class="sitebox"><h3>高级与本地能力</h3>' +
@@ -2886,7 +2914,7 @@ if(MOVIES.length){
       var onN = Object.keys(rv.flags || {}).filter(function(k){ return rv.flags[k]; }).length;
       function psel2(id, label, opts, cur){
         return '<select id="' + id + '" aria-label="' + label + '">' + opts.map(function(o){
-          return '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
+          return '<option value="' + o[0] + '"' + (String(khPrefDraftOf(id, cur)) === String(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select>';
       }
       return '<div class="sitebox"><h3>远端配置与云端</h3>' +

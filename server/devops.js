@@ -201,15 +201,57 @@ function evaluateRollout(updateStats) {
   return { paused: false, changed: false, failRate: failRate, samples: samples };
 }
 
+/* 1.7.133：上传令牌自举 —— 以前按「上传成品」直接报「未找到上传令牌」，
+   其实是 secrets 在工程同级工作区、子进程没拿到环境变量。这里先在本机找令牌，
+   找到就注入子进程环境，找不到返回明确路径指引。 */
+function findSecretsFile() {
+  if (process.env.KH_SECRETS_FILE) return process.env.KH_SECRETS_FILE;
+  const os = require('os');
+  const bases = [path.join(os.homedir(), 'WorkBuddy'), path.dirname(path.dirname(ROOT))];
+  for (const b of bases) {
+    try {
+      for (const d of fs.readdirSync(b)) {
+        const p = path.join(b, d, 'honghub-channel-gate', '.secrets.local.json');
+        if (fs.existsSync(p)) return p;
+      }
+    } catch (e) { /* 目录不可读就跳过 */ }
+  }
+  return '';
+}
+function uploadReadiness(role) {
+  const r = role || 'panel';
+  if (process.env.KH_UPLOAD_TOKEN) return { ok: true, source: 'env', role: r };
+  const file = findSecretsFile();
+  if (!file) return { ok: false, source: 'none', role: r, hint: '未找到 .secrets.local.json，请放到工作区 <项目>\honghub-channel-gate\ 下' };
+  try {
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const t = d.upload_tokens && d.upload_tokens[r] && d.upload_tokens[r].token;
+    if (t) return { ok: true, source: 'file', file: file, role: r };
+    const roles = Object.keys(d.upload_tokens || {});
+    return { ok: false, source: 'file', file: file, role: r, roles: roles, hint: '令牌文件里没有角色「' + r + '」，现有：' + (roles.join('/') || '无') };
+  } catch (e) {
+    return { ok: false, source: 'file', file: file, role: r, hint: '令牌文件解析失败：' + String((e && e.message) || e) };
+  }
+}
+
 /* ---------------- 发布闭环 ---------------- */
+function readTokenFrom(ready) {
+  if (!ready || !ready.ok) return '';
+  if (ready.source === 'env') return process.env.KH_UPLOAD_TOKEN || '';
+  try {
+    const d = JSON.parse(fs.readFileSync(ready.file, 'utf8'));
+    return (d.upload_tokens && d.upload_tokens[ready.role] && d.upload_tokens[ready.role].token) || '';
+  } catch (e) { return ''; }
+}
 function lastPublish() {
   try { return JSON.parse(fs.readFileSync(PUBLISH_FILE, 'utf8')); } catch (e) { return null; }
 }
-function runCmd(cmd, args, timeoutMs, cb) {
+function runCmd(cmd, args, timeoutMs, cb, extraEnv) {
   let out = '', err = '', done = false;
   const finish = function (r) { if (done) return; done = true; try { clearTimeout(timer); } catch (e) {} cb(r); };
   let child;
-  try { child = cmd === null ? spawn(args.join(' '), { shell: true, cwd: ROOT, windowsHide: true }) : spawn(cmd, args, { cwd: ROOT, windowsHide: true }); }
+  const env = extraEnv ? Object.assign({}, process.env, extraEnv) : process.env;
+  try { child = cmd === null ? spawn(args.join(' '), { shell: true, cwd: ROOT, windowsHide: true, env: env }) : spawn(cmd, args, { cwd: ROOT, windowsHide: true, env: env }); }
   catch (e) { finish({ ok: false, code: -1, out: '', err: String(e && e.message || e) }); return; }
   const timer = setTimeout(function () { try { child.kill(); } catch (e) {} finish({ ok: false, code: -2, out: out, err: 'timeout' }); }, timeoutMs || 300000);
   if (child.stdout) child.stdout.on('data', function (d) { out += d.toString(); });
@@ -239,10 +281,17 @@ function runPublish(opts, cb) {
       runCmd(null, [deployCmd], 600000, function (r) { cb2({ skipped: false, ok: r.ok, code: r.code, out: r.out.slice(-800), err: r.err.slice(-400) }); });
       return;
     }
+    /* 1.7.133：先把令牌注入子进程环境，避免「未找到上传令牌」这种本可避免的失败 */
+    const ready = uploadReadiness('panel');
+    const extraEnv = ready.ok ? { KH_UPLOAD_TOKEN: process.env.KH_UPLOAD_TOKEN || readTokenFrom(ready) } : null;
     runCmd(process.execPath, [path.join(ROOT, 'scripts', 'publish-remote.js')], 600000, function (r) {
       const m = /\[公网分发\]\s+([A-Z\-]+)/i.exec(r.out || '');
-      cb2({ ok: r.ok, code: r.code, out: (r.out || '').trim().slice(-1200), err: r.err.slice(-400), status: m ? m[1].toLowerCase() : 'unknown' });
-    });
+      let outTxt = (r.out || '');
+      if (!ready.ok && /未找到上传令牌/.test(outTxt + (r.err || ''))) {
+        outTxt += '\n[令牌] ' + (ready.hint || '未配置上传令牌');
+      }
+      cb2({ ok: r.ok, code: r.code, out: outTxt.trim().slice(-1200), err: r.err.slice(-400), status: m ? m[1].toLowerCase() : 'unknown', token: ready });
+    }, extraEnv);
   };
   step('upload', function (up) {
     if (up && up.ok === false && !up.skipped) {
@@ -363,6 +412,7 @@ module.exports = {
   metric: metric, deviceMetric: deviceMetric, updateMetric: updateMetric, snapshotSources: snapshotSources, trend: trend,
   readRollout: readRollout, writeRollout: writeRollout, resolveGroup: resolveGroup, evaluateRollout: evaluateRollout,
   runPublish: runPublish, lastPublish: lastPublish, applyRollback: applyRollback,
+  uploadReadiness: uploadReadiness,
   smoke: smoke, gradeAlerts: gradeAlerts, overview: overview,
   dayKey: dayKey
 };

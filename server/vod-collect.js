@@ -19,6 +19,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const vod = require('./vod-library');
+const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 
 const DEFAULTS = {
   limit: 50,
@@ -115,7 +116,7 @@ function parseEpisodes(v) {
         /* 1.7.130：不少采集站的分集地址不带扩展名（/share/<hash>、/play?id=…），
          旧正则要求 .m3u8/.mp4 结尾，把这些集整段丢掉 —— 结果「标着更新第 20 集，
          进去只有 1 集、右侧没有选集」。这里放宽：http(s) 且不是图片/网页即收。 */
-      if (/^https?:\/\//i.test(x) && !/\.(jpg|jpeg|png|gif|webp|html?|css|js|json|xml|txt)(\?|$)/i.test(x) && urls.indexOf(x) < 0) urls.push(x);
+      if (/^https?:\/\//i.test(x) && !/\.(jpg|jpeg|png|gif|webp|html?|css|js|json|xml|txt)(\?|$)/i.test(x) && urls.indexOf(x) < 0) urls.push(normalizeSrcUrl(x));
         if (urls.length >= 3) break;
       }
       if (!urls.length) continue;
@@ -138,6 +139,18 @@ function catOf(v) {
   return '电影';
 }
 
+/* 1.7.134：把「站点播放页」地址还原成可直连的 HLS 清单（参见 app/kh-player.js 同名函数）。
+   采集站普遍给 https://play.<站>/play/<id>，真实清单是同路径 + /index.m3u8；
+   入库前就规范化，库内不再沉淀点不开的地址。 */
+function normalizeSrcUrl(u) {
+  if (!u || typeof u !== 'string') return u;
+  const t = u.trim();
+  if (!/^https?:\/\//i.test(t)) return t;
+  if (/\.(m3u8|mp4|m4v|webm|ts|flv|mkv|mov)(\?|#|$)/i.test(t)) return t;
+  const m = t.match(/^(https?:\/\/[^\/?#]+\/play\/[A-Za-z0-9_\-]+)\/?(?:\?[^#]*)?$/i);
+  return m ? m[1] + '/index.m3u8' : t;
+}
+
 async function probeOne(url, timeout) {  try {
     const { status, buf, isM3u8 } = await getHead(url, timeout);
     if (status !== 200 && status !== 206) return { ok: false, why: 'HTTP ' + status };
@@ -145,17 +158,52 @@ async function probeOne(url, timeout) {  try {
     if (isM3u8) {
       const txt = buf.toString('utf8');
       if (txt.indexOf('#EXTM3U') < 0) return { ok: false, why: '不是合法 m3u8' };
-      /* 2026-12-13 真机实测：采集站大量片源是 AES-128 加密（#EXT-X-KEY:METHOD=AES-128,URI="enc.key"），
-         开鸿侧播放器走 VOD 路径不解密 → 能点开但 00:00/00:00 黑屏。探活只看「首包是 #EXTM3U」
-         会把这类片全部放进库，所以这里直接判死，宁可少收也不收放不了的。 */
-      if (/#EXT-X-KEY[^\r\n]*METHOD=(AES-128|SAMPLE-AES)/i.test(txt)) return { ok: false, why: '加密流（AES-128，设备播不了）' };
+      /* 1.7.134 真机复测推翻旧结论：设备端 hls.js 能解 AES-128（清单/密钥/分片都带
+         Access-Control-Allow-Origin: *），1.7.134 修好「播放页→index.m3u8」后实测 29 分钟
+         正片连续播放、换集正常。原「加密即判死」把大批本来能播的源丢掉，正是「剧集少」
+         的直接原因。改为：密钥可取且是 16/32 字节才放行，取不到才判死。 */
+      const keyUri = (txt.match(/#EXT-X-KEY[^\r\n]*URI="([^"]+)"/i) || [])[1];
+      if (keyUri && /METHOD=(AES-128|SAMPLE-AES)/i.test(txt)) {
+        try {
+          const keyUrl = new URL(keyUri, url).href;
+          const kr = await fetch(keyUrl, {
+            headers: { 'User-Agent': UA },
+            signal: AbortSignal.timeout(timeout || 8000),
+            redirect: 'follow'
+          });
+          if (kr.status !== 200 && kr.status !== 206) return { ok: false, why: '加密流密钥取不到 HTTP ' + kr.status };
+          const kb = await kr.arrayBuffer();
+          if (!kb.byteLength || kb.byteLength > 64) return { ok: false, why: '加密流密钥异常 ' + kb.byteLength + 'B' };
+        } catch (e) {
+          return { ok: false, why: '加密流密钥取不到' };
+        }
+      }
       /* 时长太短的多半是预告/花絮，别占名额（没有 ENDLIST 的直播清单不算时长） */
       let dur = 0;
       const segs = txt.match(/#EXTINF:([\d.]+)/g) || [];
       for (const s of segs) dur += parseFloat(s.slice(8)) || 0;
       if (dur && dur < 60) return { ok: false, why: '时长过短 ' + Math.round(dur) + 's' };
+      /* 1.7.133：master 播放列表（多码率）本身没有分片，只看「首包是 #EXTM3U」会把
+         「子清单全挂 / 子清单加密」的源放进库。这里往下追一层，按同样口径再验一次。 */
+      if (/#EXT-X-STREAM-INF/i.test(txt)) {
+        const child = (txt.split(/\r?\n/).find((l) => l && l.charAt(0) !== '#' && /\.m3u8/i.test(l)) || '').trim();
+        if (!child) return { ok: false, why: 'master 清单没有子清单' };
+        try {
+          const sub = await probeOne(new URL(child, url).href, timeout);
+          return sub.ok ? { ok: true, why: 'master→' + sub.why } : { ok: false, why: '子清单不可用：' + sub.why };
+        } catch (e) {
+          return { ok: false, why: '子清单地址异常' };
+        }
+      }
+      /* 1.7.133：伪 m3u8 —— 有 #EXTM3U 但分片是图片、或压根没有分片行，播出来是黑屏/轮播图 */
+      const segLine = txt.split(/\r?\n/).find((l) => l && l.charAt(0) !== '#' && /\.(ts|m4s)/i.test(l));
+      if (!segLine) {
+        const pic = txt.split(/\r?\n/).find((l) => l && l.charAt(0) !== '#' && /\.(jpe?g|png|webp|gif|bmp)/i.test(l));
+        if (pic) return { ok: false, why: '伪 m3u8（分片是图片）' };
+        if (!/#EXTINF/i.test(txt)) return { ok: false, why: '空清单（没有分片）' };
+      }
       /* 首分片真取一段：清单能下 ≠ 分片能下，跨域/防盗链往往卡在这一层 */
-      const seg = (txt.split(/\r?\n/).find((l) => l && l.charAt(0) !== '#' && /\.(ts|m4s)/i.test(l)) || '').trim();
+      const seg = (segLine || '').trim();
       if (seg) {
         try {
           const segUrl = new URL(seg, url).href;
@@ -194,6 +242,64 @@ async function probeItem(c, timeout) {
   return { ok: false, why: urls.length > 1 ? ('全部 ' + urls.length + ' 路都不可用（' + firstWhy + '）') : firstWhy };
 }
 
+/* 1.7.133：从标题/备注里读「更新至第 20 集」「20 集全」这类标称集数，用来判断列表给的分集是不是被截断了 */
+function declaredEps(c) {
+  const t = String((c.subtitle || '') + ' ' + (c.remark || ''));
+  const m = t.match(/(\d{1,4})\s*(?:集|话|期)/) || t.match(/第\s*(\d{1,4})\s*(?:集|话|期)/);
+  return m ? Math.min(3000, parseInt(m[1], 10) || 0) : 0;
+}
+
+/* 用苹果CMS 详情接口回捞全量分集。各站实现不统一（videodetail / detail / videolist + ids），
+   依次试三种口径，谁先返回 vod_play_url 就用谁。 */
+async function fetchDetail(api, ids, timeout) {
+  const sep = api.indexOf('?') >= 0 ? '&' : '?';
+  const acts = ['videodetail', 'detail', 'videolist'];
+  for (const ac of acts) {
+    try {
+      const txt = await getText(api + sep + 'ac=' + ac + '&ids=' + encodeURIComponent(ids), timeout || 12000);
+      let data;
+      try { data = JSON.parse(txt); } catch (e) { continue; }
+      const list = Array.isArray(data.list) ? data.list : Array.isArray(data.data) ? data.data : [];
+      const v = list[0];
+      if (!v || !v.vod_play_url) continue;
+      const pe = parseEpisodes(v);
+      if (pe.eps && pe.eps.length) return pe;
+    } catch (e) { /* 试下一个口径 */ }
+  }
+  return null;
+}
+
+/* 列表接口给的分集不全时补一次详情；最多补 80 条、并发 4，避免拖垮采集节奏 */
+async function fillEpisodes(items, timeout, limit) {
+  const need = [];
+  for (const c of items) {
+    if (!c.api || !c.vid) continue;
+    const dec = declaredEps(c);
+    const have = Array.isArray(c.eps) ? c.eps.length : 1;
+    /* 已接近解析上限（300）就不再回捞，否则综艺期号（第20261213期）会被当集数白跑一轮 */
+    if (have >= 200) continue;
+    /* 三种该补的情形：标称集数 > 现有；剧集类却只有 1 集；分集为空 */
+    if ((dec && dec > have) || (!c.eps && dec === 0 && /剧|动漫|动漫|番|综艺|纪录/.test(c.category)) || (!c.eps && dec >= 2)) {
+      need.push(c);
+      if (need.length >= (limit || 80)) break;
+    }
+  }
+  let filled = 0;
+  await mapLimit(need, 4, async (c) => {
+    try {
+      const pe = await fetchDetail(c.api, c.vid, timeout);
+      if (!pe || !pe.eps || !pe.eps.length) return;
+      const have = Array.isArray(c.eps) ? c.eps.length : 1;
+      if (pe.eps.length > have) {
+        c.eps = pe.eps.length > 1 ? pe.eps : undefined;
+        if (pe.eps[0] && pe.eps[0].urls && pe.eps[0].urls.length) c.urls = pe.eps[0].urls.slice(0, 3);
+        filled++;
+      }
+    } catch (e) { /* 单条失败静默，不影响整轮采集 */ }
+  });
+  return { checked: need.length, filled };
+}
+
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
   let i = 0;
@@ -223,12 +329,22 @@ async function run(opt) {
   const o = Object.assign({}, DEFAULTS, opt || {});
   const src = loadSources(o.sourcesFile);
   if (!src.sites.length) return { ok: false, error: '没有可用的采集站清单', sourcesFile: null, sites: 0, perSite: [], picked: 0 };
+  /* 健康度排序 + 下线过滤：连续 3 轮 0 产出的站不再白等超时，好站先跑 */
+  const active = siteScore.rank(siteScore.filterActive(src.sites));
+  const skipped = src.sites.filter(function (s) { return active.indexOf(s) < 0; }).map(function (s) { return s.name || s.api; });
 
-  const report = { ok: true, at: new Date().toISOString(), sourcesFile: src.file, sites: src.sites.length, perSite: [], picked: 0, probed: 0, alive: 0, imported: null };
+  const report = { ok: true, at: new Date().toISOString(), sourcesFile: src.file, sites: active.length, listed: src.sites.length,
+    offSkipped: skipped, perSite: [], picked: 0, probed: 0, alive: 0, imported: null };
+  if (!active.length) {
+    report.ok = false;
+    report.error = '全部采集站都已下线（连续 ' + siteScore.OFF_STREAK + ' 轮 0 产出）；用 --sites-status 查看，--enable <站名> 恢复';
+    return report;
+  }
   const cands = [];
   const seen = new Set();
 
-  for (const site of src.sites) {
+  for (const site of active) {
+    const t0 = Date.now();
     const rec = { name: site.name || site.api, api: site.api, pages: 0, got: 0, usable: 0, dead: 0, error: '' };
     try {
       for (let p = 1; p <= o.pages; p++) {
@@ -252,7 +368,12 @@ async function run(opt) {
             /* 只有真多集才下发 eps，单集片源保持旧形态，老客户端照常吃 */
             eps: pe.eps.length > 1 ? pe.eps : undefined,
             note: '采集：' + rec.name + '（' + (v.vod_id || '-') + '）',
-            from: rec.name
+            from: rec.name,
+            /* 1.7.133：列表接口的 vod_play_url 常被截断（标着更新第 20 集，只给 3 集），
+               记住 api + vod_id，探活通过后再用 ac=videodetail 回捞全量分集 */
+            api: rec.api,
+            vid: String(v.vod_id || ''),
+            remark: String(v.vod_remarks || '')
           });
         }
         if (page.pagecount && p >= page.pagecount) break;
@@ -260,6 +381,7 @@ async function run(opt) {
     } catch (e) {
       rec.error = String((e && e.message) || e).slice(0, 60);
     }
+    rec.ms = Date.now() - t0;
     report.perSite.push(rec);
   }
 
@@ -310,17 +432,50 @@ async function run(opt) {
   report.picked = picked.length;
   report.pickedTitles = picked.map((c) => c.category + '｜' + c.title);
 
+  /* 1.7.133：分集补齐 —— 列表接口只给前几集时，回捞详情把整季分集补齐 */
+  if (!o.dry && picked.length && o.epsFill !== false) {
+    try { report.epsFill = await fillEpisodes(picked, o.probeTimeout, 80); }
+    catch (e) { report.epsFill = { error: String((e && e.message) || e) }; }
+  }
+
   if (!o.dry && picked.length) {
     report.imported = vod.addMany(picked);
     const snap = vod.snapshot();
     report.snapshot = { v: snap.v, count: snap.count };
   }
+  /* 本轮结果落健康度记录：连续 3 轮 0 产出/报错 → 自动下线，下一轮不再占用时间 */
+  try {
+    const d = siteScore.record(report.perSite);
+    report.health = {
+      recorded: report.perSite.length,
+      off: Object.keys(d.sites).filter(function (k) { return d.sites[k].status === 'off'; })
+    };
+  } catch (e) { report.healthError = String((e && e.message) || e); }
+
   return report;
 }
 
-module.exports = { run, probeOne };
+module.exports = { run, probeOne, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps };
 
 if (require.main === module) {
+  /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */
+  if (argVal('sites-status', false)) {
+    const s = siteScore.snapshot();
+    console.log('采集站健康度：' + s.total + ' 个记录 · 已下线 ' + s.off + ' 个 · 更新 ' + (s.updatedAt || '-'));
+    s.sites.forEach(function (x) {
+      console.log('  ' + (x.status === 'off' ? '⛔' : '✅') + ' ' + x.name + ' · 得分 ' + x.score +
+        ' · 成功 ' + x.okRuns + '/' + x.runs + ' 轮' + (x.failStreak ? (' · 连续失败 ' + x.failStreak) : '') +
+        (x.lastWhy ? (' · ' + x.lastWhy) : ''));
+    });
+    process.exit(0);
+  }
+  const en = argVal('enable', false);
+  if (en) {
+    const r = siteScore.setStatus(en === true ? '' : String(en), 'on');
+    if (r.ok) console.log('✅ 已恢复：' + r.name + ' → ' + r.status);
+    else { console.error('❌ ' + r.error + (r.known ? ('\n可选：' + r.known.join(' / ')) : '')); process.exit(1); }
+    process.exit(0);
+  }
   const opt = {
     limit: Number(argVal('limit', DEFAULTS.limit)) || DEFAULTS.limit,
     pages: Number(argVal('pages', DEFAULTS.pages)) || DEFAULTS.pages,
@@ -336,6 +491,7 @@ if (require.main === module) {
     if (r.probed) console.log('探活：' + r.probed + ' 条 → 活 ' + r.alive + ' 条' +
       (r.reasons ? '（' + Object.keys(r.reasons).sort((a, b) => r.reasons[b] - r.reasons[a]).map((k) => k + ' ' + r.reasons[k]).join(' / ') + '）' : ''));
     console.log('入库：' + r.picked + ' 条' + (r.imported ? ('（新增 ' + r.imported.added + ' / 更新 ' + r.imported.updated + ' / 拒绝 ' + r.imported.rejected + '）→ 库内 ' + r.imported.count + ' 条 · v=' + r.snapshot.v) : (r.dry ? '（--dry 未写库）' : '（0 条通过体检，未写库）')));
+    if (r.epsFill) console.log('分集补齐：检查 ' + (r.epsFill.checked || 0) + ' 条 → 补全 ' + (r.epsFill.filled || 0) + ' 条');
     if (argVal('verbose', false)) r.pickedTitles.forEach((t) => console.log('   ' + t));
     process.exit(0);
   }).catch((e) => { console.error('采集异常：' + ((e && e.stack) || e)); process.exit(1); });

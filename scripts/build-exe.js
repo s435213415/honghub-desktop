@@ -175,6 +175,23 @@ function stageSnapshots() {
   }
   console.log('  良好页面快照已随 v' + pkgVersion() + ' 发版刷新（' + n + ' 份）');
 }
+/* 开发端上报注入：只有设置了 KH_REPORT_HUB 才把收集中枢地址写进页面，
+   与 build-client-exe 的口径一致 —— 不设变量就不注入，开发端回落本地记录。
+   用途：开发端 / 自测包把 issuePush 的异常自动 POST 到中枢 /api/report，客户包不注入。 */
+function injectReportHub() {
+  const hub = (typeof process.env.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(process.env.KH_REPORT_HUB))
+    ? process.env.KH_REPORT_HUB : '';
+  if (!hub) { console.log('  [上报] 未设置 KH_REPORT_HUB，开发端不回传（异常只落本地记录）'); return; }
+  const page = path.join(DIST, 'win-unpacked', 'resources', 'app', 'app', 'index.html');
+  if (!fs.existsSync(page)) { console.warn('  [上报] 页面不存在，跳过注入：' + page); return; }
+  let s = fs.readFileSync(page, 'utf8');
+  s = s.replace(/<script>window\.KH_REPORT_HUB=[^<]*<\/script>\s*/g, '');
+  const anchor = '<script src="kh-hap-bridge.js"></script>';
+  if (!s.includes(anchor)) { console.warn('  [上报] 未找到注入锚点 kh-hap-bridge，跳过'); return; }
+  const flag = '<script>window.KH_REPORT_HUB=' + JSON.stringify(hub) + ';</script>\n';
+  fs.writeFileSync(page, s.replace(anchor, flag + anchor));
+  console.log('  [上报] 已注入回传地址：' + hub);
+}
 // 深开鸿端与桌面端共用同一份前端源；签名链已纳管到项目内 harmony/signing/，
 // 不再依赖桌面「新建文件夹 (6)」这类临时目录。
 // 铁律：签名失败必须中止发版 —— 否则版本号升了、HAP 却是旧的，验收会因「hash 重算一致」而蒙混过关。
@@ -286,6 +303,7 @@ stageSnapshots();
 step('1/6 打包前自检', path.join(__dirname, 'prebuild-check.js'));
 step('2/6 生成应用目录', CLI, ['--dir']);
 writeIcon(APP_EXE);
+injectReportHub();
 stageUpdates();
 slimLocales();
 step('4/6 生成安装包', CLI, ['--prepackaged', 'dist/win-unpacked']);

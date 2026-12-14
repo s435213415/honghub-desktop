@@ -206,3 +206,13 @@ contextBridge.exposeInMainWorld('khB8', {
     return function () { try { ipcRenderer.removeListener('kh:b8-changed', h); } catch (e) {} };
   }
 });
+
+/* 诊断日志（1.7.133）：导出诊断包 / 渲染层往同一份日志写一条。
+   客户版与开发端都可用——这是客户出问题时唯一的取证入口。 */
+contextBridge.exposeInMainWorld('khDiag', {
+  /** @param {{issues?:any, state?:any, sys?:any}} extra @returns Promise<{ok:boolean,file?:string,bytes?:number,error?:string}> */
+  exportPack: (extra) => ipcRenderer.invoke('kh:diag-export', extra || {}),
+  /** @param {string} level @param {string} msg @param {any} meta */
+  log: (level, msg, meta) => ipcRenderer.invoke('kh:diag-log', { level: level || 'I', msg: msg || '', meta: meta || null }),
+  dir: () => ipcRenderer.invoke('kh:diag-dir')
+});
