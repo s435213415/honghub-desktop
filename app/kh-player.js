@@ -84,6 +84,12 @@ function openPlayer(m, startIndex){
   state.lastSave = 0;
   state.failKey = '';
   state.failedSrc = {};
+  /* 新开片才清这些自愈计数（原在 loadSource 里清，导致换源/重开死循环） */
+  state.freezeFired = 0;
+  state.freezeByUrl = {};
+  state.fireTimes = [];
+  state.totalSwitch = 0;
+  state.retryPos = 0; state.retryPosId = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
   state.playStats = { startMs: Date.now(), firstFrameMs: 0, buffering: 0, downgrades: 0, sourceSwitches: 0 };
@@ -280,6 +286,7 @@ function renderSrcBar(){
 }
 function loadSource(index, keepPos){
   if(!state.movie) return;
+  try{ console.log('[KH] loadSource i=' + index + ' keep=' + (keepPos ? 1 : 0) + ' ct=' + Math.round((els.video && els.video.currentTime) || 0) + ' stack=' + String((new Error()).stack || '').replace(/\s+/g, ' ').slice(0, 320)); }catch(e){}
   var srcs = currentSources(state.movie);
   if(index < 0 || index >= srcs.length){
     showAllFailed();
@@ -291,11 +298,10 @@ function loadSource(index, keepPos){
   if(keepPos && state.retryPos > 0 && state.retryPosId === (state.movie && state.movie.id)) _keepPos = state.retryPos;
   state.retryPos = 0; state.retryPosId = 0;
   state.srcIndex = index;
-  state.failKey = '';
-  /* 每次换源/重载都从零开始判冻结与失败：上一轮会话（甚至上一台频道）攒下来的
-     判罚不能带过来，否则一换台就立刻被判"反复卡死"（E1 实测踩到）。 */
-  state.freezeFired = 0;
-  state.freezeByUrl = {};
+  /* 1.7.130：这里不能清 failKey / freezeFired。旧版每次 loadSource 都清零，
+     结果是「换一路失败 → 又换回来 → 又失败」和「冻结计数永远回到 1」，
+     在只有一两路源的片子上表现为无限从头重开的死循环（E1 实测「一直重复」）。
+     清零只在新开片时做（openPlayer）。 */
   var s = srcs[index];
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
@@ -738,6 +744,7 @@ function startHls(url, startPos){
   hls.on(window.Hls.Events.ERROR, function(_, data){
     if(state.hls !== hls) return;
     if(!data || !data.fatal) return;
+    try{ console.log('[KH] hlsFatal type=' + data.type + ' details=' + data.details + ' srcIdx=' + state.srcIndex); }catch(e){}
     /* 加密片源（AES-128 / DRM）在本机一律播不出来：hls.js 报 keyLoadError / fragmentParsingError。
        旧逻辑把它当"卡顿"降档重试，最后甩一句「解码吃力」，把人误判成设备性能不足。
        这里直接按加密处理并换下一路，措辞也不再提"本机解码"。 */
@@ -789,7 +796,7 @@ function startHls(url, startPos){
         khNotifyAutoDown();
       }
     }catch(e){}
-    if(state.stalls >= khLiveStallLimit()){ destroyHls(); nextSource(); }
+    if(state.stalls >= khLiveStallLimit()){ destroyHls(); nextSource(true); }
   };
   state.hlsStallHandler = onStall;
   try {
@@ -879,18 +886,45 @@ function khArmFreezeWatch(){
        同样会走 pause 事件；旧版在这里把计时一路往后推，于是画面停十几分钟
        也不自愈，连声音也跟着停（E1 实测 pcm 从 RUNNING 变 SETUP）。 */
     if(vv.paused){
+      /* 1.7.130：播完（ended）不是卡死。旧版把「暂停」一律当停摆，短片播完停 10 秒
+         就被判 stall 重开 → 从头再播一遍，表现为「时长短就从头反复」（E1 实测）。 */
+      if(vv.ended){ state.pausedAt = 0; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; return; }
       if(!state.pausedAt) state.pausedAt = Date.now();
-      if(Date.now() - state.pausedAt > 10000){ state.pausedAt = Date.now(); khFreezeFire('stall'); }
+      var _pausedMs = Date.now() - state.pausedAt;
+      /* 1.7.130：暂停先原地恢复（最多 2 次）再考虑换源。ArkWeb 会因自动播放策略把
+         「有声无手势」的视频暂停，当停摆换源就成了「播十几秒→从头」的死循环（hilog 实证）。 */
+      if(_pausedMs > 2500 && (state.pauseRevive || 0) < 2){
+        state.pauseRevive = (state.pauseRevive || 0) + 1;
+        state.pausedAt = Date.now();
+        try{ vv.muted = true; vv.play(); }catch(e){}
+        return;
+      }
+      if(_pausedMs > 6000){
+        /* 1.7.130：系统把播放停住（自动播放策略 / 解码中断）时，只提示用户点一下继续，
+           绝不自动换源 —— 换源一定从头播，这就是「老是同一个、几秒重复」的来源
+           （hilog 实证：freezeFire stall → nextSource → loadSource，18 秒一轮）。 */
+        try{
+          if(els.tap) els.tap.classList.add('show');
+          if(els.msg) els.msg.textContent = '播放已暂停，点一下画面继续';
+        }catch(e){}
+        state.pausedAt = Date.now();
+      }
       return;
     }
+    state.pauseRevive = 0;
+    state.pausedAt = 0;
     state.pausedAt = 0;
     if(vv.readyState < 2){ state.freezeLastAt = Date.now(); return; }
+    state.freezeNoSignal = false;
+    /* 1.7.130：既拿不到解码帧数、也没有 rVFC 时，这台机器的「进展信号」只剩 currentTime，
+       而 ArkWeb 实测 currentTime 会失真（停摆 / 回退 00:13→00:07）。拿它判死就会出现
+       「十几秒重开一次 → 从头播 → 几秒反复」的死循环（E1 实测）。这种机器一律不自动判死，
+       只用缓冲增长兜底，真卡住由用户点「重试 / 换一路」。 */
     var fc = khFrameCount(vv);
     if(fc >= 0){
       if(state.freezeFrames < 0 || fc > state.freezeFrames){ state.freezeFrames = fc; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; }
     }else if(!state.freezeUseRVFC){
-      var ct = vv.currentTime || 0;
-      if(Math.abs(ct - state.freezeBaseCt) > 0.2){ state.freezeBaseCt = ct; state.freezeLastAt = Date.now(); }
+      state.freezeNoSignal = true;
     }
     /* 1.7.130：分片还在往下拉（buffered 尾巴在涨）也算活着，避免慢源被误杀 */
     try{
@@ -899,14 +933,29 @@ function khArmFreezeWatch(){
         if(state.freezeBufEnd === undefined || _be > state.freezeBufEnd){ state.freezeBufEnd = _be; state.freezeLastAt = Date.now(); }
       }
     }catch(e){}
-    if(Date.now() - state.freezeLastAt > 12000){ khFreezeFire('freeze'); }
+    if(!state.freezeNoSignal && Date.now() - state.freezeLastAt > 12000){ khFreezeFire('freeze'); }
   }, 2000);
 }
 /* 冻结/停摆后的自救：第一次先开兼容模式原地重播，第二次换源，第三次拉黑并停手。 */
 function khFreezeFire(kind){
   if(!state.movie) return;
+  try{ console.log('[KH] freezeFire kind=' + kind + ' ct=' + Math.round((els.video && els.video.currentTime) || 0) + ' ended=' + !!(els.video && els.video.ended) + ' paused=' + !!(els.video && els.video.paused) + ' rs=' + (els.video && els.video.readyState)); }catch(e){}
+  /* 播完不是故障：宁可停在结束态/等下一集，也不能重开再播一遍 */
+  try{ if(els && els.video && els.video.ended) return; }catch(e){}
+  /* 暂停也不是故障：暂停态下换源自愈 = 从头播，直接制造「一直重复」 */
+  try{ if(els && els.video && els.video.paused) return; }catch(e){}
   state.freezeFired = (state.freezeFired || 0) + 1;
   setDiag('freeze', state.freezeFired);
+  /* 1.7.130：loadSource 每次重载都会把 freezeFired 清零，只靠计数会无限「重开→从头播」。
+     这里再加一层墙钟闸：3 分钟内最多自动重开 2 次，超了就停手，交给用户手动重试。 */
+  var _nowFire = Date.now();
+  state.fireTimes = (state.fireTimes || []).filter(function(t){ return _nowFire - t < 180000; });
+  if(state.fireTimes.length >= 2){
+    toast('这条线路反复卡顿，已停止自动重连；可点「重试全部线路」或换一路');
+    khClearFreezeWatch();
+    return;
+  }
+  state.fireTimes.push(_nowFire);
   state.freezeLastAt = Date.now();
   /* 1.7.130：重连前先记下当前位置，交给 loadSource 续播；不带位置就会反复从头播，
      表现为「画面总回到同一段、计时永远 00:01」（E1 实测）。 */
@@ -944,7 +993,7 @@ function khFreezeFire(kind){
   var _srcs = [];
   try{ _srcs = currentSources(state.movie) || []; }catch(e){}
   if(state.srcIndex + 1 >= _srcs.length){ loadSource(state.srcIndex, true); return; }
-  nextSource();
+  nextSource(true);
 }
 function khClearFreezeWatch(){
   if(state.freezeTimer){ clearInterval(state.freezeTimer); state.freezeTimer = null; }
@@ -1114,26 +1163,37 @@ function retryAllSources(){
   if(!state.movie) return;
   state.failedSrc = {};
   state.failKey = '';
+  state.totalSwitch = 0;
+  state.stalls = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
   state.watchdogFired = 0;
   toast('重新尝试全部线路…');
   loadSource(0);
 }
-function nextSource(){
+function nextSource(keepPos){
   if(!state.movie) return;
+  try{ console.log('[KH] nextSource from=' + state.srcIndex + ' keep=' + (keepPos ? 1 : 0) + ' failKey=' + state.failKey + ' stack=' + String((new Error()).stack || '').replace(/\s+/g, ' ').slice(0, 240)); }catch(e){}
   // 每个片源只允许触发一次回退，避免 video error 与 HLS fatal 双重触发跳级
   var key = state.movie.id + '|' + state.srcIndex;
   if(state.failKey === key) return;
   state.failKey = key;
+  /* 1.7.130：整片换线次数上限。每路都卡 → 无限换路 → 用户永远停在片头，
+     就是「一直重复」的观感；超过 6 次就停手，交给用户手动重试。 */
+  state.totalSwitch = (state.totalSwitch || 0) + 1;
+  if(state.totalSwitch > 6){
+    showAllFailed();
+    toast('片源整体不稳定，已停止自动换线；可点「重试全部线路」');
+    return;
+  }
   state.failedSrc[state.srcIndex] = true;
   var srcs = currentSources(state.movie);
   if(state.movie.live && srcs[state.srcIndex] && srcs[state.srcIndex].url) markSrc(srcs[state.srcIndex].url, false);
   if(state.srcIndex + 1 < srcs.length){
     if(state.playStats) state.playStats.sourceSwitches++;
     khShowBuffering('正在切换线路 ' + (state.srcIndex + 2) + '/' + srcs.length + '…');
-    toast('片源不可用，自动切换 ' + srcs[state.srcIndex+1].label);
-    loadSource(state.srcIndex + 1);
+    toast('片源不稳定，切换 ' + srcs[state.srcIndex+1].label);
+    loadSource(state.srcIndex + 1, keepPos);
   } else {
     showAllFailed();
     khPlayReport(khVideoCatalogId(state.movie), 'fail', 'all-sources-failed');   // 回传中枢自动建单换源

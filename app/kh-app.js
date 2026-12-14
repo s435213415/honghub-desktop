@@ -1088,10 +1088,13 @@ els.video.addEventListener('loadedmetadata', function(){
 });
 els.video.addEventListener('playing', function(){
   clearWatchdog();
-  /* 起播时为了绕过浏览器自动播放限制会强制 muted=true（见 kh-player.js 开头），
-     这里必须把「音量 + 静音位」一起恢复；只恢复静音位会让 volume 停在旧值甚至 0，
-     表现为「有画面、没声音」且界面无任何提示（E1 实测命中）。 */
-  if(typeof khApplyAudioVolume === 'function'){ khApplyAudioVolume(); }
+  state.lastPlayingAt = Date.now();
+  /* 1.7.130：这台 ArkWeb 在「有声 + 无用户手势」时会把视频秒暂停（hilog 实证：
+     paused=true rs=4 ct=18，随后被判 stall 换源，播十几秒就从头，无限循环）。
+     一旦触发过这种「策略暂停」，就不再自动解除静音，改静音续播。 */
+  if(state.muteAutoPause){
+    els.video.muted = true;
+  } else if(typeof khApplyAudioVolume === 'function'){ khApplyAudioVolume(); }
   else { els.video.muted = state.userMuted; }
   /* 长播冻结自检随起播挂上（见 kh-player.js 的 khArmFreezeWatch） */
   if(typeof khArmFreezeWatch === 'function'){ khArmFreezeWatch(); }
@@ -1120,6 +1123,20 @@ els.video.addEventListener('pause', function(){
   /* 切后台才拆自检；播放器自己卡停也会走 pause，这时拆了就再也不会自愈
      （E1 实测：画面停住十几分钟，无提示、无重连）。 */
   if(document.hidden && typeof khClearFreezeWatch === 'function'){ khClearFreezeWatch(); }
+  /* 1.7.130：识别「刚起播有声就被系统暂停」（ArkWeb 自动播放策略）。这种暂停不是
+     卡死，也不能当停摆去换源，否则播十几秒就从头播一遍（hilog 实证）。 */
+  try{
+    var _v = els.video;
+    if(!document.hidden && state.movie && !_v.ended && _v.readyState >= 2 &&
+       state.lastPlayingAt && (Date.now() - state.lastPlayingAt) < 4000 && !state.userMuted){
+      state.muteAutoPause = (state.muteAutoPause || 0) + 1;
+      if(state.muteAutoPause <= 2){
+        _v.muted = true;
+        try{ toast('本机不支持有声自动播放，已保持静音（点🔊可开声音）'); }catch(e){}
+        setTimeout(function(){ try{ els.video.play(); }catch(e){} }, 200);
+      }
+    }
+  }catch(e){}
   syncPlayBtn();
 });
 els.video.addEventListener('waiting', function(){ if(state.playStats) state.playStats.buffering++; khShowBuffering('缓冲中…'); });
@@ -1206,6 +1223,7 @@ function khAutoNext(cur){
   }, 1000);
 }
 els.video.addEventListener('ended', function(){
+  try{ console.log('[KH] ended id=' + (state.movie && state.movie.id)); }catch(e){}
   if(!state.movie) return;
   if(state.movie.live){   // 直播流到尾自动从头续播，模拟 24h 轮播
     try{ els.video.currentTime = 0; playVideo(); }catch(e){}
