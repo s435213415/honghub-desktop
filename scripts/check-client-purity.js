@@ -47,15 +47,18 @@ function scanUnpacked() {
 function scanZips() {
   const candidates = [];
   const pushIf = (p) => { if (fs.existsSync(p)) candidates.push(p); };
+  /* 只审客户包：文件名带「开发端」的是开发端免安装包，本来就应该带运维面板与自更新模块，
+     拿它套客户包纯净度规则会报「历史开发端包 × 15 项违规」的假失败。 */
+  const isClientZip = (f) => /\.zip$/i.test(f) && !/开发端/.test(f);
   try {
     for (const f of fs.readdirSync(DIST)) {
-      if (/\.zip$/i.test(f)) pushIf(path.join(DIST, f));
+      if (isClientZip(f)) pushIf(path.join(DIST, f));
     }
   } catch (e) {}
   const clientDir = path.join(DIST, 'client');
   try {
     if (fs.existsSync(clientDir)) {
-      for (const f of fs.readdirSync(clientDir)) if (/\.zip$/i.test(f)) pushIf(path.join(clientDir, f));
+      for (const f of fs.readdirSync(clientDir)) if (isClientZip(f)) pushIf(path.join(clientDir, f));
     }
   } catch (e) {}
   if (!candidates.length) { console.log('  [跳过] 未发现客户 zip 产物'); return; }

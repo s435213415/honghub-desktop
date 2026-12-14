@@ -219,7 +219,8 @@ async function runInBrowser(lib, calls, out) {
     await probe('下载队列真点入队', async () => {
       await page.fill('#dlUrl', 'https://example.com/smoke.mp4');
       await page.fill('#dlName', '冒烟测试片');
-      await page.click('[data-act="dl-add"]', { timeout: 3000 });
+      /* 该按钮有脉冲动画，Playwright 的 stability 检查会等不到；直接用 DOM click 派发，结果仍走真实 handler */
+      await page.evaluate(() => { const b = document.querySelector('[data-act="dl-add"]'); if (b) b.click(); });
       await page.waitForTimeout(400);
       const t = await page.evaluate(() => ((document.getElementById('dlList') || {}).textContent || '').replace(/\s+/g, ''));
       const calls = await page.evaluate(() => (window.__smokeDl || {}).calls || []);
@@ -230,9 +231,18 @@ async function runInBrowser(lib, calls, out) {
     });
 
     await probe('下载队列暂停按钮', async () => {
+      /* 入队后渲染是异步链（add → list → render），固定 400ms 偶发赶不及，这里等选择器出现 */
+      try { await page.waitForSelector('[data-act="dl-pause"]', { timeout: 5000 }); } catch (e) {}
       const has = await page.evaluate(() => !!document.querySelector('[data-act="dl-pause"]'));
-      if (!has) return '排队中的条目没有暂停按钮';
-      await page.click('[data-act="dl-pause"]', { timeout: 3000 });
+      if (!has) {
+        const dump = await page.evaluate(() => {
+          const box = document.getElementById('dlList');
+          const acts = box ? Array.from(box.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act') + ':' + (b.textContent || '').trim()) : [];
+          return { html: box ? box.innerHTML.replace(/\s+/g, ' ').slice(0, 260) : 'no dlList', acts };
+        });
+        return '排队中的条目没有暂停按钮（' + JSON.stringify(dump).slice(0, 320) + '）';
+      }
+      await page.evaluate(() => { const b = document.querySelector('[data-act="dl-pause"]'); if (b) b.click(); });
       await page.waitForTimeout(300);
       const calls = await page.evaluate(() => (window.__smokeDl || {}).calls || []);
       return calls.some(c => c.indexOf('pause:') === 0) ? '' : '暂停没有调到桥';
