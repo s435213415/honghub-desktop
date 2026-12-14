@@ -911,6 +911,19 @@ document.querySelector('.player-ctrl').addEventListener('click', function(e){
   else if(c === 'pip') togglePip();
   else if(c === 'quality') cycleQuality();
   else if(c === 'downgrade') khDowngradeLevel();
+  /* 弱网提示条（借鉴 #67）：降档 / 换源 / 关掉 */
+  else if(c === 'slow-down'){
+    if(b.disabled) return;
+    khDowngradeLevel();
+    khSlowNetHide();
+    toast('已降到更低清晰度，还卡就点「换个源」');
+  }
+  else if(c === 'slow-switch'){
+    if(b.disabled) return;
+    khSlowNetHide();
+    retryAllSources();
+  }
+  else if(c === 'slow-close'){ khSlowNetOff(); }
   else if(c === 'subtitle') khSubtitleOn();
   else if(c === 'sub-translate') khSubTransClick();
   else if(c === 'audiotrack') khCycleAudioTrack();
@@ -1320,8 +1333,14 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000252;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
-window.KH_APP_VERSION = window.KH_APP_VERSION || '1.7.116';   // 版本名（发版时同样会被注入覆盖），升级失败横幅按名字比较归档
+var KH_APP_CODE = 1000253;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+/* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
+   其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
+   以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
+window.KH_APP_VERSION = window.KH_APP_VERSION
+  || (window.KH_VERSION_NAME || '1.7.139')
+  || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
+  || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
 
 /* 更新源多路的可读文案（#158）：把服务端返回的 attempts 明说给用户，
@@ -3909,7 +3928,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.138-desktop', appCode: 1000252
+      densityDPI: 96, appVersion: '1.7.139-desktop', appCode: 1000253
     });
   } catch (e) {}
   function deskUpdate() {

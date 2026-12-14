@@ -1149,6 +1149,8 @@ var els = {
   asideList: document.getElementById('asideList'),
   tap: document.getElementById('tapPlay'),
   buffering: document.getElementById('buffering'),
+  slowNet: document.getElementById('slowNet'),
+  slowNetTxt: document.getElementById('slowNetTxt'),
   favBtn: document.getElementById('favBtn'),
   toast: document.getElementById('toast'),
   toastText: document.getElementById('toastText'),
@@ -1182,6 +1184,7 @@ var state = {
   liveKeyword:'', liveSearchFocus:false, liveSearchTimer:0,
   resEdit:-1, resConfirmClear:false,
   favConfirmClear:false, histConfirmClear:false,
+  slowNetTimer:0, slowNetOff:false, ctrlIdleTimer:0, ctrlHidden:false,
   platCat:'电影', platFilter:'direct', syncTitle:'',  /* 默认只显示可直接打开的平台，海外站不干扰日常；点“显示全部”可展开 */
   issueConfirm:false, issueReportText:'', issuePaintTimer:0,
   cfgQ:'', cfgPaintTimer:0, shareQr:'',
@@ -1241,6 +1244,52 @@ function byIds(ids){
   var out = [];
   for(var i=0;i<ids.length;i++){ var m = findMovie(ids[i]); if(m) out.push(m); }
   return out;
+}
+/* ---- 1.7.139 / 借鉴 #68 历史按剧聚合 ----
+   片单里同一部剧的每一集都是独立条目（id 不同、标题带集号），历史页原来一集一行，
+   连着看三集就占三格。这里按「去掉集号后的剧名」归组，一组只出一张卡，
+   卡上标「共 N 集」，点开播最近看的那一集。 */
+function khSeriesKey(m){
+  var t = String((m && m.title) || '');
+  if(!t) return String((m && m.id) || '');
+  var s = t;
+  /* 括号内的补充信息（更新至 12 集 / 高清 / 国语）不参与归组 */
+  s = s.replace(/[(（\[【][^)）\]】]{0,20}[)）\]】]/g, ' ');
+  /* 只去集号，保留「第X季」：S01E02 / EP12 / E12 / 第12集 / 12集 */
+  s = s.replace(/[\s·\-—_]*[sS]\s*\d{1,2}\s*[eE]\s*\d{1,3}(?![0-9])/g, '');
+  s = s.replace(/[\s·\-—_]*第\s*[0-9零一二三四五六七八九十百]{1,4}\s*[集话話期回]/g, '');
+  s = s.replace(/[\s·\-—_]*[eE][pP]?\s*\d{1,3}(?![0-9])/g, '');
+  s = s.replace(/[\s·\-—_]*\d{1,3}\s*[集话話期回]/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s || t;
+}
+function khGroupSeries(list){
+  var out = [], idx = {};
+  for(var i = 0; i < list.length; i++){
+    var m = list[i];
+    if(!m) continue;
+    var k = khSeriesKey(m);
+    if(!idx[k]){ idx[k] = { lead: m, count: 0, ids: [] }; out.push(idx[k]); }
+    idx[k].count++;
+    idx[k].ids.push(m.id);
+  }
+  return out;
+}
+function khSeriesCardsHtml(groups, kw){
+  if(!groups.length) return '<div class="empty"><span class="ico">🎬</span>还没有观看记录，去首页挑一部吧</div>';
+  var body = '';
+  for(var i = 0; i < groups.length; i++){
+    var g = groups[i];
+    var one = poster(g.lead, kw);
+    if(g.count > 1){
+      /* 角标走左下：左上已被评分占、右上被收藏占 */
+      one = one.replace('<div class="play-badge">',
+        '<div class="badge" style="top:auto;bottom:8px;left:8px;background:rgba(0,0,0,.62);color:#fff" title="同一部剧共 ' +
+        g.count + ' 集有记录，点开播最近看的这一集">共 ' + g.count + ' 集</div><div class="play-badge">');
+    }
+    body += one;
+  }
+  return '<div class="grid">' + body + '</div>';
 }
 function poster(m, kw){
   var fav = getFav().indexOf(m.id) >= 0;
@@ -1958,16 +2007,21 @@ function render(){
     }
     html += cardsHtml(favs, true);
   } else if(state.view === 'history'){
-    var hist = byIds(getHistory());
+    /* 1.7.139 / #68：按剧聚合，同一部剧的 N 集只占一格 */
     var _histRaw = getHistory();
+    var histAll = byIds(_histRaw);
+    var histGroups = khGroupSeries(histAll);
     var _histHint = _histRaw.length >= KH_HIST_CAP ? '　已达 ' + KH_HIST_CAP + ' 条上限，最早记录将被新记录自动替换' : '';
-    html += '<div class="section-head"><h2>观看历史</h2><span>自动记录最近播放的 ' + hist.length + ' 部' + _histHint + (hist.length ? '　<button class="qbtn" data-act="hist-clear">🗑 清空</button>' : '') + '</span></div>';
+    var _histStat = histAll.length
+      ? '共 ' + histGroups.length + ' 部 · ' + histAll.length + ' 条记录' + (histAll.length > histGroups.length ? '（同剧已合并）' : '')
+      : '还没有记录';
+    html += '<div class="section-head"><h2>观看历史</h2><span>' + _histStat + _histHint + (histAll.length ? '　<button class="qbtn" data-act="hist-clear">🗑 清空</button>' : '') + '</span></div>';
     if(state.histConfirmClear){
-      html += '<div class="confirmbar">确定清空全部 ' + hist.length + ' 条观看历史？续播进度将保留，此操作不可撤销。' +
+      html += '<div class="confirmbar">确定清空全部 ' + histAll.length + ' 条观看历史？续播进度将保留，此操作不可撤销。' +
         '<button class="btn-primary" data-act="hist-clear-yes">确定清空</button>' +
         '<button class="btn-ghost" data-act="hist-clear-no">再想想</button></div>';
     }
-    html += cardsHtml(hist, true);
+    html += khSeriesCardsHtml(histGroups);
   } else if(state.view === 'live' && !KH_STORE){
     html += renderLiveView();
             } else if(state.view === 'custom'){

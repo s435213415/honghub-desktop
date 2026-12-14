@@ -136,6 +136,10 @@ function syncPage(p, v) {
   s = s.replace(/var KH_APP_CODE\s*=\s*\d+\s*;/, 'var KH_APP_CODE = ' + v.vcode + ';');
   s = s.replace(/appCode:\s*\d+/, 'appCode: ' + v.vcode);
   s = s.replace(/appVersion:\s*'[^']*-desktop'/, "appVersion: '" + v.vname + "-desktop'");
+  /* KH_APP_VERSION 的兜底常量：以前写死 1.7.116 没人改，界面「已是最新」与诊断包都报旧版本号。
+     三种写法都覆盖：单行 `|| '1.7.x'`、多行兜底 `|| '1.7.x'`（放在 KH_VERSION_NAME/KH_RELEASE 之后）。 */
+  s = s.replace(/(window\.KH_APP_VERSION\s*=\s*window\.KH_APP_VERSION[\s\S]{0,240}?\|\|\s*')[^']*(')/,
+    '$1' + v.vname + '$2');
   if (s !== before) fs.writeFileSync(p, s);
   return s !== before;
 }

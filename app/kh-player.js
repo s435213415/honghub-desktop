@@ -94,6 +94,9 @@ function openPlayer(m, startIndex){
   state.lastVideoErr = 0;
   state.playStats = { startMs: Date.now(), firstFrameMs: 0, buffering: 0, downgrades: 0, sourceSwitches: 0 };
   state.seekDragging = false;
+  /* 换片/换集：弱网提示条与全屏控制条状态都归零，避免上一部的「已关掉」带到这一部 */
+  try{ khSlowNetReset(); }catch(e){}
+  try{ if(typeof khCtrlIdleReset === 'function') khCtrlIdleReset(); }catch(e){}
   var isLive = !!m.live;
   /* 记住最后看的直播频道（台账 #161 / 清单 34）：供「启动进上次看的直播」使用；
      只存频道 id，不存地址，换源后仍能命中同一个台。 */
@@ -1363,9 +1366,71 @@ function khShowBuffering(text){
   if(!els.buffering) return;
   if(text) els.buffering.textContent = text;
   els.buffering.classList.add('show');
+  khSlowNetArm();
 }
 function khHideBuffering(){
   if(els.buffering) els.buffering.classList.remove('show');
+  khSlowNetDisarm();
+  khSlowNetHide();
+}
+/* ---- 弱网提示条（借鉴 #67）----
+   只在国内片源常见的那种「能连上、但一直转圈」场景出现：
+   缓冲满 6 秒还没出画面才弹，给「一键降档 / 换个源」两个动作，
+   关掉后本次播放不再打扰（换个片或重新加载会重置）。 */
+function khSlowNetArm(){
+  if(!els.slowNet) return;
+  if(state.slowNetOff === true) return;
+  if(state.slowNetTimer) return;
+  state.slowNetTimer = setTimeout(function(){
+    state.slowNetTimer = 0;
+    if(!els.buffering || !els.buffering.classList.contains('show')) return;
+    if(!state.movie) return;
+    khSlowNetShow();
+  }, 6000);
+}
+function khSlowNetDisarm(){
+  if(state.slowNetTimer){ try{ clearTimeout(state.slowNetTimer); }catch(e){} state.slowNetTimer = 0; }
+}
+function khSlowNetShow(){
+  if(!els.slowNet) return;
+  if(state.slowNetOff === true) return;
+  /* 已经在报错页（E-XXX 已盖在画面上）时不再叠一条提示：那时候用户要的是重试按钮 */
+  try{ if(els.msg && /E-[A-Z]+/.test(String(els.msg.textContent || ''))) return; }catch(e){}
+  var h = state.hls;
+  var multi = !!(h && h.levels && h.levels.length > 1);
+  var nsrc = 0;
+  try{
+    var m = state.movie;
+    nsrc = (m && (m.sources || []).length) || 0;
+  }catch(e){}
+  if(els.slowNetTxt){
+    els.slowNetTxt.textContent = multi
+      ? '网络有点慢，已经卡了一会儿。建议先降一档清晰度。'
+      : (nsrc > 1 ? '网络有点慢，已经卡了一会儿。可以换一路片源试试。' : '网络有点慢，已经卡了一会儿。源站可能在限速，稍等或返回换片。');
+  }
+  els.slowNet.classList.add('show');
+  /* 单档/单源时把用不上的按钮变灰，避免点了没反应 */
+  var bd = els.slowNet.querySelector('[data-ctrl="slow-down"]');
+  var bs = els.slowNet.querySelector('[data-ctrl="slow-switch"]');
+  if(bd){ bd.disabled = !multi; bd.style.opacity = multi ? '1' : '.45'; bd.style.cursor = multi ? 'pointer' : 'default'; }
+  if(bs){ bs.disabled = nsrc <= 1; bs.style.opacity = nsrc > 1 ? '1' : '.45'; bs.style.cursor = nsrc > 1 ? 'pointer' : 'default'; }
+  try{ if(state.playStats) state.playStats.slowNet = (state.playStats.slowNet || 0) + 1; }catch(e){}
+  try{ setDiag('slownet', state.playStats ? state.playStats.slowNet : 1); }catch(e){}
+}
+function khSlowNetHide(){
+  if(!els.slowNet) return;
+  els.slowNet.classList.remove('show');
+}
+function khSlowNetOff(){
+  state.slowNetOff = true;
+  khSlowNetDisarm();
+  khSlowNetHide();
+}
+/* 本次播放重置：openPlayer / 换片时调用 */
+function khSlowNetReset(){
+  state.slowNetOff = false;
+  khSlowNetDisarm();
+  khSlowNetHide();
 }
 /* 响度均衡（#65）：WebAudio 压缩器把不同片源的高峰压下来、低响度抬上去，拉平音量差距。
    风险：跨源且无 CORS 的片源接入 MediaElementSource 后会被浏览器静音——
