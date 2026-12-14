@@ -13,6 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const env = require('./lib/env');
 const { fixDownloadCards } = require('./lib/fix-download-cards');
+const { normalizeDownloadPage } = require('./lib/normalize-download-page');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const PUB = path.join(DIST, 'public');
@@ -232,6 +233,13 @@ function syncDownloadPage(idx, tag) {
      页面实有 5 张下载卡，第 2 张起整体串位（ARM64 卡挂 x64 免安装的数字、HAP 卡写 0 B），
      且 ARM64 免安装的链接文件名停在上一版，线上 404。改为按卡片标题认卡回填。 */
   h = fixDownloadCards(h, downloadCardData()).html;
+  /* 1.7.138 补：按钮文案与卡片集合其实是历史页面文本，只改 URL/体积/哈希会留下
+     「下载 Setup 1.7.121-arm64.exe」这种版本与文件都不对的按钮；本版没打的 ARM64 包还是死链。
+     这里按当次真实产物收口：有产物就重写文案，没有就换说明卡。 */
+  try {
+    const armExists = fs.existsSync(path.join(PUB, 'honghub', 'v' + VER, 'desktop-setup-arm64.exe'));
+    h = normalizeDownloadPage(h, { ver: VER, hasArm: armExists }).html;
+  } catch (e) { log('  下载页文案收口失败（不阻断发版）：' + e.message); }
   if (h !== before) { fs.writeFileSync(idx, h, 'utf8'); log('  ' + tag + ' 版本/体积/哈希已更新'); return true; }
   log('  ' + tag + ' 已是当前版本');
   return false;
