@@ -167,27 +167,58 @@ def main():
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     changed = 0
+
+    # 现状快照：只统计目录存在的目标
+    states = {}
+    for t in TARGETS:
+        if not os.path.isdir(os.path.dirname(t)):
+            continue
+        if os.path.exists(t):
+            states[t] = (content_signature(t), sha_bytes(t))
+        else:
+            states[t] = (None, None)
+
+    # 六处内容都与飞书一致、且字节彼此相同时，才算「无事可做」
+    all_same_content = all(
+        states[t][0] == sig_new for t in states
+    )
+    if all_same_content and len({states[t][1] for t in states}) == 1:
+        print("== 完成：0 处更新（六处内容与字节均已一致）==")
+        os.remove(EXPORT)
+        return
+
+    # 选基准字节：内容都对但字节不统一时，用「排期与产品」那份统一；否则用本次导出
+    if all_same_content:
+        base_path = TARGETS[0]
+        print("  内容一致、字节不统一 → 以「排期与产品」副本为基准字节统一")
+    else:
+        base_path = EXPORT
+        print("  以本次飞书导出为基准字节")
+    base_bin = sha_bytes(base_path)
+
     for t in TARGETS:
         d = os.path.dirname(t)
         if not os.path.isdir(d):
             print("  [跳过] 目录不存在：%s" % d)
             continue
         if os.path.exists(t):
-            if content_signature(t) == sig_new:
-                print("  [内容已一致] %s" % t)
+            if sha_bytes(t) == base_bin:
+                print("  [已是最新] %s" % t)
                 continue
-            bak = os.path.join(d, "_bak-%s_%s" % (stamp, NAME))
-            shutil.copy2(t, bak)
-            print("  [备份旧版] %s" % os.path.basename(bak))
-        shutil.copy2(EXPORT, t)
-        ok = content_signature(t) == sig_new
+            if content_signature(t) != sig_new:
+                bak = os.path.join(d, "_bak-%s_%s" % (stamp, NAME))
+                shutil.copy2(t, bak)
+                print("  [备份旧版] %s" % os.path.basename(bak))
+            else:
+                print("  [内容一致·统一字节] %s" % t)
+        shutil.copy2(base_path, t)
+        ok = content_signature(t) == sig_new and sha_bytes(t) == base_bin
         print("  [%s] %s" % ("写入" if ok else "校验失败", t))
         changed += 1
 
-    os.remove(EXPORT)
+    if base_path == EXPORT:
+        os.remove(EXPORT)
     print("== 完成：更新 %d 处 ==" % changed)
-    if changed == 0:
-        print("   飞书表与本地副本内容一致，未产生任何改动。")
 
 
 if __name__ == "__main__":
