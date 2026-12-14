@@ -195,16 +195,21 @@ export class KhDiag {
           phase = '';
         }
         if (phase === 'background') {
-          KhDiag.append('INFO', 'lifecycle', '上次在后台被系统回收（非崩溃，不提示）');
+          KhDiag.append('INFO', 'lifecycle', '上次在后台被系统回收（正常调度，不计异常）');
+        } else if (!phase) {
+          /* flag 在、阶段却读不出来：多半是写 flag 途中被断电或强杀，
+             没有证据说明前台崩过，不做异常判定，避免每次开机都误报一条。 */
+          KhDiag.append('INFO', 'lifecycle', '上次未留下阶段记录（可能被强杀或断电），本轮正常续写');
         } else {
-          KhDiag.crashLast = '上次运行未正常退出（v' + (prevVer || '?') + '，阶段：' +
-            (phase || '未知') + '，标记：' + (prev ? prev.slice(0, 120) : '无内容') + '）';
-          KhDiag.append('ERROR', 'lifecycle', KhDiag.crashLast);
+          /* aa force-stop、断电、系统回收都会留下前台 flag，与真崩溃无法区分，
+             所以记 WARN 而不是 ERROR，措辞只说「未正常关闭」，不宣称崩溃。 */
+          KhDiag.crashLast = '上次未正常关闭（v' + (prevVer || '?') + '，阶段：' + phase + '）';
+          KhDiag.append('WARN', 'lifecycle', KhDiag.crashLast);
         }
       }
       KhDiag.writeFlag(String(ver || ''), 'foreground');
       KhDiag.append('INFO', 'lifecycle', '启动 v' + String(ver || '?') +
-        (crashed && KhDiag.crashLast ? '（承接上次异常退出）' : ''));
+        (crashed && KhDiag.crashLast ? '（承接上次未正常关闭）' : ''));
     } catch (e) {
     }
   }

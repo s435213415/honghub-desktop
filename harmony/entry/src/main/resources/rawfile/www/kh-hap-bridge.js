@@ -302,7 +302,7 @@
     diagCache = has('diagInfo') ? parse(window.KHHap.diagInfo(), {}) : {};
     /* 页面启动逻辑（kh-app.js）读 window.KH_LAST_CRASH 提示"上次非正常退出"，这里接上原生判定 */
     if (diagCache && diagCache.crashLast) {
-      window.KH_LAST_CRASH = { kind: '异常退出', detail: String(diagCache.crashLast) };
+      window.KH_LAST_CRASH = { kind: '上次未正常关闭', detail: String(diagCache.crashLast) };
     }
     return diagCache;
   }
@@ -348,7 +348,7 @@
         L.push('== 日志落点 ==');
         L.push('沙箱目录：' + (di.dir || '(不可用)'));
         L.push('日志文件：' + (di.logPath || '(不可用)') + '  ·  ' + (di.logSize || 0) + ' B / 上限 ' + (di.maxBytes || 0) + ' B');
-        L.push('上次异常退出：' + (di.crashLast || '无'));
+        L.push('上次未正常关闭：' + (di.crashLast || '无'));
         L.push('');
         if (arg && arg.state) {
           L.push('== 页面状态 ==');
@@ -465,7 +465,7 @@
       } catch (e) { }
       var di = diagInfo();
       logToNative('INFO', 'boot', 'web ready · v' + (window.KH_PKG_VER || '?') +
-        ' · 上次异常退出：' + (di && di.crashLast ? '是' : '否'));
+        ' · 上次未正常关闭：' + (di && di.crashLast ? '是' : '否'));
     }, 1500);
   } catch (e) { }
 })();
