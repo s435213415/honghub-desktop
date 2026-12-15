@@ -357,10 +357,18 @@ if (!NO_DESKTOP) {
   /* 开发端夹必须放「开发端安装版」（CLIENT_ONLY=false），不能放客户硬锁版：
      硬锁版会忽略 dev-mode.flag，装了也进不去运维面板。 */
   const devExe = path.join(DIST, '鸿汇影桌面版 开发端 ' + VER + '.exe');
+  /* 1.7.149：开发端夹不再放安装版 exe。这个文件名在 dist 里长期被「上一轮客户 Setup 的
+     备份还原」占位 —— 名字对、字节是硬锁版，装上去忽略 dev-mode.flag，运维面板进不去。
+     exe 里也没有可直读的版本标记（业务代码在 resources/app、不在壳里），无法验真。
+     开发机真正走的是解压目录热同步（sync-dev-hotdir）+ 开发端免安装 zip + dev HAP，
+     所以这里只把残留挪走，不给"看起来能装"的假入口。 */
   if (fs.existsSync(devExe)) {
-    copyKeep(devExe, path.join(devDir, '鸿汇影桌面版 开发端 ' + VER + '.exe'));
-  } else {
-    log('  ⚠ 开发端安装版缺失：' + path.basename(devExe) + '（该夹只放免安装包，不放客户硬锁版）');
+    const q = path.join(DIST, '_archive-dev-exe');
+    if (!DRY) {
+      fs.mkdirSync(q, { recursive: true });
+      try { fs.renameSync(devExe, path.join(q, path.basename(devExe))); } catch (e) { /* 占用则下次 */ }
+    }
+    log('  ⚠ 开发端安装版不入交付夹（无法验真，可能为客户硬锁版残留）→ dist\\_archive-dev-exe');
   }
   // 开发端夹里若残留客户硬锁同名包，自动挪进历史归档，避免误装
   const staleClient = path.join(devDir, '鸿汇影桌面版 Setup ' + VER + '.exe');
@@ -370,7 +378,31 @@ if (!NO_DESKTOP) {
     fs.renameSync(staleClient, path.join(staleTo, path.basename(staleClient)));
     log('  移出开发端夹的客户硬锁包 → ' + path.basename(staleTo));
   }
-  copyKeep(SRC.hap, path.join(devDir, 'HongHubMovie.hap'));
+  /* 1.7.149：开发端夹放开发端 HAP（bundle com.honghub.devtools），不再放客户 HAP。
+     客户 HAP 的 bundle 是 com.honghub.harmony，装到开发机上会顶掉开发端包，
+     运维面板入口跟着消失 —— 和上面「开发端夹不放客户硬锁版」同一个道理。 */
+  /* 开发端免安装 zip：开发机热同步/覆盖升级用的就是这张（pack-dev-zip.js 产出） */
+  const devZip = path.join(DIST, '鸿汇影免安装 ' + VER + '（开发端）.zip');
+  if (fs.existsSync(devZip)) {
+    copyKeep(devZip, path.join(devDir, '鸿汇影免安装 ' + VER + '（开发端）.zip'));
+  } else {
+    log('  ⚠ 开发端免安包装缺失：' + path.basename(devZip) + '（先跑 pack-dev-zip.js）');
+  }
+  const devHap = path.join(DIST, 'HongHubMovie-dev.hap');
+  if (fs.existsSync(devHap)) {
+    copyKeep(devHap, path.join(devDir, 'HongHubMovie-dev.hap'));
+  } else {
+    log('  ⚠ 开发端 HAP 缺失：' + path.basename(devHap) + '（先跑 build-dev-hap.js 再出包）');
+  }
+  if (!DRY) {
+    const staleHap = path.join(devDir, 'HongHubMovie.hap');
+    if (fs.existsSync(staleHap) && sha256(staleHap) === sha256(SRC.hap)) {
+      const staleTo = path.join(archDir, '开发端夹_客户HAP_' + sha256(staleHap).slice(0, 8));
+      fs.mkdirSync(staleTo, { recursive: true });
+      fs.renameSync(staleHap, path.join(staleTo, 'HongHubMovie.hap'));
+      log('  移出开发端夹的客户 HAP → ' + path.basename(staleTo));
+    }
+  }
   // 旧版本的客户成品 / 开发端夹自动归档
   if (!DRY) {
     for (const d of fs.readdirSync(DESKTOP)) {
