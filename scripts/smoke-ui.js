@@ -381,12 +381,27 @@ async function runInBrowser(lib, calls, out) {
       await page.selectOption('#p2CardDensity', 'compact').catch(() => {});
       try { await page.click('[data-act="p2-save"][data-grp="net"]', { timeout: 3000 }); }
       catch (e) { return '点性能保存失败 ' + e.message; }
-      await page.waitForTimeout(300);
+      /* 保存是异步写 localStorage：固定 sleep 在机器忙时会不足，读回就拿到旧值
+       （历史上这条检查随机报"并发没保存为 4"）。改成轮询到条件成立或真超时。 */
+      await page.waitForFunction(() => {
+        try {
+          const c = JSON.parse(localStorage.getItem('kh_p2') || 'null');
+          return !!(c && Number(c.netConc) === 4 && Number(c.netRetry) === 1 && c.cardDensity === 'compact');
+        } catch (e) { return false; }
+      }, { timeout: 4000 }).catch(() => {});
       await page.selectOption('#p2Focus', 'contrast').catch(() => {});
       await page.selectOption('#p2SubFont', 'song').catch(() => {});
       try { await page.click('[data-act="p2-save"][data-grp="a11y"]', { timeout: 3000 }); }
       catch (e) { return '点无障碍保存失败 ' + e.message; }
-      await page.waitForTimeout(350);
+      await page.waitForFunction(() => {
+        try {
+          const c = JSON.parse(localStorage.getItem('kh_p2') || 'null') || {};
+          const cs = getComputedStyle(document.documentElement);
+          return c.focusRing === 'contrast' && c.subFont === 'song' &&
+            String(cs.getPropertyValue('--focus-ring')).indexOf('#ffd400') >= 0 &&
+            String(cs.getPropertyValue('--sub-font')).indexOf('SimSun') >= 0;
+        } catch (e) { return false; }
+      }, { timeout: 4000 }).catch(() => {});
       const n = await page.evaluate(() => {
         var out = { cfg: null, focus: '', grid: '', subFont: '', seal: null };
         try { out.cfg = JSON.parse(localStorage.getItem('kh_p2') || 'null'); } catch (e) {}
@@ -416,7 +431,13 @@ async function runInBrowser(lib, calls, out) {
       await page.fill('#p2HookHosts', 'hooks.example.com\n*.corp.example.com').catch(() => {});
       try { await page.click('[data-act="p2-save"][data-grp="sec"]', { timeout: 3000 }); }
       catch (e) { return '点安全保存失败 ' + e.message; }
-      await page.waitForTimeout(300);
+      /* 同上：等白名单真落盘再读回，不再靠固定 sleep */
+      await page.waitForFunction(() => {
+        try {
+          const c = JSON.parse(localStorage.getItem('kh_p2') || 'null');
+          return !!(c && Array.isArray(c.webhookHosts) && c.webhookHosts.length === 2);
+        } catch (e) { return false; }
+      }, { timeout: 4000 }).catch(() => {});
       const n = await page.evaluate(() => {
         var cfg = null, gate = null, gateOk = null;
         try { cfg = JSON.parse(localStorage.getItem('kh_p2') || 'null'); } catch (e) {}
