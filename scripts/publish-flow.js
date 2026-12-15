@@ -296,12 +296,31 @@ async function main() {
   // 2) 就绪判定
   const ready = readiness(man);
 
+  /* 2.5) 下载页口径刷新（1.7.145 起）
+     dist/public/index.html 是硬编码页面：徽标、三张卡的直链/体积/sha256 全是静态文本，
+     只重写 remote-manifest.json 不会带着它一起更新，于是出现「清单已是新版、页面还是旧版、
+     按钮指向已删除的旧版本目录（下载 404）」的半更新。这里在发布前强制刷一次，
+     刷不动（页面结构变了导致规则没命中）就直接中止，绝不让半更新的站点发出去。
+     --verify-only 与 --dry-run 不写任何产物，跳过。 */
+  if (VERIFY_ONLY || DRY) {
+    line('下载页', 'SKIP', VERIFY_ONLY ? '--verify-only 只回验' : '--dry-run 不写产物');
+  } else {
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'refresh-download-page.js')], { cwd: ROOT, encoding: 'utf8' });
+    const out = String(r.stdout || '').trim();
+    if (r.status !== 0) {
+      line('下载页', 'FAIL', '刷新失败，禁止发布半更新站点：' + (String(r.stderr || out).trim() || ('exit ' + r.status)));
+      process.exit(1);
+    }
+    line('下载页', 'PASS', (out.split('\n')[0] || '已刷新').replace(/^✔\s*/, '') + '（' + man.versionName + ' / #' + man.versionCode + '）');
+  }
+
   // dry-run：只打印计划
   if (DRY) {
     const online = await onlineState(man);
     console.log('\n--- DRY-RUN 将执行的动作（以下均未执行） ---');
     console.log('  1) 门禁：doctor / prebuild-check / check-artifacts（已跑）');
     console.log('  2) 就绪判定：' + (ready ? 'PASS' : 'FAIL'));
+    console.log('  2.5) 下载页刷新：refresh-download-page.js（dry-run 跳过不写产物）');
     console.log('  3) 线上判定：' + (online.same ? '已是最新 → 跳过发布' : '需要发布'));
     console.log('  4) 发布：' + (process.env.KH_DEPLOY_CMD ? 'KH_DEPLOY_CMD' : '写 ' + REQ + ' 并指引宿主发布')
       + '（发布目录 ' + PUB + '）');
