@@ -35,7 +35,15 @@ const diagLog = (function () {
     onRendererGone: noop, renderLog: function () { return { ok: false, error: 'diag-log 未加载' }; },
     exportPack: function () { return Promise.resolve({ ok: false, error: 'diag-log 未加载' }); },
     logDir: function () { return ''; }, writeCrash: noop, scrub: function (s) { return String(s == null ? '' : s); },
-    scrubUrl: function (s) { return String(s == null ? '' : s); }, buildZip: noop, degraded: true
+    scrubUrl: function (s) { return String(s == null ? '' : s); }, buildZip: noop, degraded: true,
+    /* 1.7.148 自动回传：降级时全部空实现，绝不因为缺模块把启动带崩 */
+    buildPackBuffer: function () { return { ok: false, error: 'diag-log 未加载' }; },
+    uploadPack: function () { return Promise.resolve({ ok: false, error: 'diag-log 未加载' }); },
+    autoReport: function () { return Promise.resolve({ ok: false, error: 'diag-log 未加载' }); },
+    startAutoReport: function () { return false; },
+    flushPending: function () { return Promise.resolve({ ok: true, sent: 0 }); },
+    reportStatus: function () { return { hub: '', deviceId: '', pending: 0, lastAt: {} }; },
+    pendingDir: function () { return ''; }
   };
 })();
 try { diagLog.setUserData(app.getPath('userData')); } catch (e) {}
@@ -455,7 +463,11 @@ ipcMain.handle('kh:lan-mode', async (e, arg) => {
 
 ipcMain.handle('kh:device-id-set', (e, id) => {
   const v = String(id || '').trim().slice(0, 40);
-  if (v) pageDeviceId = v;
+  if (v) {
+    pageDeviceId = v;
+    /* 1.7.148：设备号变了，回传也跟着换，否则中枢里对不上人 */
+    try { diagLog.startAutoReport({ hub: 'http://127.0.0.1:' + HUB_PORT, deviceId: v }); } catch (e) {}
+  }
   return { ok: true, deviceId: pageDeviceId || 'desktop-main' };
 });
 
@@ -483,6 +495,25 @@ ipcMain.handle('kh:diag-log', (ev, arg) => {
 });
 ipcMain.handle('kh:diag-dir', () => {
   try { return { ok: true, dir: diagLog.logDir() }; } catch (e) { return { ok: false }; }
+});
+
+/* 1.7.148：一键上报。前端「反馈问题」不用再让客户另存 zip 再发——
+   主进程直接打包最近日志 POST 到本机中枢；送不到就排队，下次启动/10 分钟内补齐。 */
+ipcMain.handle('kh:diag-report', async (ev, arg) => {
+  try {
+    const extra = arg && typeof arg === 'object' ? Object.assign({}, arg) : {};
+    const r = await diagLog.autoReport(extra.reason || 'feedback', {
+      issues: extra.issues, state: extra.state, sys: extra.sys
+    });
+    if (r && r.ok) console.log('[诊断] 已回传诊断包（' + (r.reason || 'feedback') + '）· ' + r.bytes + ' B');
+    else console.warn('[诊断] 回传未成功：' + ((r && (r.error || r.skipped)) || '未知'));
+    return r || { ok: false, error: '无返回' };
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || '上报失败' };
+  }
+});
+ipcMain.handle('kh:diag-status', () => {
+  try { return { ok: true, status: diagLog.reportStatus(), dir: diagLog.logDir() }; } catch (e) { return { ok: false }; }
 });
 
 /* 启动状态（#96）：返回上次是否非正常退出（崩溃标记），前端据此提示并引导诊断报告 */
@@ -2230,6 +2261,14 @@ function createWindow() {
       req.on('timeout', () => { try { req.destroy(); } catch (e) {} });
       req.end(payload);
     } catch (e) {}
+    /* 1.7.148：崩溃/无响应时把最近日志自动打包回传（同原因 10 分钟节流，送不到就排队）。
+       延迟 1.2 秒，让崩溃信息先落盘，也别和窗口重载抢 IO。 */
+    try {
+      setTimeout(() => {
+        diagLog.autoReport('crash', { report: { kind: String(kind || ''), reason: String(reason || '').slice(0, 200) } })
+          .catch(function () {});
+      }, 1200);
+    } catch (e) {}
   };
   mainWin.webContents.on('render-process-gone', (e, details) => {
     console.error('[窗口] 渲染进程退出：', details && details.reason);
@@ -2302,6 +2341,41 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!gotLock) { return; } // 已有实例在跑，本次直接退出
+  /* 1.7.148 · 诊断自动回传：中枢在客户机本机（同一进程组，端口 HUB_PORT），
+     日志包 POST 到回环地址即可，不出公网、不需要账号。
+     启动 20 秒后先补传上次没送出去的，之后每 10 分钟一轮。 */
+  try {
+    const started = diagLog.startAutoReport({
+      hub: 'http://127.0.0.1:' + HUB_PORT,
+      deviceId: pageDeviceId || 'desktop-main'
+    });
+    console.log('[诊断] 自动回传：' + (started ? '已启用' : '未启用（无中枢地址）'));
+  } catch (e) {
+    try { console.error('[诊断] 自动回传启动失败：' + ((e && e.message) || e)); } catch (e2) {}
+  }
+  /* 上次是异常退出（崩溃标记还在）→ 把上次那轮日志也补一份，客户不用回忆怎么出的事 */
+  try {
+    const flag = readCrashFlag();
+    if (flag) {
+      setTimeout(() => {
+        diagLog.autoReport('last-crash', { report: { prevCrash: flag } }).catch(function () {});
+      }, 8000);
+    }
+  } catch (e) {}
+  /* 1.7.148：升级连续失败也是「客户说不清」的典型 —— 装了但版本没变、或重试多次仍失败，
+     启动 90 秒后自动回传一次，附上升级状态机的现状，开发端直接看到卡在哪一步。 */
+  try {
+    setTimeout(() => {
+      try {
+        const st = require('./client-auto-update').readState() || {};
+        if (st.lastInstallNoChange || (Number(st.attempts) || 0) >= 3) {
+          diagLog.autoReport('update-fail', {
+            report: { lastInstallNoChange: !!st.lastInstallNoChange, attempts: st.attempts || 0, lastResult: String(st.lastResult || '').slice(0, 200) }
+          }).catch(function () {});
+        }
+      } catch (e) {}
+    }, 90000);
+  } catch (e) {}
   // 中文菜单（默认隐藏，Alt 可唤出）：提供「文件 → 退出 / Ctrl+Q」，任何状态都能随时退出
   const template = [
     {

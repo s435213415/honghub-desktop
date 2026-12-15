@@ -290,20 +290,9 @@ function sysInfo(extra) {
  *  extra: 渲染层带来的 issues / 当前页面 / 版本等
  * 返回 { ok, file, bytes, entries }
  */
-function exportPack(extra) {
-  const outDir = (() => {
-    try { return require('electron').app.getPath('desktop'); } catch (e) { return path.join(os.homedir(), 'Desktop'); }
-  })();
-  ensureDir(outDir);
-  ensureDir(diagDir());
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
-  /* 文件名带「版本 + 架构 + 是否转译」：客户把包发过来，看名字就知道是哪种机器出的，
-     不用先解压翻 system.json。ARM64 上跑 x64 包会写成 x64-on-arm64。 */
+/* 诊断包内容（不落盘）：exportPack 与自动回传共用，避免两处各写一遍导致内容不一致 */
+function collectEntries(extra) {
   const si = sysInfo(extra && extra.sys);
-  const verTag = String(si.version || '').replace(/[^0-9.]/g, '');
-  const archTag = si.archEmulated ? (si.arch + '-on-' + si.hostArch) : (si.arch || 'unknown');
-  const file = path.join(outDir, '鸿汇影诊断_' + (verTag ? 'v' + verTag + '_' : '') + archTag + '_' + stamp + '.zip');
-
   const entries = [];
   entries.push({ name: 'system.json', data: Buffer.from(JSON.stringify(si, null, 2), 'utf8') });
 
@@ -312,6 +301,10 @@ function exportPack(extra) {
   }
   if (extra && extra.state) {
     entries.push({ name: 'page-state.json', data: Buffer.from(scrub(JSON.stringify(extra.state, null, 2)), 'utf8') });
+  }
+  /* 1.7.148：自动回传时带上触发原因，中枢侧按 reason 归类（crash / render-gone / feedback / update-fail） */
+  if (extra && extra.report) {
+    entries.push({ name: 'report.json', data: Buffer.from(scrub(JSON.stringify(extra.report, null, 2)), 'utf8') });
   }
 
   // 日志文件（近 7 天，最多 10 个，单包总量封顶 20MB）
@@ -330,6 +323,34 @@ function exportPack(extra) {
   }
 
   setupInfoFiles().forEach((x) => entries.push(x));
+  return { si: si, entries: entries };
+}
+
+/* 只出 buffer 不落盘：自动回传走这条，避免每次上报都在桌面堆 zip */
+function buildPackBuffer(extra) {
+  let pack;
+  try { pack = collectEntries(extra); } catch (e) { return { ok: false, error: '收集失败：' + e.message }; }
+  let buf;
+  try { buf = buildZip(pack.entries); } catch (e) { return { ok: false, error: '打包失败：' + e.message }; }
+  return { ok: true, buf: buf, si: pack.si, entries: pack.entries.length };
+}
+
+function exportPack(extra) {
+  const outDir = (() => {
+    try { return require('electron').app.getPath('desktop'); } catch (e) { return path.join(os.homedir(), 'Desktop'); }
+  })();
+  ensureDir(outDir);
+  ensureDir(diagDir());
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+  /* 文件名带「版本 + 架构 + 是否转译」：客户把包发过来，看名字就知道是哪种机器出的，
+     不用先解压翻 system.json。ARM64 上跑 x64 包会写成 x64-on-arm64。 */
+  let pack;
+  try { pack = collectEntries(extra); } catch (e) { return { ok: false, error: '收集失败：' + e.message }; }
+  const si = pack.si;
+  const entries = pack.entries;
+  const verTag = String(si.version || '').replace(/[^0-9.]/g, '');
+  const archTag = si.archEmulated ? (si.arch + '-on-' + si.hostArch) : (si.arch || 'unknown');
+  const file = path.join(outDir, '鸿汇影诊断_' + (verTag ? 'v' + verTag + '_' : '') + archTag + '_' + stamp + '.zip');
 
   let buf;
   try { buf = buildZip(entries); } catch (e) { return { ok: false, error: '打包失败：' + e.message }; }
@@ -371,7 +392,146 @@ function renderLog(level, msg, meta) {
   writeLine(lv === 'E' ? 'E' : lv === 'W' ? 'W' : 'I', ['[render]', msg, tail]);
 }
 
+/* ---------------- 1.7.148 自动回传 ----------------
+   客户不会主动导包，出问题时得自己送：打包 → POST 到本机中枢 /api/diag/upload →
+   失败落 pending 目录，启动后与每轮定时再补传。
+   本机中枢（127.0.0.1:8787）收下即可在运维面板看到；要不要再推飞书由中枢的告警通道决定，
+   那边已经做了收敛（严重才逐条推、警告走 30 分钟汇总），不会因为回传把群刷屏。 */
+const REPORT_MIN_GAP = 10 * 60 * 1000;   // 同一原因 10 分钟内只报一次
+const PENDING_KEEP = 5;                  // 补传队列最多留 5 个，避免占盘
+const reporter = { hub: '', deviceId: 'unknown', timer: null, flushing: false, lastAt: {} };
+
+function pendingDir() { return path.join(diagDir(), 'pending'); }
+
+/* POST 一个 zip 到中枢。用原生 http/https，不依赖 fetch —— 主进程里 fetch 版本随 Electron 变，靠不住 */
+function uploadPack(buf, si, hub, deviceId) {
+  return new Promise(function (resolve) {
+    const base = String(hub || '').replace(/\/+$/, '');
+    if (!base) return resolve({ ok: false, error: '没有中枢地址' });
+    let u;
+    try {
+      const q = '?deviceId=' + encodeURIComponent(deviceId || 'unknown')
+        + '&version=' + encodeURIComponent(String(si.version || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24))
+        + '&arch=' + encodeURIComponent(String(si.arch || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24));
+      u = new URL(base + '/api/diag/upload' + q);
+    } catch (e) { return resolve({ ok: false, error: '中枢地址不合法' }); }
+    const mod = u.protocol === 'https:' ? require('https') : require('http');
+    const req = mod.request({
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Length': buf.length,
+        'User-Agent': 'HongHub-Diag/1.0',
+        'x-kh-device': String(deviceId || 'unknown'),
+        'x-kh-arch': String(si.arch || '')
+      },
+      timeout: 20000
+    }, function (res) {
+      let t = '';
+      res.on('data', function (c) { if (t.length < 1024) t += c; });
+      res.on('end', function () { resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: t.slice(0, 300) }); });
+    });
+    req.on('timeout', function () { req.destroy(new Error('上传超时')); });
+    req.on('error', function (e) { resolve({ ok: false, error: e.message }); });
+    req.write(buf);
+    req.end();
+  });
+}
+
+function queuePending(buf, si, reason) {
+  try {
+    ensureDir(pendingDir());
+    const ts = Date.now();
+    fs.writeFileSync(path.join(pendingDir(), ts + '.zip'), buf);
+    fs.writeFileSync(path.join(pendingDir(), ts + '.json'), JSON.stringify({
+      at: ts, reason: String(reason || ''), bytes: buf.length,
+      si: { version: si.version, arch: si.arch, hostArch: si.hostArch, archEmulated: si.archEmulated, platform: si.platform }
+    }, null, 2));
+    /* 只留最近的几个，按时间排序删老的 */
+    const zips = fs.readdirSync(pendingDir()).filter(function (f) { return /\.zip$/.test(f); }).sort().reverse();
+    zips.slice(PENDING_KEEP).forEach(function (f) {
+      try { fs.unlinkSync(path.join(pendingDir(), f)); } catch (e) {}
+      try { fs.unlinkSync(path.join(pendingDir(), f.replace(/\.zip$/, '.json'))); } catch (e) {}
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
+/* 补传：把 pending 里还没送出去的一个个试。成功即删，失败留下次 */
+async function flushPending() {
+  if (reporter.flushing || !reporter.hub) return { ok: true, sent: 0, skipped: '未就绪' };
+  reporter.flushing = true;
+  let sent = 0, failed = 0;
+  try {
+    let zips = [];
+    try { zips = fs.readdirSync(pendingDir()).filter(function (f) { return /\.zip$/.test(f); }).sort(); } catch (e) { zips = []; }
+    for (const z of zips) {
+      const p = path.join(pendingDir(), z);
+      let meta = null;
+      try { meta = JSON.parse(fs.readFileSync(path.join(pendingDir(), z.replace(/\.zip$/, '.json')), 'utf8')); } catch (e) {}
+      let buf;
+      try { buf = fs.readFileSync(p); } catch (e) { continue; }
+      const r = await uploadPack(buf, (meta && meta.si) || {}, reporter.hub, reporter.deviceId);
+      if (r.ok) {
+        sent += 1;
+        try { fs.unlinkSync(p); } catch (e) {}
+        try { fs.unlinkSync(path.join(pendingDir(), z.replace(/\.zip$/, '.json'))); } catch (e) {}
+        writeLine('I', ['[diag] 补传成功：' + z + ' · ' + buf.length + ' B']);
+      } else { failed += 1; }
+    }
+  } finally { reporter.flushing = false; }
+  return { ok: true, sent: sent, failed: failed };
+}
+
+/* 采集并上报。reason 用于中枢归档与本地节流：crash / render-gone / feedback / update-fail / mem-high */
+async function autoReport(reason, extra) {
+  const key = String(reason || 'manual');
+  const now = Date.now();
+  const last = Number(reporter.lastAt[key] || 0);
+  if (last && now - last < REPORT_MIN_GAP) return { ok: false, skipped: '同原因 10 分钟内已报过' };
+  reporter.lastAt[key] = now;
+
+  const built = buildPackBuffer(Object.assign({}, extra || {}, {
+    report: { reason: key, at: new Date().toISOString(), hub: reporter.hub }
+  }));
+  if (!built.ok) { writeLine('E', ['[diag] 打包失败：' + built.error]); return { ok: false, error: built.error }; }
+
+  const r = await uploadPack(built.buf, built.si, reporter.hub, reporter.deviceId);
+  if (r.ok) {
+    writeLine('I', ['[diag] 已回传诊断包：' + key + ' · ' + built.buf.length + ' B · HTTP ' + r.status]);
+    return { ok: true, reason: key, bytes: built.buf.length, status: r.status };
+  }
+  const queued = queuePending(built.buf, built.si, key);
+  writeLine('W', ['[diag] 回传失败（' + (r.error || ('HTTP ' + r.status)) + '），' + (queued ? '已排队等补传' : '排队也失败') + '：' + key]);
+  return { ok: false, reason: key, bytes: built.buf.length, error: r.error || ('HTTP ' + r.status), queued: queued };
+}
+
+/* 主进程启动后调一次：登记中枢地址与设备号，20 秒后补传一次，之后每 10 分钟补传 */
+function startAutoReport(o) {
+  const opt = o || {};
+  reporter.hub = String(opt.hub || reporter.hub || '').replace(/\/+$/, '');
+  reporter.deviceId = String(opt.deviceId || reporter.deviceId || 'unknown');
+  if (!reporter.hub) return false;
+  if (reporter.timer) return true;
+  setTimeout(function () { flushPending().catch(function () {}); }, 20000);
+  reporter.timer = setInterval(function () { flushPending().catch(function () {}); }, 10 * 60 * 1000);
+  try { reporter.timer.unref && reporter.timer.unref(); } catch (e) {}
+  writeLine('I', ['[diag] 自动回传已启用 → ' + reporter.hub + '（设备 ' + reporter.deviceId + '）']);
+  return true;
+}
+
+function reportStatus() {
+  let n = 0;
+  try { n = fs.readdirSync(pendingDir()).filter(function (f) { return /\.zip$/.test(f); }).length; } catch (e) { n = 0; }
+  return { hub: reporter.hub, deviceId: reporter.deviceId, pending: n, lastAt: reporter.lastAt };
+}
+
 module.exports = {
   setUserData, installConsoleHook, installCrashHooks, onRendererGone,
-  renderLog, exportPack, scrub, scrubUrl, buildZip, logDir, writeCrash
+  renderLog, exportPack, scrub, scrubUrl, buildZip, logDir, writeCrash,
+  /* 1.7.148 自动回传 */
+  buildPackBuffer, uploadPack, autoReport, startAutoReport, flushPending, reportStatus, pendingDir
 };

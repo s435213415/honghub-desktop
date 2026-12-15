@@ -3688,13 +3688,32 @@ function khBindSettings(){
       href: location.href
     };
     toast('正在打包诊断信息…');
-    Promise.resolve(api.exportPack({ issues: issues || [], state: st })).then(function(r){
+    /* 1.7.148：先尝试直接回传中枢——客户点一下就算反馈完了，不用再找桌面上的 zip、更不用在微信里传文件。
+       回不去（中枢没起 / 断网 / 旧包没有 report 桥）才回落到导出到桌面，保证任何情况下都能拿到包。 */
+    var canReport = (typeof api.report === 'function');
+    var done = function(r){
       if(r && r.ok){
-        toast('已导出：' + (r.file || '桌面') + '（' + Math.round((r.bytes || 0) / 1024) + ' KB）');
-      }else{
-        toast('导出失败：' + ((r && r.error) || '未知原因'));
+        toast('已直接回传（' + Math.round((r.bytes || 0) / 1024) + ' KB），开发者这边能看到日志了');
+        return;
       }
-    }).catch(function(e){ toast('导出失败：' + (e && e.message || e)); });
+      if(r && r.queued){ toast('已排队，等中枢恢复后自动补传；也可以到「问题」页再点一次'); return; }
+      if(r && r.skipped){ toast('刚报过（10 分钟内同原因只报一次），需要再传请稍后再点'); return; }
+      fallback(r && r.error ? ('回传失败：' + r.error) : '');
+    };
+    var fallback = function(why){
+      toast((why ? why + '，' : '') + '改为导出到桌面…');
+      Promise.resolve(api.exportPack({ issues: issues || [], state: st })).then(function(r){
+        if(r && r.ok){
+          toast('已导出：' + (r.file || '桌面') + '（' + Math.round((r.bytes || 0) / 1024) + ' KB），把它发给开发者即可');
+        }else{
+          toast('导出失败：' + ((r && r.error) || '未知原因'));
+        }
+      }).catch(function(e){ toast('导出失败：' + (e && e.message || e)); });
+    };
+    if(!canReport) return fallback('');
+    Promise.resolve(api.report({ reason: 'feedback', issues: issues || [], state: st }))
+      .then(done)
+      .catch(function(e){ fallback(e && e.message || ''); });
   };
   /* 1.7.140：复制现场文本——客户在微信里粘贴一段话就能把现场带回来，不用传文件 */
   var cx = byId('khSetCtx');

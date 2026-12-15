@@ -226,6 +226,12 @@ contextBridge.exposeInMainWorld('khBoot', {
 contextBridge.exposeInMainWorld('khDiag', {
   /** @param {{issues?:any, state?:any, sys?:any}} extra @returns Promise<{ok:boolean,file?:string,bytes?:number,error?:string}> */
   exportPack: (extra) => ipcRenderer.invoke('kh:diag-export', extra || {}),
+  /** 1.7.148：一键上报——打包最近日志直接送中枢，客户不用另存 zip 再手工发
+   *  @param {{reason?:string, issues?:any, state?:any, sys?:any}} extra
+   *  @returns Promise<{ok:boolean, bytes?:number, queued?:boolean, error?:string, skipped?:string}> */
+  report: (extra) => ipcRenderer.invoke('kh:diag-report', extra || {}),
+  /** 回传通道状态（中枢地址 / 排队数 / 各原因最近上报时刻） */
+  status: () => ipcRenderer.invoke('kh:diag-status'),
   /** @param {string} level @param {string} msg @param {any} meta */
   log: (level, msg, meta) => ipcRenderer.invoke('kh:diag-log', { level: level || 'I', msg: msg || '', meta: meta || null }),
   dir: () => ipcRenderer.invoke('kh:diag-dir')
