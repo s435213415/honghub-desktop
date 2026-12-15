@@ -209,6 +209,13 @@ contextBridge.exposeInMainWorld('khB8', {
 
 /* 诊断日志（1.7.133）：导出诊断包 / 渲染层往同一份日志写一条。
    客户版与开发端都可用——这是客户出问题时唯一的取证入口。 */
+/* 本机环境自检（1.7.141 · #64/#65/#68/#78/#79）：只读结论 + 软渲染开关。
+   设置页用它显示"这台电脑能不能跑、缺什么"，客户不必截图问配置。 */
+contextBridge.exposeInMainWorld('khBoot', {
+  get: function () { return ipcRenderer.invoke('kh:boot-check'); },
+  setSoftGpu: function (on) { return ipcRenderer.invoke('kh:soft-gpu-set', { on: !!on }); }
+});
+
 contextBridge.exposeInMainWorld('khDiag', {
   /** @param {{issues?:any, state?:any, sys?:any}} extra @returns Promise<{ok:boolean,file?:string,bytes?:number,error?:string}> */
   exportPack: (extra) => ipcRenderer.invoke('kh:diag-export', extra || {}),

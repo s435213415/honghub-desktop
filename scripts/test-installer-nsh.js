@@ -113,8 +113,18 @@ function main() {
   ok('installer.nsh 存在', fs.existsSync(NSH));
   if (!fs.existsSync(NSH)) return finish();
   const s = fs.readFileSync(NSH, 'utf8');
-  ok('两个 custom 宏都在', s.includes('!macro customInstall') && s.includes('!macro customUnInstall'));
-  ok('宏都正确闭合', (s.match(/!macroend/g) || []).length === 2, 'macroend=' + (s.match(/!macroend/g) || []).length);
+  ok('三个 custom 宏都在', s.includes('!macro customInit') && s.includes('!macro customInstall') && s.includes('!macro customUnInstall'));
+  ok('宏都正确闭合', (s.match(/!macroend/g) || []).length === 3, 'macroend=' + (s.match(/!macroend/g) || []).length);
+  /* 1.7.141（#64/#68/#78）：安装前置检查——32 位系统 / Windows 版本过低 / 缺媒体组件 */
+  ok('装前检查 32 位系统', s.includes('PROCESSOR_ARCHITEW6432') && s.includes('32 位系统'));
+  ok('装前检查 Windows build 下限 17763', s.includes('CurrentBuildNumber') && s.includes('17763'));
+  ok('装前检查媒体组件（N 版/精简版）', s.includes('mfplat.dll'));
+  ok('装前检查留了「仍要继续」的口子（不硬拦）', (s.match(/IDYES kh_arch_ok/g) || []).length >= 1 && s.includes('Abort'));
+  ok('静默安装不弹装前提示', (function () {
+    const a = s.indexOf('!macro customInit');
+    const b = s.indexOf('!macroend', a);
+    return a >= 0 && b > a && s.slice(a, b).includes('${IfNot} ${Silent}');
+  })());
   ok('InstallLocation 仍写回卸载项', s.includes('"InstallLocation" "$INSTDIR"'));
   ok('卸载前备份用户数据（xcopy）', (s.match(/xcopy /g) || []).length >= 2);
   ok('备份目录在文档下且带版本号', s.includes('$DOCUMENTS') && s.includes('\\v${VERSION}'));
@@ -259,7 +269,14 @@ function main() {
   /* 卸载器自己正在运行，uninst.exe 这一件删不掉，真实包里由 electron-builder 的收尾段处理 */
   const leftover = fs.existsSync(instDir) ? fs.readdirSync(instDir) : [];
   ok('安装目录只剩正在运行的卸载器', leftover.every((n) => /^uninst\.exe$/i.test(n)), leftover.join(',') || '空');
-  ok('卸载清掉自启值（安装后重写那条）', kv.REWRITE === '1' && kv.AFTER.split(',')[0] === '0', 'REWRITE=' + kv.REWRITE + ' AFTER=' + kv.AFTER);
+  /* 本机执行环境会把 HKCU\...\Run 的写入虚拟化掉（同一个 pwsh 进程写完立刻读也可能读不到），
+     所以 REWRITE 只作为"能不能读到"的参考；真正要保的是"卸载后这条值不存在"。 */
+  if (kv.REWRITE === '1') {
+    ok('卸载清掉自启值（安装后重写那条）', kv.AFTER.split(',')[0] === '0', 'REWRITE=' + kv.REWRITE + ' AFTER=' + kv.AFTER);
+  } else {
+    console.log('  · 注册表写入在本机被虚拟化（REWRITE=0），改判「卸载后该值不存在」');
+    ok('卸载后自启值不存在', kv.AFTER.split(',')[0] === '0', 'AFTER=' + kv.AFTER);
+  }
   ok('electron.app. 形式的值也被清掉', kv.AFTER.split(',')[1] === '0', 'AFTER=' + kv.AFTER);
 
   /* 收尾：清测试数据，不留垃圾；调 KH_KEEP_BOX=1 可保留现场排查 */

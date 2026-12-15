@@ -2501,6 +2501,18 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetPack">📦 导出诊断包</button>' +
       '<button class="qbtn" id="khSetCtx" title="复制一段可直接粘贴发给开发者的现场说明（版本/系统/最近异常/自检）">📋 复制现场（发给开发者）</button>' +
       '</div></div>' +
+      /* 1.7.141（#64/#65/#68/#78/#56/#79）：本机环境自检。客户问"我这台能用吗""为什么一播就报错"，
+         不用再截图问配置——这里直接给结论、原因和怎么办。 */
+      '<div class="sitebox" id="setBoot"><h3>本机环境自检</h3>' +
+      '<p id="khBootLine" class="platnote">正在检查本机环境…</p>' +
+      '<div id="khBootList"></div>' +
+      '<div class="sitetools">' +
+      '<button class="qbtn" id="khBootRefresh">⟳ 重新自检</button>' +
+      '<button class="qbtn" id="khBootCopy">📋 复制自检结果</button>' +
+      '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
+      '</div>' +
+      '<p class="platnote">软渲染开关改完要重启才生效。只在画面花屏、黑屏、白屏时打开；正常机器开着会更吃 CPU。</p>' +
+      '<p class="platnote">首次运行如果弹出蓝色窗口「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」即可。这是未签名软件的正常提示，不是病毒。若双击完全没反应、也不弹任何窗口，多半是公司电脑的软件管控（AppLocker / 软件限制策略）拦了，需要 IT 加白名单。</p></div>' +
       '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
       '加密包（.khbak）用 PBKDF2-SHA256 + AES-256-GCM 保护，密码只在本机内存里用，不写进文件，忘了无法找回。</p>' +

@@ -42,6 +42,15 @@ try { diagLog.setUserData(app.getPath('userData')); } catch (e) {}
 try { diagLog.installConsoleHook(); } catch (e) {}
 try { diagLog.installCrashHooks(); } catch (e) {}
 
+/* 本机环境自检（1.7.141 · 台账 #64 #65 #68 #78 #79 #56）：纯 Node 模块，不依赖 Electron，
+   见 boot-check.js。装配失败不能影响启动，任何异常都退化为"没有自检"。 */
+const bootCheck = (function () {
+  try { return require('./boot-check'); } catch (e) {
+    try { console.error('[自检] 模块不可用：' + ((e && e.message) || e)); } catch (e2) {}
+    return null;
+  }
+})();
+
 const APP_TITLE = '鸿汇影桌面版';
 const HUB_ID = 'HongHub-Desktop';
 const BASE_PORT = 8787;
@@ -57,7 +66,10 @@ let pageDeviceId = '';   // 页面匿名 ID（前端 kh_issue_devid），崩溃�
    注意：disableHardwareAcceleration 必须在 app ready 之前调用才生效。 */
 function flagFileExists(name) {
   try {
+    /* 1.7.141（#56）：设置页开关把 soft-gpu.flag 写在数据目录——安装到 Program Files 时
+       程序目录不可写，但数据目录一定可写，所以这里必须把 userData 也纳入查找。 */
     const dirs = [path.dirname(process.execPath), __dirname];
+    try { dirs.push(app.getPath('userData')); } catch (e) {}
     for (const d of dirs) {
       if (fs.existsSync(path.join(d, name))) return true;
     }
@@ -187,6 +199,9 @@ function sysProfile() {
 }
 let writeProbe = null;
 let diskFree = null;
+/* 1.7.141：启动期的环境自检结论（block 时用于弹窗与诊断）；未跑到自检时为 null */
+let BOOT_VERDICT = null;
+let BOOT_TEXT = '';
 const sysProf = sysProfile();
 /* 开发端构建（KH_DEV_MODE=1）：额外开放「运维看板」入口与发布/自治类接口。
    客户成品不带这个开关，首页固定是影视页，运维看板不存在。
@@ -352,6 +367,10 @@ ipcMain.handle('kh:env-info', () => {
     platform: sysProf.platform,
     sysVersion: sysProf.sysVersion,
     oldSystem: !!sysProf.oldSystem,
+    /* 包身份（1.7.141 · #79）：客户版与开发端物理上是两个包，以前界面上看不出来，
+       装错点只能靠哈希对。这里直接给出身份，供设置页显示与诊断包记录。 */
+    identity: CLIENT_ONLY ? 'client' : 'dev',
+    identityName: CLIENT_ONLY ? '客户版' : '开发端',
     /* 1.7.103：VC++ 运行库探测（只读 System32 里三个 dll 的存在性，不做任何安装动作） */
     vcRuntime: (function(){
       try{
@@ -364,6 +383,42 @@ ipcMain.handle('kh:env-info', () => {
       }catch(e){ return null; }
     })()
   };
+});
+
+/* 本机环境自检（1.7.141 · #64 / #65 / #68 / #78 / #79）：返回原始判据 + 结论 + 可直接粘贴的文本。
+   设置页用它渲染「本机环境自检」块，诊断包里也带这一份，客户报障不必再截图问配置。
+   注意不缓存：设置页可能刚关掉软渲染开关就刷新，缓存会让界面显示旧状态。 */
+ipcMain.handle('kh:boot-check', () => {
+  if (!bootCheck) return { ok: false, reason: '自检模块未加载' };
+  try {
+    const facts = bootCheck.collect({
+      clientOnly: CLIENT_ONLY,
+      version: app.getVersion(),
+      appCode: (function () { try { const p = require('./package.json'); return String(p.versionCode || p.buildNumber || ''); } catch (e) { return ''; } })(),
+      userData: app.getPath('userData'),
+      writeOk: writeProbe ? !!writeProbe.ok : undefined,
+      writeDir: writeProbe ? writeProbe.dir : '',
+      writeMsg: writeProbe && !writeProbe.ok ? writeProbe.msg : ''
+    });
+    const verdict = bootCheck.evaluate(facts);
+    return { ok: true, facts: facts, verdict: verdict, text: bootCheck.report(facts, verdict) };
+  } catch (e) {
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
+  }
+});
+
+/* 软渲染开关（#56）：写 / 删 userData 下的 soft-gpu.flag，重启后生效。
+   之所以不做成立即生效——disableHardwareAcceleration 必须在 ready 之前调用。 */
+ipcMain.handle('kh:soft-gpu-set', (e, arg) => {
+  if (!bootCheck) return { ok: false, reason: '自检模块未加载' };
+  try {
+    const want = !!(arg && arg.on);
+    const r = bootCheck.setSoftGpu(want, { userData: app.getPath('userData') });
+    if (r && r.ok) console.log('[兼容] 软渲染开关已' + (want ? '打开' : '关闭') + '，重启生效');
+    return r;
+  } catch (e) {
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
+  }
 });
 
 /* 本机崩溃 / 异常日志（#95）：只读返回最近记录，供诊断报告并入；不含堆栈与用户数据 */
@@ -2251,6 +2306,44 @@ app.whenReady().then(async () => {
   try { diskFree = diskFreeBytes(writeProbe && writeProbe.dir ? writeProbe.dir : app.getPath('userData')); } catch (e) { diskFree = null; }
   if (sysProf.oldSystem) console.warn('[兼容] 系统版本低于 Win10（' + sysProf.sysVersion + '）：桌面内核可能不兼容，建议引导在线影站');
   if (diskFree != null && diskFree < DISK_MIN_BYTES) console.warn('[存储] 可用空间不足：' + Math.round(diskFree / 1024 / 1024) + 'MB');
+  /* 本机环境自检（1.7.141 · #64/#65/#68/#78）：结论是 block 时先把原因说清楚再让用户决定。
+     以前这类机器表现为"窗口一闪就没"或"双击没反应"，客户说不清、我们也查不到；
+     现在至少能在窗口出现前弹一句中文原因，并把完整自检写进诊断日志。
+     block 也允许继续——判断可能有误（比如系统版本号取不到），拦死比放行更糟。 */
+  try {
+    if (bootCheck) {
+      const facts = bootCheck.collect({
+        clientOnly: CLIENT_ONLY,
+        version: app.getVersion(),
+        appCode: (function () { try { const p = require('./package.json'); return String(p.versionCode || p.buildNumber || ''); } catch (e) { return ''; } })(),
+        userData: app.getPath('userData'),
+        writeOk: writeProbe ? !!writeProbe.ok : undefined,
+        writeDir: writeProbe ? writeProbe.dir : '',
+        writeMsg: writeProbe && !writeProbe.ok ? writeProbe.msg : ''
+      });
+      const verdict = bootCheck.evaluate(facts);
+      BOOT_VERDICT = verdict;
+      BOOT_TEXT = bootCheck.report(facts, verdict);
+      try { diagLog.log('I', '环境自检 ' + verdict.verdict, { items: verdict.items.map(function (i) { return i.code + ':' + i.level; }), sys: facts.sys }); } catch (e) {}
+      if (verdict.verdict === 'block') {
+        const detail = verdict.items.filter(function (i) { return i.level === 'block'; })
+          .map(function (i) { return '· ' + i.title + '\r\n  ' + i.detail + '\r\n  怎么办：' + i.fix; }).join('\r\n\r\n');
+        try {
+          const r = dialog.showMessageBoxSync({
+            type: 'warning',
+            title: '鸿汇影 · 这台电脑可能用不了',
+            message: verdict.headline,
+            detail: detail + '\r\n\r\n自检详情已写进诊断日志，可在「设置 → 版本与服务状态」里查看。',
+            buttons: ['我知道风险，继续打开', '退出'],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true
+          });
+          if (r === 1) { app.quit(); return; }
+        } catch (e) { /* 弹窗失败不阻断启动 */ }
+      }
+    }
+  } catch (e) { try { console.warn('[自检] 启动判定失败：' + ((e && e.message) || e)); } catch (e2) {} }
   registerPlayHeaders();
   /* 本机文件流服务要先于窗口就绪，否则首屏「打开本机视频」会退回被拦的 file:// */
   try { await startMediaServer(); } catch (e) { console.warn('[本机文件] 流服务未启动：', e && e.message); }

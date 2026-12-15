@@ -1333,12 +1333,12 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000254;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000255;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.140')
+  || (window.KH_VERSION_NAME || '1.7.141')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -3668,6 +3668,62 @@ function khBindSettings(){
   if(cx) cx.onclick = function(){
     try{ khCtxCopy({}); }catch(e){ toast('生成现场文本失败：' + (e && e.message || e)); }
   };
+  /* 1.7.141（#64/#65/#68/#78/#56/#79）：本机环境自检块。
+     客户问「我这台能用吗 / 为什么一播就报错 / 双击没反应」，这里直接给原因，
+     不再靠截图问配置。网页与鸿蒙端没有这个桥，给一句说明即可。 */
+  var khBootState = null;
+  function khBootRender(){
+    var line = byId('khBootLine'), list = byId('khBootList');
+    if(!line || !list) return;
+    var api = window.khBoot;
+    if(!api || typeof api.get !== 'function'){
+      line.textContent = '当前环境（网页 / 鸿蒙端）没有本机自检，请在 Windows 桌面版查看。';
+      list.innerHTML = '';
+      return;
+    }
+    line.textContent = '正在检查本机环境…';
+    Promise.resolve(api.get()).then(function(r){
+      khBootState = r || null;
+      if(!r || !r.ok){ line.textContent = '自检没做完：' + ((r && r.reason) || '未知原因'); return; }
+      var v = r.verdict || {}, items = v.items || [], f = r.facts || {};
+      var tone = v.verdict === 'block' ? '⛔ ' : (v.verdict === 'warn' ? '⚠️ ' : '✅ ');
+      line.textContent = tone + (v.headline || '') + '（' + (f.identityName || '') + ' · v' + (f.version || '?') +
+        (f.sys && f.sys.arch ? ' · ' + f.sys.arch : '') + '）';
+      var html = '';
+      items.forEach(function(it){
+        var icon = it.level === 'block' ? '⛔' : (it.level === 'warn' ? '⚠️' : (it.level === 'info' ? 'ℹ️' : '✅'));
+        html += '<div style="margin:6px 0"><b>' + icon + ' ' + esc(it.title) + '</b>' +
+          '<div class="platnote">' + esc(it.detail || '') +
+          (it.fix ? '<br>怎么办：' + esc(it.fix) : '') + '</div></div>';
+      });
+      list.innerHTML = html;
+    }).catch(function(e){
+      line.textContent = '自检失败：' + ((e && e.message) || e);
+    });
+  }
+  var br = byId('khBootRefresh');
+  if(br) br.onclick = khBootRender;
+  var bc = byId('khBootCopy');
+  if(bc) bc.onclick = function(){
+    if(!khBootState || !khBootState.text){ toast('还没有自检结果，先点「重新自检」'); return; }
+    try{ copyIssueText(khBootState.text, '自检结果'); }catch(e){ toast('复制失败：' + ((e && e.message) || e)); }
+  };
+  var sg = byId('khSoftGpu');
+  if(sg) sg.onclick = function(){
+    var api = window.khBoot;
+    if(!api || typeof api.setSoftGpu !== 'function'){ toast('当前环境不支持切换软渲染'); return; }
+    var f = (khBootState && khBootState.facts) || {};
+    var on = !(f.gpu && f.gpu.on);
+    Promise.resolve(api.setSoftGpu(on)).then(function(r){
+      if(r && r.ok){
+        toast(on ? '已打开软渲染兼容模式，重启软件后生效' : '已关闭软渲染兼容模式，重启软件后生效');
+        khBootRender();
+      }else{
+        toast('切换失败：' + ((r && r.reason) || '未知原因'));
+      }
+    }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
+  };
+  khBootRender();
   var sv = byId('khSetTokenSave');
   if(sv) sv.onclick = function(){
     var el = byId('khSetToken'), v = (el && el.value || '').trim();
@@ -3933,7 +3989,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.140-desktop', appCode: 1000254
+      densityDPI: 96, appVersion: '1.7.141-desktop', appCode: 1000255
     });
   } catch (e) {}
   function deskUpdate() {

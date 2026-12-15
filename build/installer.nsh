@@ -23,6 +23,41 @@
 !define KH_DEV_SRC "$PROFILE\AppData\Roaming\HongHub-Desktop-Dev"
 !endif
 
+; ============ 0) 安装前置检查（1.7.141 · 台账 #64 / #68 / #78） ============
+; 目的：把「双击没反应 / 装到一半失败 / 装完一播就报错」在装之前就说清楚。
+; 判据与 boot-check.js 保持一致（MIN_WIN_BUILD = 17763）。
+; 都不做硬拦截：一律给「仍然继续」的口子——判据可能误判，把人彻底挡住比放行更糟。
+; 静默安装（/S）跳过所有提示，避免无人值守时卡在弹窗上。
+!macro customInit
+  ${IfNot} ${Silent}
+    ; --- 32 位 Windows：64 位包在 32 位系统上连解压都起不来 ---
+    ReadEnvStr $1 "PROCESSOR_ARCHITEW6432"
+    ReadEnvStr $2 "PROCESSOR_ARCHITECTURE"
+    StrCmp $1 "AMD64" kh_arch_ok
+    StrCmp $1 "ARM64" kh_arch_ok
+    StrCmp $2 "AMD64" kh_arch_ok
+    StrCmp $2 "ARM64" kh_arch_ok
+      MessageBox MB_YESNO|MB_ICONSTOP "这台电脑是 32 位系统，鸿汇影只提供 64 位版本。$\r$\n$\r$\n32 位 Windows 无法运行 64 位程序，安装会失败——不是你操作错了。$\r$\n$\r$\n建议换一台 64 位系统的电脑（在「设置 → 系统 → 关于」里可以看到「系统类型」）。$\r$\n$\r$\n仍要继续安装吗？" IDYES kh_arch_ok
+      Abort
+    kh_arch_ok:
+
+    ; --- Windows 版本下限：10 的 1809 版 = build 17763 ---
+    ReadRegStr $3 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+    StrCmp $3 "" kh_win_ok
+    IntCmp $3 17763 kh_win_ok kh_win_low kh_win_ok
+    kh_win_low:
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION "这台电脑的 Windows 版本偏低（build $3）。$\r$\n$\r$\n鸿汇影要求 Windows 10 1809（build 17763）及以上，装上也大概率打不开。$\r$\n$\r$\n建议先升级 Windows（推荐 Win10 22H2 或 Win11）。$\r$\n$\r$\n仍要继续安装吗？" IDYES kh_win_ok
+      Abort
+    kh_win_ok:
+
+    ; --- 媒体组件：N 版 / 精简版 / Ghost 系统缺 mfplat 等，装完能进界面但一播就报错 ---
+    IfFileExists "$SYSDIR\mfplat.dll" kh_media_ok
+    IfFileExists "$SYSDIR\mfreadwrite.dll" kh_media_ok
+      MessageBox MB_OK|MB_ICONINFORMATION "提示：这台电脑缺少系统媒体组件（常见于 N 版或精简版系统）。$\r$\n$\r$\n安装可以进行，但装完可能出现「界面能打开、一点播放就报错」或「有画面没声音」。$\r$\n$\r$\n修复办法：装一次「媒体功能包（Media Feature Pack）」；精简版/Ghost 系统建议换原版系统。$\r$\n$\r$\n装好后可在「设置 → 本机环境自检」里复查。"
+    kh_media_ok:
+  ${EndIf}
+!macroend
+
 !macro customInstall
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
 !macroend
