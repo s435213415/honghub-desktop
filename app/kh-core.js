@@ -6,6 +6,7 @@
    并把损坏记录写进 kh_store_damaged（最多 20 条），不抛异常、不静默丢全部设置。
    封条只是「发现损坏并回退」，不是加密也不是防对抗强度 —— 本机文件谁都能改，诚实标注。 */
 var mem = {};
+var memRaw = {};   /* 1.7.143：每个键上次写入的原文，用于跳过重复 JSON.parse */
 var BOOT_AT = Date.now();
 var KH_SEAL_KEY = 'kh_store_seal';
 function khSealOn(){
@@ -42,6 +43,9 @@ function getStore(k, d){
   try{ raw = localStorage.getItem(k); }
   catch(e){ return mem[k] === undefined ? d : mem[k]; }  // localStorage 不可用：降级内存
   if(raw === null) return d;
+  /* 1.7.143：片库涨到 1000 条（≈3MB），每次 getStore 都 JSON.parse 会把开鸿设备拖慢。
+     写入口只有 setStore，这里记住「写进去的原文」，原文没变就直接复用已解析对象。 */
+  if(mem[k] !== undefined && memRaw[k] === raw) return mem[k];
   /* 设置类键先过封条：不符即视为损坏，回退默认（内存值优先，避免同一会话里读回坏数据） */
   if (k !== KH_SEAL_KEY && k.indexOf('kh_') === 0 && window.KHP2) {
     try {
@@ -58,7 +62,11 @@ function getStore(k, d){
       }
     } catch(e3){}
   }
-  try{ return JSON.parse(raw); }
+  try{
+    var _p = JSON.parse(raw);
+    mem[k] = _p; memRaw[k] = raw;   /* 1.7.143：记下原文，重复读取不再重复解析 */
+    return _p;
+  }
   catch(e){
     // 数据损坏：删除坏键并写回默认值，真正自愈而不是每次都走异常分支
     try{ localStorage.removeItem(k); }catch(e2){}
@@ -70,6 +78,7 @@ function setStore(k, v){
   mem[k] = v;
   var raw = null;
   try{ raw = JSON.stringify(v); }catch(e0){}
+  if(raw !== null) memRaw[k] = raw; else delete memRaw[k];
   try{ if (raw !== null) localStorage.setItem(k, raw); else localStorage.removeItem(k); }catch(e){}
   /* 封条同步：只给设置类键写，且封条本身不封条（否则递归） */
   if (raw !== null && k !== KH_SEAL_KEY && k.indexOf('kh_') === 0 && khSealOn()) {
@@ -1352,6 +1361,20 @@ function cardsHtml(list, grid, kw){
   }
   return grid ? '<div class="grid">' + body + '</div>' : '<div class="row">' + body + '</div>';
 }
+/* 1.7.143 扩容配套：库上限 300 → 1000，一次铺 1000 张卡在开鸿设备上会明显卡顿。
+   分类页改成分批渲染：先铺 120 张，点「加载更多」每次再加 120，DOM 只长不重排。 */
+var GRID_STEP = 120;
+function cardsPaged(list, kw){
+  if(!list.length) return cardsHtml(list, true);
+  var step = (typeof GRID_STEP === 'number' && GRID_STEP > 0) ? GRID_STEP : 120;
+  var shown = Math.min(list.length, state.gridShown > 0 ? state.gridShown : step);
+  var body = cardsHtml(list.slice(0, shown), true);
+  if(list.length > shown){
+    body += '<div class="chips" style="justify-content:center;margin-top:16px">' +
+      '<button class="chip" data-act="grid-more">加载更多（已显示 ' + shown + ' / 共 ' + list.length + ' 部，还有 ' + (list.length - shown) + ' 部）</button></div>';
+  }
+  return body;
+}
 function siteItem(s, index, builtin){
   var target = builtin ? platOpenUrl(s) : s.url;
   var url = esc(target);
@@ -1836,6 +1859,7 @@ function render(){
     html += '<button class="chip ' + (state.category==='全部'?'on':'') + '" data-act="cat" data-cat="全部">全部</button>';
     for(var c=0;c<CATEGORIES.length;c++){
       var cat = CATEGORIES[c];
+      if(cat === '全部') continue;   /* 1.7.143：上面已手写一个「全部」，CATEGORIES 里也含它，会重复出两个 */
       html += '<button class="chip ' + (state.category===cat?'on':'') + '" data-act="cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
     }
     html += '</div>';
@@ -1880,7 +1904,7 @@ function render(){
           '<div class="chips"><button class="chip" data-act="view" data-view="sites">🌐 平台入口看「' + esc(state.category) + '」</button>' +
           '<button class="chip" data-act="view" data-view="resources">📦 添加自己的片源</button></div>';
       }
-    } else html += cardsHtml(list, true);
+    } else html += cardsPaged(list, kw);
   } else if(state.view === 'search'){
     var res = kw ? allMovies().filter(function(m){
       var hay = (m.title+m.subtitle+m.cast+m.tags.join('')+m.category).toLowerCase();

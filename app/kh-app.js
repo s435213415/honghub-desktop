@@ -74,9 +74,13 @@ els.main.addEventListener('keydown', function(e){
     khCancelAutoNext(true);
     toast('已取消自动播放');
   } else if(act === 'view'){
-    state.view = node.getAttribute('data-view'); render();
+    state.view = node.getAttribute('data-view'); state.gridShown = 0; render();
   } else if(act === 'cat'){
-    state.category = node.getAttribute('data-cat'); render();
+    state.category = node.getAttribute('data-cat'); state.gridShown = 0; render();
+  } else if(act === 'grid-more'){
+    /* 1.7.143：分类页分批渲染，每次多铺一屏（120 张） */
+    state.gridShown = (state.gridShown > 0 ? state.gridShown : 120) + 120; render();
+    try{ var _gm = document.querySelector('[data-act="grid-more"]'); if(_gm && _gm.scrollIntoView) _gm.scrollIntoView({ block: 'center' }); }catch(e){}
   } else if(act === 'search-cat'){
     state.searchCat = node.getAttribute('data-cat') || ''; render();
   } else if(act === 'shot-log'){
@@ -1333,12 +1337,12 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000256;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000257;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.142')
+  || (window.KH_VERSION_NAME || '1.7.143')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -3989,7 +3993,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.142-desktop', appCode: 1000256
+      densityDPI: 96, appVersion: '1.7.143-desktop', appCode: 1000257
     });
   } catch (e) {}
   function deskUpdate() {

@@ -85,7 +85,7 @@ function addRes(){
     list.unshift(item);
     toast(eps.length > 1 ? ('已添加：' + title + '（' + eps.length + ' 集）') : ('已添加：' + title));
   }
-  setStore('kh_vod_res', list.slice(0,300));
+  setStore('kh_vod_res', list.slice(0,RES_MAX));
   state.resEdit = -1;
   render();
 }
@@ -137,7 +137,7 @@ function importRes(){
   if(!Array.isArray(incoming)){ toast('备份应为资源数组'); return; }
   var list = getRes(), added = 0, seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].id] = true;
-  for(var k=0;k<incoming.length && list.length < 300;k++){
+  for(var k=0;k<incoming.length && list.length < RES_MAX;k++){
     var r = incoming[k];
     if(!r || typeof r.title !== 'string') continue;
     var urls = [], ss = Array.isArray(r.sources) ? r.sources : [];
@@ -1891,7 +1891,7 @@ function importSites(){
   var seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].url] = true;
   for(var j=0;j<BUILTIN_SITES.length;j++) seen[BUILTIN_SITES[j].url] = true;
-  for(var k=0;k<incoming.length && list.length < 300;k++){
+  for(var k=0;k<incoming.length && list.length < RES_MAX;k++){
     var s = incoming[k];
     if(!s || typeof s.name !== 'string') continue;
     var u = normalizeSiteUrl(s.url);
@@ -1945,4 +1945,5 @@ function openSite(url, mode){
     else { toast('弹窗被拦截，网址：' + url.slice(0, 46) + '…'); }
   }
 }
+
 

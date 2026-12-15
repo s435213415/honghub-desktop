@@ -22,10 +22,10 @@ const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 
 const DEFAULTS = {
-  limit: 200,
-  pages: 4,
-  perSource: 60,
-  perCategory: 40,   /* 1.7.141：每类保底条数，避免「最新更新前几页全是剧集」把额度吃光 */
+  limit: 1200,        /* 1.7.143 扩容：300 → 1000 库上限，一轮多抓 200 条做余量 */
+  pages: 10,
+  perSource: 260,
+  perCategory: 200,   /* 1.7.143：每类上限抬高，六类满配可到 1200；实际能拿多少看站点库容 */
   balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>） */
   probe: true,
   probeTimeout: 8000,
@@ -124,7 +124,10 @@ async function classIds(api, cat) {
     } catch (e) { list = []; }
     classCache.set(api, list);
   }
-  return list.filter((x) => CAT_MAP.some(([re, c]) => c === cat && re.test(x.name))).map((x) => x.id);
+  return list.filter((x) => CAT_MAP.some(([re, c]) => c === cat && re.test(x.name)))
+    /* 1.7.143：把分类名一起带出去 —— 站点里「电影/纪录片」这种混合分类，只有纯「纪录片」
+       才敢整类归到纪录片，混合分类仍按片名判断，否则电影会被塞进纪录片。 */
+    .map((x) => ({ id: x.id, name: x.name }));
 }
 
 /* 苹果CMS v10 的 vod_play_url 是「多播放组用 $$$ 分隔、组内用 # 分集、每集写作 集名$地址」。
@@ -285,7 +288,9 @@ function declaredEps(c) {
    依次试三种口径，谁先返回 vod_play_url 就用谁。 */
 async function fetchDetail(api, ids, timeout) {
   const sep = api.indexOf('?') >= 0 ? '&' : '?';
-  const acts = ['videodetail', 'detail', 'videolist'];
+  /* 1.7.143：实测 videodetail 对这批站只回骨架（有 vod_play_url 字段但为空/空串），
+     排在第一位会白跑一整轮，所以 detail 优先。 */
+  const acts = ['detail', 'videodetail', 'videolist'];
   for (const ac of acts) {
     try {
       const txt = await getText(api + sep + 'ac=' + ac + '&ids=' + encodeURIComponent(ids), timeout || 12000);
@@ -293,7 +298,7 @@ async function fetchDetail(api, ids, timeout) {
       try { data = JSON.parse(txt); } catch (e) { continue; }
       const list = Array.isArray(data.list) ? data.list : Array.isArray(data.data) ? data.data : [];
       const v = list[0];
-      if (!v || !v.vod_play_url) continue;
+      if (!v || !String(v.vod_play_url || '').trim()) continue;
       const pe = parseEpisodes(v);
       if (pe.eps && pe.eps.length) return pe;
     } catch (e) { /* 试下一个口径 */ }
@@ -378,13 +383,13 @@ async function run(opt) {
   const quota = Math.max(4, Number(o.perCategory) || 40);
 
   /* 1.7.141：入库判据统一走 take()，按品类配额收，而不是「前 N 条收满就停」 */
-  function take(v, rec) {
+  function take(v, rec, forceCat) {
     const pe = parseEpisodes(v);
     const urls = pe.urls;
     if (!urls.length) return false;
     const title = String(v.vod_name || '').trim();
     if (!title || seen.has(title)) return false;
-    const category = catOf(v);
+    const category = forceCat || catOf(v);
     if ((bucket[category] || 0) >= quota) return false;
     seen.add(title);
     bucket[category] = (bucket[category] || 0) + 1;
@@ -453,13 +458,15 @@ async function run(opt) {
         if (!ids.length) continue;
         const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
         let added = 0;
-        for (const id of ids.slice(0, 3)) {
+        for (const cid of ids.slice(0, 3)) {
+          const pure = String(cid.name).trim() === cat;
           for (let p = 1; p <= 2 && (bucket[cat] || 0) < quota; p++) {
             let page;
-            try { page = await fetchPage(site.api, p, id); } catch (e) { break; }
+            try { page = await fetchPage(site.api, p, cid.id); } catch (e) { break; }
             for (const v of page.list) {
-              if (catOf(v) !== cat) continue;   /* 站点分类名与内容不符时以内容为准 */
-              if (take(v, rec)) added++;
+              const vc = catOf(v);
+              if (!pure && vc !== cat) continue;   /* 混合分类里仍按片名判类 */
+              if (take(v, rec, pure ? cat : '')) added++;
               if ((bucket[cat] || 0) >= quota) break;
             }
             if (page.pagecount && p >= page.pagecount) break;
@@ -549,7 +556,7 @@ async function run(opt) {
   return report;
 }
 
-module.exports = { run, probeOne, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps };
+module.exports = { run, probeOne, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

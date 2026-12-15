@@ -4,6 +4,9 @@
 /* 1.7.102：不再预置任何样本片源。原 6 部开源电影 / 早年预告（含 2 部完整版）已整块移除；
    片源全部来自「资源」页自建与平台入口，包内不带任何预置条目，也不留占位条目。 */
 var MOVIES = [];
+/* 1.7.143 扩容：片库上限 300 → 1000。必须与 server/vod-library.js 的 MAX 同值，
+   否则服务端多发、这里截断，或本地存不下。1000 条 ≈ 3MB（含分集），仍在 localStorage 配额内。 */
+var RES_MAX = 1000;
 /* ---------------- 影视资源配置：内置资源 + 自建资源 ---------------- */
 var RES_CATEGORIES = ['电影','动画','短剧','剧集','纪录片','综艺'];
 function getRes(){
@@ -966,7 +969,7 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
   var hubItems = [];
   for(var k=0;k<res.length;k++){
     var r = res[k];
-    if(hubItems.length >= 300) break;
+    if(hubItems.length >= RES_MAX) break;
     if(!r || typeof r.title !== 'string' || !r.title.trim()) continue;
     var urls = [];
     var raw = (r.urls && Array.isArray(r.urls)) ? r.urls : (r.url ? [r.url] : []);
@@ -1010,13 +1013,13 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
     if(fromHub && !hubIds[x.id]){ pruned++; return false; }
     return true;
   });
-  for(var h=0; h<hubItems.length && rlist.length < 300; h++){
+  for(var h=0; h<hubItems.length && rlist.length < RES_MAX; h++){
     var hi = hubItems[h], at = -1;
     for(var q=0;q<rlist.length;q++) if(rlist[q].id === hi.id){ at = q; break; }
     if(at >= 0) rlist[at] = hi;   // 幂等：同片名+主源覆盖更新
     else { rlist.unshift(hi); added++; }
   }
-  setStore('kh_vod_res', rlist.slice(0,300));
+  setStore('kh_vod_res', rlist.slice(0,RES_MAX));
   if(pruned){
     c.lastPruned = pruned;
     if(!silent) toast('已按云端清单清理 ' + pruned + ' 条已下线条目');
@@ -2787,7 +2790,7 @@ function importLiveM3u(){
   if(!incoming.length){ toast('没有解析到有效频道（需 #EXTINF + http(s) 地址）'); return; }
   var list = getLive(), added = 0, seen = {};
   for(var i=0;i<list.length;i++) seen[list[i].url] = true;
-  for(var j=0;j<incoming.length && list.length < 300;j++){
+  for(var j=0;j<incoming.length && list.length < RES_MAX;j++){
     var s = incoming[j];
     if(seen[s.url]) continue;
     seen[s.url] = true;
@@ -2935,3 +2938,4 @@ try{
     }catch(e){}
   });
 }catch(e){}
+

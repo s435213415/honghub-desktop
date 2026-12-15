@@ -4,13 +4,15 @@
    下发：GET /vod-config.json（公开 + CORS，设备端 remoteFetchAndApply 直接吃）
         GET /api/vod（带口令，给人看统计）
         POST /api/vod/import（带口令，批量导入：{items:[...]} 或直接数组）
-   上限：MAX 条；设备端 getRes() 自身也有 50 条上限，超出不会报错但不会全显示。 */
+   上限：MAX 条，设备端 RES_MAX 与这里同值（app/kh-config.js）。
+        体积口径：单条均 3.1KB（含分集），1000 条约 3MB，设备端 localStorage 写入实测可行；
+        再加要同步抬 RES_MAX，否则服务端多发、设备端截断。 */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
-const MAX = 300;   // 与设备端 getRes() 的 50 条上限对齐，避免「库里 51 部、设备只认 50 部」
+const MAX = 1000;   // 1.7.143 起 300 → 1000（扩容批次）；改这里必须同步改 app/kh-config.js 的 RES_MAX
 const CATS = ['电影', '动画', '短剧', '剧集', '纪录片', '综艺'];
 
 function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; }
