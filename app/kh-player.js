@@ -1198,6 +1198,24 @@ function showAllFailed(){
     toast('这条线路刚才报了个错，但画面还在动，先不切');
     return;
   }
+  /* 1.7.148：整台看不了时自动回传一次现场（30 分钟一节流）——
+     客户不会主动点「报障」，可"全部线路失败"恰恰是最需要日志的时刻。 */
+  try{
+    var _nowPA = Date.now();
+    var _lastPA = 0;
+    try{ _lastPA = parseInt(localStorage.getItem('kh_autodiag_playfail') || '0', 10) || 0; }catch(e){}
+    if((_nowPA - _lastPA) > 30 * 60 * 1000 && window.khDiag && typeof window.khDiag.report === 'function'){
+      try{ localStorage.setItem('kh_autodiag_playfail', String(_nowPA)); }catch(e){}
+      try{
+        window.khDiag.report({ issues: [], state: {
+          view: 'player-auto', reason: 'all-sources-failed',
+          movie: { id: (state.movie && state.movie.id) || '', title: (state.movie && state.movie.title) || '',
+            srcIndex: state.srcIndex, totalSwitch: state.totalSwitch || 0 },
+          url: state.curUrl || ''
+        } }).catch(function(){});
+      }catch(e){}
+    }
+  }catch(e){}
   els.msg.innerHTML = esc(failReasonText()) +
     ' <button class="cbtn" data-retry="1" id="khFbRetry" style="margin-left:8px">↻ 重试全部线路</button>' +
     ' <button class="cbtn" id="khFbBack">← 返回片单</button>' +
