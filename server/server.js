@@ -220,6 +220,122 @@ function refreshPageFromPublic() {
   })(0);
 }
 
+/* ---------------- 发行版本真源合并（1.7.146） ----------------
+   问题复盘：桌面端 khHubBase 为空时 /api/manifest 由包内 server/manifest.json 提供，
+   而这份清单随安装包一起发布 —— 客户端拿「打包时的清单」跟自己比，永远相等，
+   于是 1.7.141 的设备永远显示「已是最新」，客户侧再也升不上去（自证循环）。
+   做法：中枢启动与每 10 分钟从公网 mirrors 拉 remote-manifest.json，缓存到
+   data/public-release.json；组装 release 时取「包内」与「发行源」中版本号更高的一份。
+   拉不到就安静回退包内值，中枢永不因为公网不可达而退化。 */
+const PUBLIC_RELEASE_FILE = path.join(DATA_DIR, 'public-release.json');
+const PUBLIC_RELEASE_TTL = 10 * 60 * 1000;
+let publicRelease = null;
+let publicReleasePulledAt = 0;
+let publicReleaseState = { ok: false, reason: 'never', at: null };
+
+function readPublicReleaseCache() {
+  if (publicRelease) return publicRelease;
+  try {
+    const j = JSON.parse(fs.readFileSync(PUBLIC_RELEASE_FILE, 'utf8'));
+    if (j && Number(j.versionCode)) publicRelease = j;
+  } catch (e) { publicRelease = null; }
+  return publicRelease;
+}
+/* 公网清单里的下载地址可能是相对路径，统一补成绝对地址并带上 sharecode */
+function absPublicUrl(u, src) {
+  const s = String(u || '');
+  if (!s) return null;
+  const q = (src && src.shareQuery) || '';
+  if (/^https?:\/\//i.test(s)) return s + (q && s.indexOf('?') < 0 ? q : '');
+  const base = String((src && src.baseUrl) || '').replace(/\/+$/, '');
+  if (!base) return null;
+  return base + (s.charAt(0) === '/' ? s : '/' + s) + (q && s.indexOf('?') < 0 ? q : '');
+}
+function applyPublicRelease(rec, src) {
+  publicRelease = rec;
+  publicReleasePulledAt = Date.now();
+  publicReleaseState = { ok: true, reason: 'ok', at: rec.at, source: src.baseUrl, versionCode: rec.versionCode };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PUBLIC_RELEASE_FILE, JSON.stringify(rec, null, 2));
+  } catch (e) {}
+}
+function refreshPublicRelease() {
+  let d = null;
+  try { d = require('./distribute'); } catch (e) { return; }
+  let c = null;
+  try { c = d.config(); } catch (e) { c = null; }
+  if (!c || !c.enabled) { publicReleaseState = { ok: false, reason: '公网分发未配置', at: new Date().toISOString() }; return; }
+  const commit = function (p, why) {
+    if (!p || !Number(p.versionCode)) {
+      publicReleaseState = { ok: false, reason: why || '公网清单无版本号', at: new Date().toISOString() };
+      return;
+    }
+    const prev = readPublicReleaseCache();
+    /* 只用「不更旧」的公网清单覆盖缓存：CDN 回源到旧文件时不能把版本号降下去 */
+    if (prev && Number(prev.versionCode) > Number(p.versionCode)) {
+      publicReleaseState = { ok: true, reason: '公网版本低于缓存，保留缓存', at: new Date().toISOString(), source: p.baseUrl || c.baseUrl };
+      return;
+    }
+    applyPublicRelease({
+      versionName: String(p.versionName || ''),
+      versionCode: Number(p.versionCode),
+      publishedAt: p.publishedAt || null,
+      baseUrl: p.baseUrl || c.baseUrl || '',
+      shareQuery: c.shareQuery || '',
+      desktopUrl: absPublicUrl(p.desktopUrl, { baseUrl: p.baseUrl || c.baseUrl, shareQuery: c.shareQuery }),
+      hapUrl: absPublicUrl(p.hapUrl, { baseUrl: p.baseUrl || c.baseUrl, shareQuery: c.shareQuery }),
+      desktopSha256: p.desktopSha256 || null,
+      hapSha256: p.hapSha256 || null,
+      desktopSize: Number(p.desktopSize) || 0,
+      hapSize: Number(p.hapSize) || 0,
+      at: new Date().toISOString()
+    }, { baseUrl: p.baseUrl || c.baseUrl });
+    console.log('[HongHub-Desktop] 发行源已同步：v' + String(p.versionName || '') + ' / #' + Number(p.versionCode) + '（' + (p.baseUrl || c.baseUrl) + '）');
+  };
+  /* 先吃同步可得的那份（开发机 dist / 运行时公网缓存 / 随包 public-endpoint.json），
+     再触发一次公网刷新校正，避免中枢刚起来时完全拿不到版本 */
+  try { commit(d.published(), '尚未取得公网清单'); } catch (e) {}
+  try { d.refreshPublicManifest(function (j) { if (j) commit(j, '公网清单不可用'); }); } catch (e) {}
+}
+/* 懒刷新：GET /api/manifest* 时按 TTL 补一次，避免中枢刚启动还没拉到就没有发行源 */
+function ensurePublicRelease() {
+  if (Date.now() - publicReleasePulledAt < PUBLIC_RELEASE_TTL && readPublicReleaseCache()) return;
+  if (Date.now() - publicReleasePulledAt < 60 * 1000) return;
+  publicReleasePulledAt = Date.now();
+  try { refreshPublicRelease(); } catch (e) {}
+}
+/* 把发行源合并进 m.release.latest：只有版本号更高才替换，且保留包内版本便于排查 */
+function mergePublicRelease(m) {
+  try {
+    const pr = readPublicReleaseCache();
+    if (!m || !m.release) return m;
+    const loc = m.release.latest || {};
+    if (pr && Number(pr.versionCode) > Number(loc.versionCode || 0)) {
+      const latest = Object.assign({}, loc, {
+        versionName: pr.versionName || loc.versionName,
+        versionCode: Number(pr.versionCode),
+        desktopSha256: pr.desktopSha256 || loc.desktopSha256 || null,
+        hapSha256: pr.hapSha256 || loc.hapSha256 || null,
+        desktopSize: pr.desktopSize || loc.desktopSize || 0,
+        hapSize: pr.hapSize || loc.hapSize || 0,
+        publishedAt: pr.publishedAt || loc.publishedAt || null,
+        releaseSource: 'public',
+        releasePulledAt: pr.at || null
+      });
+      if (pr.desktopUrl) latest.downloadUrl = pr.desktopUrl;
+      if (pr.hapUrl) latest.hapUrl = pr.hapUrl;
+      try { m.release.packageLatest = loc; } catch (e) {}
+      m.release.latest = latest;
+      m.release.source = 'public';
+    } else {
+      m.release.source = 'package';
+    }
+    if (publicReleaseState && publicReleaseState.reason !== 'ok') m.release.publicState = publicReleaseState;
+  } catch (e) {}
+  return m;
+}
+
 const DATA_FILE = path.join(DATA_DIR, 'reports.jsonl');   // 兼容旧单文件
 const REPORTS_DAYS_KEEP = 7;
 function reportsFileFor(ts) {
@@ -1404,7 +1520,7 @@ const BOARD = [
   'function flowRun(){var b=document.getElementById("flowState");if(b)b.textContent="🧠 自动提取与下发中…";fetch("/api/features/mine",{method:"POST",cache:"no-store"}).then(function(r){return r.json()}).then(function(){return fetch("/api/bugfix/run",{method:"POST",cache:"no-store"})}).then(function(){flowLoad()}).catch(function(){flowLoad()})}',
   'setTimeout(flowLoad,900);setInterval(flowLoad,30000);',
   // 看板（桌面主窗口默认页）也自动回传 OS 版本：任何打开看板的端都会参与自动优化与同步更新
-  'function osReport(){try{var ua=navigator.userAgent||"",d={schema:1,kind:"device-profile",deviceId:"",platform:"board",os:ua,osFullName:ua,ua:ua,mem:navigator.deviceMemory||4,arch:/arm64|aarch64/i.test(ua)?"arm64":"x64",appCode:0,screenW:window.innerWidth||0,screenH:window.innerHeight||0};try{d.deviceId=localStorage.getItem("khDeviceId")||""}catch(e){}fetch("/api/device/report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d),cache:"no-store"}).then(function(){}).catch(function(){})}catch(e){}}',
+  'function osReport(){try{var ua=navigator.userAgent||"",pf=/ArkWeb|OpenHarmony|HarmonyOS|KaihongOS/i.test(ua)?"harmony":(/Android|iPhone|iPad/i.test(ua)?"mobile":"desktop"),d={schema:1,kind:"device-profile",deviceId:"",platform:pf,os:ua,osFullName:ua,ua:ua,mem:navigator.deviceMemory||4,arch:/arm64|aarch64/i.test(ua)?"arm64":"x64",appCode:(window.KH_APP_CODE||0),screenW:window.innerWidth||0,screenH:window.innerHeight||0};try{d.deviceId=localStorage.getItem("khDeviceId")||""}catch(e){}fetch("/api/device/report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d),cache:"no-store"}).then(function(){}).catch(function(){})}catch(e){}}',
   'setTimeout(osReport,1500);setInterval(osReport,600000);',
   'function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}',
   'function tm(t){try{return new Date(t).toLocaleString("zh-CN",{hour12:false})}catch(e){return "-"}}',
@@ -1618,6 +1734,30 @@ function withUiFlag(buf, devViewer) {
   } catch (e) { return buf; }
 }
 
+/* 1.7.146 上报规范化：老版本客户端常缺平台与版本号，落库前按 UA 补齐，
+   避免运维面板出现 platform=undefined / appCode=0 的「无主设备」把版本分布算花。
+   只做补齐，不覆盖客户端明确上报的值；补不出结论就标 unknown，绝不猜成 desktop。 */
+function normalizeIncomingReport(r) {
+  if (!r || typeof r !== 'object') return r;
+  const ua = String(r.ua || r.userAgent || r.osFullName || r.os || '');
+  if (!r.platform || r.platform === 'auto' || r.platform === 'unknown') {
+    if (/ArkWeb|OpenHarmony|HarmonyOS|KaihongOS/i.test(ua)) r.platform = 'harmony';
+    else if (/Electron/i.test(ua)) r.platform = 'desktop';
+    else if (/Windows NT|Macintosh|X11|Linux/i.test(ua)) r.platform = 'desktop';
+    else if (/Android|iPhone|iPad|Mobile/i.test(ua)) r.platform = 'mobile';
+    else r.platform = 'unknown';
+  }
+  if (!r.appCode && r.versionCode) r.appCode = Number(r.versionCode) || 0;
+  if (!r.versionCode && r.appCode) r.versionCode = Number(r.appCode) || 0;
+  /* 中枢当前认的发行版本：设备上报带上它，面板就能一眼看出「设备自认 141 / 中枢认 145」 */
+  try {
+    const pr = readPublicReleaseCache();
+    r.hubReleaseCode = pr ? Number(pr.versionCode) : null;
+  } catch (e) { r.hubReleaseCode = null; }
+  r.normalizedAt = new Date().toISOString();
+  return r;
+}
+
 /* 兜底自动检测：任何端打开看板 / 探活时，按 User-Agent 自动记录 OS 版本并触发自动优化。
    同一 UA 10 分钟内只写一次、优化最多每分钟一次，避免重复膨胀；结果随下发清单同步更新。 */
 const uaSeen = new Map();
@@ -1630,13 +1770,14 @@ function autoDetectUA(req, pathname) {
   if (now - (uaSeen.get(ua) || 0) < 10 * 60 * 1000) return;
   uaSeen.set(ua, now);
   if (uaSeen.size > 200) uaSeen.clear();
+  /* 1.7.146：这里以前会 appendReport 造一个 platform:'auto'、appCode:0 的假设备，
+     结果是任何浏览器/爬虫探活一次就在设备表里多一台「无版本设备」——44 台里 26 台是这种噪声，
+     版本分布看起来七零八落。现在只写独立观察表，供 OS 适配参考，不再进设备台账。 */
   try {
-    const id = 'ua-' + require('crypto').createHash('sha1').update(ua).digest('hex').slice(0, 12);
-    deviceOptimizer.appendReport({
-      schema: 1, app: 'HongHub', kind: 'ua-auto-detect', deviceId: id,
-      osFullName: ua, ua: ua, platform: 'auto', appCode: 0
-    });
-    if (now - lastUaOptimize > 60 * 1000) { lastUaOptimize = now; deviceOptimizer.run(); }
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFile(path.join(DATA_DIR, 'ua-seen.jsonl'),
+      JSON.stringify({ at: new Date().toISOString(), ua: ua, path: pathname, ip: String((req.socket && req.socket.remoteAddress) || '') }) + '\n',
+      function () {});
   } catch (e) { /* 只读环境不影响正常服务 */ }
 }
 
@@ -1865,6 +2006,7 @@ function handleRequest(req, res) {
   }
 
   if (u.pathname === '/api/manifest' && req.method === 'GET') {
+    ensurePublicRelease();
     let m = readManifest();
     /* 下发前预检：坏清单不生效，回退到最近一份通过校验的备份；结果写 manifest-precheck.log 便于追。 */
     const chk = validateManifest(m);
@@ -1888,8 +2030,17 @@ function handleRequest(req, res) {
         if (art.artifacts.hap) m.release.latest.hapSha256 = art.artifacts.hap.sha256;
       }
     } catch (e) {}
-    // 已配置并实际发布公网清单时，客户端下载地址自动切到公网（版本必须一致）
-    try { if (m && m.release && m.release.latest) m.release.latest = distribute.applyToLatest(m.release.latest); } catch (e) {}
+    // 已配置并实际发布公网清单时，客户端下载地址自动切到公网（版本必须一致，否则不切）
+    try {
+      if (m && m.release && m.release.latest) {
+        const before = m.release.latest;
+        const after = distribute.applyToLatest(before);
+        /* 只拒绝「被降级」的结果：公网版本更高时 applyToLatest 会抬升 versionCode，那是要用的 */
+        if (after && Number(after.versionCode) >= Number(before.versionCode)) m.release.latest = after;
+      }
+    } catch (e) {}
+    /* 1.7.146：发行源（公网清单）版本更高时接管 latest —— 打断「包内清单自证最新」的死循环 */
+    m = mergePublicRelease(m);
     /* 双通道清单基建：stable 别名指向稳定 latest；beta 未配置内测包时为 null，不下发任何内测下载链接 */
     try {
       if (m && m.release) {
@@ -1986,6 +2137,7 @@ function handleRequest(req, res) {
   /* 清单轻量探测（客户端用）：只回版本与构建，v 没变就不用拉 40KB 全量清单。
      ?kind=manifest 回清单版本；?kind=release 回发布版本号。 */
   if (u.pathname === '/api/manifest/meta' && req.method === 'GET') {
+    ensurePublicRelease();
     const meta = { ok: true, at: new Date().toISOString() };
     try { meta.buildId = buildId(); } catch (e) { meta.buildId = null; }
     let man = null;
@@ -1997,8 +2149,16 @@ function handleRequest(req, res) {
       meta.sites = (src.sites || []).length;
     } catch (e) { meta.sourcesV = null; }
     try {
-      const lat = (man && man.release && man.release.latest) || {};
-      meta.release = { versionName: lat.versionName || null, versionCode: lat.versionCode || null };
+      let lat = (man && man.release && man.release.latest) || {};
+      /* 与 /api/manifest 同一口径：发行源更高就报发行源的版本，页面更新条据此提示 */
+      const pr = readPublicReleaseCache();
+      const code = Number(lat.versionCode) || 0;
+      if (pr && Number(pr.versionCode) > code) {
+        meta.release = { versionName: pr.versionName, versionCode: Number(pr.versionCode), source: 'public' };
+        meta.releasePulledAt = pr.at || null;
+      } else {
+        meta.release = { versionName: lat.versionName || null, versionCode: lat.versionCode || null, source: 'package' };
+      }
     } catch (e) { meta.release = null; }
     try { const c = catalog.catalog(); meta.catalogVersion = c.version || null; } catch (e) { meta.catalogVersion = null; }
     cors(res);
@@ -3283,6 +3443,7 @@ function handleRequest(req, res) {
       if (!body) { send(res, 413, { ok: false, error: 'empty or oversized body' }); return; }
       let r; try { r = JSON.parse(body); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
       if (!r || typeof r !== 'object') { send(res, 400, { ok: false, error: 'bad payload' }); return; }
+      r = normalizeIncomingReport(r);
       const stored = deviceOptimizer.appendReport(r);
       try { devops.deviceMetric(r.family || r.platform || r.os || r.osFullName || 'unknown'); } catch (e) {}
       let opt = null;
@@ -3958,6 +4119,9 @@ server.listen(PORT, HOST, () => {
   console.log('[HongHub-Desktop] writable=' + writable + ' reportToken=' + (!!REPORT_TOKEN) + ' fixToken=' + (!!FIX_TOKEN) + ' devMode=' + DEV_MODE);
   refreshPageFromPublic();
   const pageTimer = setInterval(refreshPageFromPublic, 10 * 60 * 1000); if (pageTimer.unref) pageTimer.unref();
+  /* 1.7.146：发行源（公网 remote-manifest.json）启动即拉一次，之后每 10 分钟跟进 */
+  try { refreshPublicRelease(); } catch (e) { console.warn('[发行源] 首次同步失败：' + (e && e.message)); }
+  const relTimer = setInterval(function () { try { refreshPublicRelease(); } catch (e) {} }, PUBLIC_RELEASE_TTL); if (relTimer.unref) relTimer.unref();
   loadAutoRuns();
   loadGovernRuns();
   scheduleAutoRun();

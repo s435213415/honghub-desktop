@@ -172,7 +172,15 @@ function run(opts) {
   const o = opts || {};
   const startedAt = Date.now();
   const recs = [];
-  for (const line of tail(DEVICES, 500)) { try { recs.push(JSON.parse(line)); } catch (e) {} }
+  for (const line of tail(DEVICES, 500)) {
+    try {
+      const rec = JSON.parse(line);
+      /* 1.7.146：ua-auto-detect 是探活噪声（任何浏览器打开首页就生成一条，无版本、无平台），
+         以前会把设备数与版本分布算花；历史行不删，但统计时跳过 */
+      if (rec && (rec.kind === 'ua-auto-detect' || rec.platform === 'auto')) continue;
+      recs.push(rec);
+    } catch (e) {}
+  }
   for (const line of tail(REPORTS, 200)) {
     try {
       const r = JSON.parse(line);
