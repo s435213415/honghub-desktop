@@ -155,6 +155,21 @@ function postJson(url, payload, timeoutMs) {
   });
 }
 
+/* 1.7.145：不同 IM 的 Webhook 报文格式不一样，塞同一种 body 过去只会 400。
+   飞书群机器人要 msg_type/content，企业微信群机器人要 msgtype/text.content，
+   其它（自建网关）沿用老的扁平结构。 */
+function shapeFor(url, text) {
+  let host = '';
+  try { host = new URL(String(url || '')).hostname.toLowerCase(); } catch (e) { host = ''; }
+  if (host.indexOf('feishu.cn') >= 0 || host.indexOf('larksuite') >= 0) {
+    return { msg_type: 'text', content: { text: String(text || '') } };
+  }
+  if (host.indexOf('qyapi.weixin.qq.com') >= 0) {
+    return { msgtype: 'text', text: { content: String(text || '') } };
+  }
+  return { text: String(text || '') };
+}
+
 function recordOutbox(entry) {
   const arr = jread(OUTBOX_FILE, []);
   arr.unshift(entry);
@@ -177,7 +192,7 @@ async function sendTest(urlOverride) {
     recordOutbox({ at: Date.now(), kind: 'test', url: url.replace(/\/\/[^/]+\//, '//***/'), ok: false, status: 0, error: '白名单拒绝：' + gate.error, body: '' });
     return { ok: false, error: '白名单拒绝：' + gate.error, host: gate.host || '' };
   }
-  const payload = { text: '【鸿汇影·测试】告警通道联通性测试\n主机：' + os.hostname(), level: 'info', code: 'test', at: Date.now(), source: '鸿汇影开发端' };
+  const payload = shapeFor(url, '【鸿汇影·测试】告警通道联通性测试\n主机：' + os.hostname());
   const r = await postJson(url, payload);
   recordOutbox({ at: Date.now(), kind: 'test', url: url.replace(/\/\/[^/]+\//, '//***/'), ok: !!r.ok, status: r.status || 0, error: r.error || '', body: r.body || '' });
   return Object.assign({ url: url.replace(/\/\/[^/]+\//, '//***/') }, r);
@@ -214,7 +229,7 @@ async function dispatchOnce() {
   });
   let sent = 0;
   for (const a of due.slice(0, 10)) {
-    const r = await postJson(cfg.webhookUrl, { text: textOf(a), level: a.level, code: a.code, at: a.lastAt, source: '鸿汇影开发端' });
+    const r = await postJson(cfg.webhookUrl, shapeFor(cfg.webhookUrl, textOf(a)));
     recordOutbox({ at: Date.now(), kind: 'alert', code: a.code, level: a.level, ok: !!r.ok, status: r.status || 0, error: r.error || '', body: r.body || '' });
     if (r.ok) sent += 1;
   }
@@ -232,3 +247,5 @@ function start(intervalMs) {
 }
 
 module.exports = { list, config, saveConfig, sendTest, dispatchOnce, start, push };
+
+
