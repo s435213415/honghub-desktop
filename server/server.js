@@ -296,6 +296,10 @@ function refreshPublicRelease() {
       hapSha256: p.hapSha256 || null,
       desktopSize: Number(p.desktopSize) || 0,
       hapSize: Number(p.hapSize) || 0,
+      /* 1.7.147：免安装包（免签名自动更新主通道）的三个字段一并透传 */
+      portableUrl: absPublicUrl(p.portableUrl, { baseUrl: p.baseUrl || c.baseUrl, shareQuery: c.shareQuery }),
+      portableSha256: p.portableSha256 || null,
+      portableSize: Number(p.portableSize) || 0,
       at: new Date().toISOString()
     }, { baseUrl: p.baseUrl || c.baseUrl });
     console.log('[HongHub-Desktop] 发行源已同步：v' + String(p.versionName || '') + ' / #' + Number(p.versionCode) + '（' + (p.baseUrl || c.baseUrl) + '）');
@@ -326,12 +330,15 @@ function mergePublicRelease(m) {
         hapSha256: pr.hapSha256 || loc.hapSha256 || null,
         desktopSize: pr.desktopSize || loc.desktopSize || 0,
         hapSize: pr.hapSize || loc.hapSize || 0,
+        portableSha256: pr.portableSha256 || loc.portableSha256 || null,
+        portableSize: pr.portableSize || loc.portableSize || 0,
         publishedAt: pr.publishedAt || loc.publishedAt || null,
         releaseSource: 'public',
         releasePulledAt: pr.at || null
       });
       if (pr.desktopUrl) latest.downloadUrl = pr.desktopUrl;
       if (pr.hapUrl) latest.hapUrl = pr.hapUrl;
+      if (pr.portableUrl) latest.portableUrl = pr.portableUrl;
       try { m.release.packageLatest = loc; } catch (e) {}
       m.release.latest = latest;
       m.release.source = 'public';

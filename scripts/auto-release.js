@@ -147,6 +147,11 @@ M.desktopSha256 = bytes.exeSha;
 M.hapSha256 = bytes.hapSha;
 M.desktopSize = bytes.exe;
 M.hapSize = bytes.hap;
+/* 1.7.147：免安装包单独一路下发字段。没有代码签名证书，Setup.exe 会被 SmartScreen 拦，
+   免安装 zip 由程序自己下载解压（不带 MOTW、不触发拦截），是客户版自动更新的主通道。 */
+M.portableUrl = BASE + '/honghub/v' + VER + '/honghub-desktop-' + VER + '-win.bin' + Q;
+M.portableSha256 = bytes.binSha;
+M.portableSize = bytes.bin;
 M.mirrorUrl = BASE;
 if (!DRY) {
   fs.writeFileSync(manifestPath, JSON.stringify(M, null, 2) + '\n', 'utf8');

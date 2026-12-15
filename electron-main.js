@@ -740,20 +740,36 @@ ipcMain.handle('kh:open-external', (ev, url) => {
 });
 
 /* 静默覆盖安装（1.7.86）：安装包已由服务端下载并校验 SHA256，这里只负责「退出自身 → /S 覆盖装到当前目录 → 重新拉起」。
-   只对 Setup 安装出来的目录生效（目录里有 Uninstall*.exe）；免安装 zip 目录直接拒绝，否则会把 NSIS 解到解压目录里搞乱。
-   NSIS 的 /S 是同目录覆盖，/D 必须放在最后且不能带引号。 */
+   只对 Setup 安装出来的目录生效（目录里有 Uninstall*.exe）。
+   1.7.147：免安装 zip 目录不再直接拒绝，改走 zip 自覆盖（applyPortableUpdate）——没有代码签名，
+   Setup.exe 会被 SmartScreen 拦，而程序自己下载解压的免安装包不触发拦截，是唯一零成本的自动更新路径。 */
 ipcMain.handle('kh:install-silent', (ev, arg) => {
   const fp = String((arg && arg.file) || '');
   if (!fp || !fs.existsSync(fp)) return { ok: false, reason: '安装包不存在（可能已被清理）' };
-  if (!/\.exe$/i.test(fp)) return { ok: false, reason: '安装包不是可执行文件' };
   const appDir = path.dirname(process.execPath);
   let isSetupDir = false;
   try {
     isSetupDir = fs.readdirSync(appDir).some((f) => /^Uninstall.*\.exe$/i.test(f));
   } catch (e) { isSetupDir = false; }
   if (!isSetupDir) {
-    return { ok: false, reason: '当前是免安装版目录，静默覆盖安装不适用（请继续用免安装包，或改用 Setup 安装一次）' };
+    /* 免安装目录：入参若是 zip 就走自覆盖；仍是 exe 就说明用户在装 Setup，提示换成免安装包 */
+    if (!/\.(zip|bin)$/i.test(fp)) {
+      return { ok: false, reason: '当前是免安装版目录，不执行 Setup 覆盖安装（会打乱解压目录）；请用免安装 zip 更新' };
+    }
+    try {
+      const m = require('./client-auto-update');
+      const r = m.applyPortableUpdate(fp, {
+        appDir: appDir, current: app.getVersion(),
+        target: String((arg && arg.version) || ''),
+        relaunch: process.execPath, dataDir: app.getPath('userData')
+      });
+      setTimeout(() => { quitting = true; try { app.quit(); } catch (e) { process.exit(0); } }, 900);
+      return { ok: true, mode: 'portable-copy', dir: appDir, staged: r.staged, files: r.files };
+    } catch (e) {
+      return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
+    }
   }
+  if (!/\.exe$/i.test(fp)) return { ok: false, reason: '安装包不是可执行文件' };
   const exe = process.execPath;
   const cmd = 'timeout /t 3 /nobreak >nul & "' + fp + '" /S /D=' + appDir +
     ' & timeout /t 2 /nobreak >nul & start "" "' + exe + '"';
@@ -2146,7 +2162,15 @@ function createWindow() {
       'style="margin-top:12px;padding:8px 18px;border-radius:8px;border:0;background:#2E86C1;color:#fff;font-size:14px;cursor:pointer">重新载入</button></body>'));
   });
   // 加载成功后复位失败计数与崩溃计数，后续偶发失败仍能重试
-  mainWin.webContents.on('did-finish-load', () => { failed = 0; crashReloads = 0; injectDevBackButton(mainWin); });
+  mainWin.webContents.on('did-finish-load', () => {
+    failed = 0; crashReloads = 0; injectDevBackButton(mainWin);
+    /* 1.7.147：免安装自覆盖的启动自检标记。更新替换器要看到这个文件才认定「新版本真的起来了」，
+       否则 90 秒后自动回滚到备份。写在页面加载完成之后，进程活着但界面白屏不算成功。 */
+    try {
+      const okFile = path.join(app.getPath('userData'), 'update-ok.json');
+      fs.writeFileSync(okFile, JSON.stringify({ version: app.getVersion(), at: new Date().toISOString() }));
+    } catch (e) {}
+  });
   /* 开发端从「开发端 → 影视页」切进来后，页面里没有回运维面板的入口，
      只能靠菜单 Ctrl+1，容易被当成"卡死回不来"。三条退路：悬浮按钮 / Alt+← / 鼠标侧键返回。 */
   mainWin.on('app-command', (e, cmd) => {
