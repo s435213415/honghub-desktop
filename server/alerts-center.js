@@ -217,7 +217,12 @@ async function sendTest(urlOverride) {
 
 /* 定时派发：只在 critical/warn 达到「最低外发级别」时才推，且同 code 在去重窗内只推一次 */
 let timer = null;
-let lastSeenAt = (jread(STATE_FILE, {}).lastSeenAt) || 0;
+let stateCache = jread(STATE_FILE, {}) || {};
+let lastSeenAt = Number(stateCache.lastSeenAt) || 0;
+/* 1.7.145 修：以前去重靠「告警自身时间戳 > 上次水位」，而 gradeAlerts 每轮会把聚合项的
+   lastAt 重新盖成当前时间，于是同一条 client-* 告警每分钟重推一次（实测 9 条/9 分钟）。
+   改为按 code 记「上次成功发送时刻」，与告警时间戳解耦。 */
+let sentAt = Object.assign({}, stateCache.sentAt || {});
 
 async function dispatchOnce() {
   const cfg = config();
@@ -239,20 +244,27 @@ async function dispatchOnce() {
   const minOrder = LEVELS[cfg.minLevel];
   const due = (graded.deduped || []).filter(function (a) {
     if (LEVELS[a.level] > minOrder) return false;
-    const at = Number(a.lastAt || 0);
-    if (at <= lastSeenAt) return false;          // 上一轮已处理过
-    if (now - at > dedupeMs && at <= lastSeenAt) return false;
+    const code = String(a.code || '');
+    if (!code) return false;
+    const last = Number(sentAt[code] || 0);
+    if (last && now - last < dedupeMs) return false;   // 去重窗内已推过
     return true;
   });
   let sent = 0;
   for (const a of due.slice(0, 10)) {
     const r = await postJson(cfg.webhookUrl, shapeFor(cfg.webhookUrl, textOf(a)));
     recordOutbox({ at: Date.now(), kind: 'alert', code: a.code, level: a.level, ok: !!r.ok, status: r.status || 0, error: r.error || '', body: r.body || '' });
-    if (r.ok) sent += 1;
+    if (r.ok) {
+      sent += 1;
+      sentAt[String(a.code || '')] = Date.now();
+    }
   }
+  /* 只留最近 7 天，避免状态文件无限长 */
+  const keepAfter = now - 7 * 24 * 3600 * 1000;
+  Object.keys(sentAt).forEach(function (k) { if (Number(sentAt[k] || 0) < keepAfter) delete sentAt[k]; });
   const maxAt = Math.max(lastSeenAt, ...(graded.deduped || []).map(function (a) { return Number(a.lastAt || 0); }), now - 1000);
   lastSeenAt = maxAt;
-  jwrite(STATE_FILE, { lastSeenAt: lastSeenAt, at: Date.now() });
+  jwrite(STATE_FILE, { lastSeenAt: lastSeenAt, at: Date.now(), sentAt: sentAt });
   return { sent: sent, due: due.length };
 }
 
