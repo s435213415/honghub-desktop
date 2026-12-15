@@ -253,6 +253,14 @@ function buildZip(entries) {
 function sysInfo(extra) {
   let pkg = {};
   try { pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')); } catch (e) {}
+  /* 1.7.146：process.arch 只说明「这个进程是几位」，在 ARM64 机器上跑 x64 包它照样报 x64，
+     于是诊断包里看不出客户到底是真 x64 还是 ARM 转译。Windows 用 PROCESSOR_ARCHITEW6432
+     才能拿到宿主真身（有值即说明当前进程在转译层里跑）。 */
+  const rawHost = String(process.env.PROCESSOR_ARCHITEW6432 || process.env.PROCESSOR_ARCHITECTURE || '')
+    .toLowerCase().replace('amd64', 'x64').replace('arm64', 'arm64');
+  const emulated = !!(process.env.PROCESSOR_ARCHITEW6432 &&
+    process.env.PROCESSOR_ARCHITEW6432 !== process.env.PROCESSOR_ARCHITECTURE);
+  const hostArch = rawHost || (process.platform === 'win32' ? 'unknown' : process.arch);
   const info = {
     app: pkg.name || 'honghub-desktop',
     version: pkg.version || '',
@@ -260,6 +268,9 @@ function sysInfo(extra) {
     time: new Date().toISOString(),
     platform: process.platform,
     arch: process.arch,
+    hostArch: hostArch,
+    archEmulated: emulated,
+    cpuModel: ((os.cpus() || [])[0] || {}).model || '',
     osRelease: os.release(),
     totalMemGB: +(os.totalmem() / 1073741824).toFixed(1),
     freeMemGB: +(os.freemem() / 1073741824).toFixed(1),
@@ -286,10 +297,15 @@ function exportPack(extra) {
   ensureDir(outDir);
   ensureDir(diagDir());
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
-  const file = path.join(outDir, '鸿汇影诊断_' + stamp + '.zip');
+  /* 文件名带「版本 + 架构 + 是否转译」：客户把包发过来，看名字就知道是哪种机器出的，
+     不用先解压翻 system.json。ARM64 上跑 x64 包会写成 x64-on-arm64。 */
+  const si = sysInfo(extra && extra.sys);
+  const verTag = String(si.version || '').replace(/[^0-9.]/g, '');
+  const archTag = si.archEmulated ? (si.arch + '-on-' + si.hostArch) : (si.arch || 'unknown');
+  const file = path.join(outDir, '鸿汇影诊断_' + (verTag ? 'v' + verTag + '_' : '') + archTag + '_' + stamp + '.zip');
 
   const entries = [];
-  entries.push({ name: 'system.json', data: Buffer.from(JSON.stringify(sysInfo(extra && extra.sys), null, 2), 'utf8') });
+  entries.push({ name: 'system.json', data: Buffer.from(JSON.stringify(si, null, 2), 'utf8') });
 
   if (extra && extra.issues != null) {
     entries.push({ name: 'issues.json', data: Buffer.from(scrub(JSON.stringify(extra.issues, null, 2)), 'utf8') });

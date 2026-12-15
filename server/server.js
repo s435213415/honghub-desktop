@@ -605,16 +605,18 @@ function pruneDiagPacks() {
   });
   return removed;
 }
-function saveDiagPack(dev, ver, buf) {
+function saveDiagPack(dev, ver, buf, arch) {
   try {
     const d = path.join(DIAG_DIR, dev);
     fs.mkdirSync(d, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const name = stamp + (ver ? '_' + ver : '') + '.zip';
+    /* 架构进文件名：同一客户名下常有 x64 / ARM64 两种机器，混在一起后面没法按问题归类 */
+    const archTag = String(arch || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
+    const name = stamp + '_' + (ver || 'noversion') + '_' + (archTag || 'unknown') + '.zip';
     fs.writeFileSync(path.join(d, name), buf);
     try {
       fs.appendFile(path.join(DIAG_DIR, 'index.jsonl'),
-        JSON.stringify({ at: new Date().toISOString(), deviceId: dev, version: ver || null, file: dev + '/' + name, bytes: buf.length }) + '\n',
+        JSON.stringify({ at: new Date().toISOString(), deviceId: dev, version: ver || null, arch: archTag || null, file: dev + '/' + name, bytes: buf.length }) + '\n',
         function () {});
     } catch (e) {}
     const pruned = pruneDiagPacks();
@@ -634,7 +636,11 @@ function listDiagPacks(dev) {
     try {
       fs.readdirSync(d).filter((f) => /\.zip$/i.test(f)).forEach((f) => {
         const st = fs.statSync(path.join(d, f));
+        /* 文件名形如 <时间>_<版本>_<架构>.zip，架构单独取出便于按机器类型筛选 */
+        const seg = f.replace(/\.zip$/i, '').split('_');
         out.push({ deviceId: d0, name: f, bytes: st.size, at: new Date(st.mtimeMs).toISOString(),
+          /* 新命名固定三段 <时间>_<版本>_<架构>；旧的两段式 <时间>_<架构> 也兼容 */
+          arch: seg.length >= 3 ? (seg[2] || null) : (seg.length === 2 ? (seg[1] || null) : null),
           url: '/api/diag/file?device=' + encodeURIComponent(d0) + '&name=' + encodeURIComponent(f) });
       });
     } catch (e) {}
@@ -670,17 +676,19 @@ function diagInboxHtml() {
     '<div id="list"></div>' +
     '<script>' +
     'function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}' +
+    'function uaArch(){var u=navigator.userAgent||"";if(/arm64|aarch64/i.test(u))return "arm64";if(/WOW64|Win64|x64/i.test(u))return "x64";return "x86"}' +
+    'function archOf(cb){try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){navigator.userAgentData.getHighEntropyValues(["architecture","bitness"]).then(function(v){var a=(v.architecture||"").toLowerCase();if(a==="x86"&&v.bitness==="64")a="x64";cb(a||uaArch())}).catch(function(){cb(uaArch())});return}}catch(e){}cb(uaArch())}' +
     'function up(){var f=document.getElementById("f").files[0];var st=document.getElementById("st");' +
     'if(!f){st.textContent="先选择一个 zip 文件";return;}' +
     'if(!/\\.zip$/i.test(f.name)){st.textContent="只收 .zip 诊断包";return;}' +
     'var dev=document.getElementById("dev").value.trim()||"unknown";' +
     'st.textContent="上传中… "+Math.round(f.size/1024)+" KB";' +
-    'fetch("/api/diag/upload?deviceId="+encodeURIComponent(dev),{method:"POST",headers:{"Content-Type":"application/zip"},body:f})' +
+    'archOf(function(arch){fetch("/api/diag/upload?deviceId="+encodeURIComponent(dev)+"&arch="+encodeURIComponent(arch),{method:"POST",headers:{"Content-Type":"application/zip"},body:f})' +
     '.then(function(r){return r.json()}).then(function(d){st.textContent=d&&d.ok?("✅ 已收 "+d.file+" · "+d.bytes+" B"):("❌ "+((d&&d.error)||"上传失败"));load()})' +
-    '.catch(function(e){st.textContent="❌ "+(e&&e.message||e)})}' +
+    '.catch(function(e){st.textContent="❌ "+(e&&e.message||e)})})}' +
     'function load(){fetch("/api/diag/list",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){' +
-    'var rows=(d.items||[]).map(function(x){return "<tr><td>"+esc(x.deviceId)+"</td><td>"+esc(x.name)+"</td><td>"+Math.round(x.bytes/1024)+" KB</td><td>"+esc(x.at).replace("T"," ").slice(0,19)+"</td><td><a href=\\""+esc(x.url)+"\\">下载</a></td></tr>"}).join("");' +
-    'document.getElementById("list").innerHTML="<table><thead><tr><th>设备</th><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>"+(rows||"<tr><td colspan=5 style=\\"color:#6b7484\\">还没有收到诊断包</td></tr>")+"</tbody></table>"})}' +
+    'var rows=(d.items||[]).map(function(x){return "<tr><td>"+esc(x.deviceId)+"</td><td>"+esc(x.arch||"-")+"</td><td>"+esc(x.name)+"</td><td>"+Math.round(x.bytes/1024)+" KB</td><td>"+esc(x.at).replace("T"," ").slice(0,19)+"</td><td><a href=\\""+esc(x.url)+"\\">下载</a></td></tr>"}).join("");' +
+    'document.getElementById("list").innerHTML="<table><thead><tr><th>设备</th><th>架构</th><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>"+(rows||"<tr><td colspan=6 style=\\"color:#6b7484\\">还没有收到诊断包</td></tr>")+"</tbody></table>"})}' +
     'load();</script></body></html>';
 }
 function stats() {
@@ -3573,11 +3581,12 @@ function handleRequest(req, res) {
     if (limited(ipd)) { send(res, 429, { ok: false, error: 'rate limited' }); return; }
     const dev = safeDevId(u.searchParams.get('deviceId') || u.searchParams.get('device') || req.headers['x-kh-device'] || 'unknown');
     const ver = String(u.searchParams.get('version') || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
+    const arch = String(u.searchParams.get('arch') || req.headers['x-kh-arch'] || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
     readBufBody(req, DIAG_MAX_BYTES, (buf) => {
       if (!buf || buf.length < 4) { send(res, 413, { ok: false, error: '空包或超过 ' + Math.round(DIAG_MAX_BYTES / 1048576) + 'MB' }); return; }
       /* 只收 ZIP：避免把任意二进制/表单塞进来占盘 */
       if (!(buf[0] === 0x50 && buf[1] === 0x4b)) { send(res, 400, { ok: false, error: '不是 zip 包（缺 PK 头）' }); return; }
-      send(res, 200, saveDiagPack(dev, ver, buf));
+      send(res, 200, saveDiagPack(dev, ver, buf, arch));
     });
     return;
   }
