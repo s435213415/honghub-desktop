@@ -50,6 +50,7 @@
   <label>启用：<select id="fEnable"><option value="0">关闭</option><option value="1">开启</option></select></label>
   <label>最低级别：<select id="fLevel"><option value="critical">仅严重</option><option value="warn">严重+警告</option><option value="info">全部</option></select></label>
   <label>去重窗（分钟）：<input id="fDedupe" type="number" min="1" max="1440" value="30" style="width:90px"></label>
+  <label>警告摘要间隔（分钟）：<input id="fDigest" type="number" min="0" max="1440" value="30" style="width:90px" title="填 0 表示不推摘要；警告不逐条推，只按这个间隔汇总一条"></label>
   <input id="fUrl" placeholder="Webhook 地址（飞书/钉钉群机器人 · 任何接收 JSON 的地址）" style="min-width:420px">
   <button class="primary" id="btnSave">保存设置</button>
   <button id="btnTest">发送测试</button>
@@ -74,6 +75,7 @@ function fillCfg(c){
   document.getElementById('fEnable').value = c.enabled ? '1' : '0';
   document.getElementById('fLevel').value = c.minLevel || 'critical';
   document.getElementById('fDedupe').value = c.dedupeMin || 30;
+  document.getElementById('fDigest').value = (c.digestMin === 0 || c.digestMin) ? c.digestMin : 30;
   document.getElementById('fUrl').value = c.webhookUrl || '';
 }
 
@@ -115,6 +117,7 @@ document.getElementById('btnSave').onclick = function(){
     enabled: document.getElementById('fEnable').value === '1',
     minLevel: document.getElementById('fLevel').value,
     dedupeMin: Number(document.getElementById('fDedupe').value) || 30,
+    digestMin: (function(){ var v = document.getElementById('fDigest').value; return v === '' ? 30 : Math.max(0, Number(v) || 0); })(),
     webhookUrl: document.getElementById('fUrl').value.trim()
   };
   /* 覆盖已有地址时先问一句：改错了旧通道就直接哑了，告警还以为在发 */

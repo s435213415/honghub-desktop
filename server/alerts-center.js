@@ -20,11 +20,19 @@ const STATE_FILE = path.join(DATA, 'alerts-state.json');
 const OUTBOX_FILE = path.join(DATA, 'alerts-outbox.json');
 const INJECT_FILE = path.join(DATA, 'alerts-injected.json');   // 问题上报链路喂进来的告警
 const INJECT_KEEP = 120;
+const DIGEST_FILE = path.join(DATA, 'alerts-digest.json');     // 1.7.148：活跃告警台账 + 摘要队列 + 上次摘要时刻
 
 const LEVELS = { critical: 0, warn: 1, info: 2 };
 /* 1.7.89（台账 #161 / 清单 61）：外发域名白名单。空表 = 全拒（安全默认），
    本机回环始终允许；只允许 https，明文 http 要 allowHttp 显式打开。 */
-const DEFAULTS = { enabled: false, minLevel: 'critical', webhookUrl: '', dedupeMin: 30, allowHosts: [], allowHttp: false };
+const DEFAULTS = { enabled: false, minLevel: 'critical', webhookUrl: '', dedupeMin: 30, digestMin: 30, recoverNotify: true, allowHosts: [], allowHttp: false };
+
+/* 演练/自检类告警不对外发：source-play-fail 演练、自检 smoke 都会造 warn，
+   这类是"我们自己按响的铃"，推给他只会变成噪音。 */
+function isDrill(a) {
+  const t = String(a.detail || '') + ' ' + String(a.code || '') + ' ' + String(a.source || '');
+  return /演练|drill|自检|selftest|smoke/i.test(t);
+}
 
 function normHosts(v) {
   const out = [];
@@ -80,6 +88,8 @@ function saveConfig(patch) {
   next.webhookUrl = String(next.webhookUrl || '').trim();
   next.minLevel = LEVELS[next.minLevel] !== undefined ? next.minLevel : DEFAULTS.minLevel;
   next.dedupeMin = Math.max(1, Math.min(1440, Number(next.dedupeMin) || DEFAULTS.dedupeMin));
+  next.digestMin = Math.max(0, Math.min(1440, Number(next.digestMin) === undefined ? DEFAULTS.digestMin : Number(next.digestMin)));
+  next.recoverNotify = next.recoverNotify === undefined ? DEFAULTS.recoverNotify : !!next.recoverNotify;
   next.allowHosts = normHosts(next.allowHosts);
   next.allowHttp = !!next.allowHttp;
   jwrite(CFG_FILE, next);
@@ -224,6 +234,16 @@ let lastSeenAt = Number(stateCache.lastSeenAt) || 0;
    改为按 code 记「上次成功发送时刻」，与告警时间戳解耦。 */
 let sentAt = Object.assign({}, stateCache.sentAt || {});
 
+/* 1.7.148 告警收敛。改之前实测到的病：client-play-fail 在 12:34–12:42 每分钟推一条连推 9 条，
+   而 alerts-state.json 里 sentAt 却是空的——去重键是"纯 code"，multiple 设备/多轮复检会互相把键
+   洗掉，等于没去重。
+   现在的分层：
+     critical  → 立刻推；键 = code@主机，dedupeMin 内同键只推一次
+     warn      → 不逐条推，进摘要队列，每 digestMin 分钟合成一条「几类 / 共几次」
+     info      → 只进面板
+     演练/自检 → 一律不外发（isDrill）
+     恢复      → 上一轮在台账里、这一轮消失 → 合并推一条「已恢复」
+*/
 async function dispatchOnce() {
   const cfg = config();
   if (!cfg.enabled || !cfg.webhookUrl) return { sent: 0, skipped: '未启用或无地址' };
@@ -239,33 +259,111 @@ async function dispatchOnce() {
         .concat(require('./health-monitor').recent(120), readInjected()), {});
   }
   catch (e) { return { sent: 0, skipped: '取不到告警' }; }
+
   const now = Date.now();
   const dedupeMs = cfg.dedupeMin * 60 * 1000;
+  const digestMs = Math.max(0, Number(cfg.digestMin || 0)) * 60 * 1000;
   const minOrder = LEVELS[cfg.minLevel];
-  const due = (graded.deduped || []).filter(function (a) {
-    if (LEVELS[a.level] > minOrder) return false;
-    const code = String(a.code || '');
-    if (!code) return false;
-    const last = Number(sentAt[code] || 0);
-    if (last && now - last < dedupeMs) return false;   // 去重窗内已推过
-    return true;
-  });
-  let sent = 0;
-  for (const a of due.slice(0, 10)) {
-    const r = await postJson(cfg.webhookUrl, shapeFor(cfg.webhookUrl, textOf(a)));
-    recordOutbox({ at: Date.now(), kind: 'alert', code: a.code, level: a.level, ok: !!r.ok, status: r.status || 0, error: r.error || '', body: r.body || '' });
-    if (r.ok) {
-      sent += 1;
-      sentAt[String(a.code || '')] = Date.now();
+  const host = os.hostname();
+  const dig = jread(DIGEST_FILE, {}) || {};
+  const active = (dig.active && typeof dig.active === 'object') ? dig.active : {};
+  const queue = (dig.queue && typeof dig.queue === 'object') ? dig.queue : {};
+  let lastDigestAt = Number(dig.lastDigestAt) || 0;
+
+  const all = (graded.deduped || []).filter(function (a) { return a && a.code && !isDrill(a); });
+  /* gradeAlerts 聚合时会把累计次数抹平成 1，摘要里的"共 N 次"要从原始注入表取真值 */
+  const injCount = {};
+  readInjected().forEach(function (x) { if (x && x.code) injCount[String(x.code)] = Number(x.n) || 1; });
+  const present = {};
+  const critDue = [];
+
+  all.forEach(function (a) {
+    const code = String(a.code).slice(0, 40);
+    present[code] = true;
+    const at = Number(a.lastAt || a.firstAt || now) || now;
+    if (active[code]) {
+      active[code].lastAt = Math.max(Number(active[code].lastAt) || 0, at);
+      if (a.level === 'critical') active[code].level = 'critical';
+    } else {
+      active[code] = { level: a.level === 'critical' ? 'critical' : (a.level === 'warn' ? 'warn' : 'info'), firstAt: at, lastAt: at };
     }
+    if (a.level === 'critical') {
+      if (LEVELS.critical <= minOrder) {
+        const key = code + '@' + host;
+        const last = Number(sentAt[key] || 0);
+        if (!last || now - last >= dedupeMs) critDue.push(a);
+      }
+    } else if (a.level === 'warn') {
+      /* 摘要用告警自带累计次数（push 里已累加），不每轮 +1，避免把次数虚报 */
+      const q = queue[code] || { n: 0, firstAt: at, lastAt: at };
+      q.n = Math.max(Number(q.n) || 0, Number(a.n) || 1, Number(injCount[code]) || 1);
+      q.lastAt = Math.max(Number(q.lastAt) || 0, at);
+      q.firstAt = Math.min(Number(q.firstAt) || at, at);
+      queue[code] = q;
+    }
+  });
+
+  /* 恢复：上一轮在台账、这一轮没出现 */
+  const recovered = [];
+  Object.keys(active).forEach(function (code) {
+    if (present[code]) return;
+    if (cfg.recoverNotify) recovered.push({ code: code, firstAt: active[code].firstAt });
+    delete active[code];
+    delete queue[code];
+  });
+
+  let sent = 0;
+  const pushOut = async function (text, meta) {
+    const r = await postJson(cfg.webhookUrl, shapeFor(cfg.webhookUrl, text));
+    recordOutbox(Object.assign({ at: Date.now(), ok: !!r.ok, status: r.status || 0, error: r.error || '', body: r.body || '' }, meta));
+    if (r.ok) sent += 1;
+    return !!r.ok;
+  };
+
+  /* 1) critical 逐条 */
+  for (const a of critDue.slice(0, 8)) {
+    const ok = await pushOut(textOf(a), { kind: 'alert', code: String(a.code).slice(0, 40), level: 'critical' });
+    if (ok) sentAt[String(a.code).slice(0, 40) + '@' + host] = Date.now();
   }
+
+  /* 2) 恢复：合并一条 */
+  if (recovered.length) {
+    const lines = recovered.slice(0, 10).map(function (x) {
+      const mins = Math.max(0, Math.round((now - (Number(x.firstAt) || now)) / 60000));
+      return '- ' + x.code + '（持续约 ' + mins + ' 分钟）';
+    });
+    const txt = '【鸿汇影·恢复】' + recovered.length + ' 项告警已恢复\n' + lines.join('\n') +
+      (recovered.length > 10 ? '\n…另有 ' + (recovered.length - 10) + ' 项' : '') +
+      '\n时间：' + new Date(now).toLocaleString('zh-CN', { hour12: false }) + '\n主机：' + host;
+    const ok = await pushOut(txt, { kind: 'recover', code: 'recover', level: 'info' });
+    if (ok) recovered.forEach(function (x) { delete sentAt[String(x.code) + '@' + host]; });
+  }
+
+  /* 3) warn 摘要：到点且队列非空才发一条 */
+  const qCodes = Object.keys(queue);
+  if (digestMs > 0 && qCodes.length && (now - lastDigestAt >= digestMs)) {
+    const items = qCodes.map(function (c) { return { code: c, n: Number(queue[c].n) || 1 }; });
+    const totalN = items.reduce(function (s, x) { return s + x.n; }, 0);
+    items.sort(function (a, b) { return b.n - a.n; });
+    const span = Math.max(1, Math.round((now - (lastDigestAt || now - digestMs)) / 60000));
+    const lines = items.slice(0, 8).map(function (x) { return '- ' + x.code + '：' + x.n + ' 次'; });
+    const txt = '【鸿汇影·汇总】近 ' + span + ' 分钟 ' + items.length + ' 类告警 · 共 ' + totalN + ' 次\n' +
+      lines.join('\n') + (items.length > 8 ? '\n…另有 ' + (items.length - 8) + ' 类' : '') +
+      '\n（单条不单独推送，详情看运维面板）\n时间：' + new Date(now).toLocaleString('zh-CN', { hour12: false }) + '\n主机：' + host;
+    const ok = await pushOut(txt, { kind: 'digest', code: 'digest', level: 'warn' });
+    if (ok) { lastDigestAt = now; Object.keys(queue).forEach(function (k) { delete queue[k]; }); }
+  }
+
+  if (!lastDigestAt) lastDigestAt = now;
+
   /* 只留最近 7 天，避免状态文件无限长 */
   const keepAfter = now - 7 * 24 * 3600 * 1000;
   Object.keys(sentAt).forEach(function (k) { if (Number(sentAt[k] || 0) < keepAfter) delete sentAt[k]; });
   const maxAt = Math.max(lastSeenAt, ...(graded.deduped || []).map(function (a) { return Number(a.lastAt || 0); }), now - 1000);
   lastSeenAt = maxAt;
   jwrite(STATE_FILE, { lastSeenAt: lastSeenAt, at: Date.now(), sentAt: sentAt });
-  return { sent: sent, due: due.length };
+  jwrite(DIGEST_FILE, { active: active, queue: queue, lastDigestAt: lastDigestAt, at: now });
+  return { sent: sent, due: critDue.length, recovered: recovered.length, queued: Object.keys(queue).length };
 }
 
 function start(intervalMs) {
