@@ -314,6 +314,22 @@ async function main() {
     line('下载页', 'PASS', (out.split('\n')[0] || '已刷新').replace(/^✔\s*/, '') + '（' + man.versionName + ' / #' + man.versionCode + '）');
   }
 
+  /* 2.6) 开发端包 + 热同步（1.7.146 起）
+     走本流程的版本过去只产客户成品，dist 里没有「鸿汇影免安装 X（开发端）.zip」，
+     桌面「更新开发端」只能把上一版原地重刷（1.7.141 刷了 307 个文件、版本没动）。
+     这里每版补打开发端 zip 并同步到固定目录；开发端正在运行时只登记 pending。
+     开发端失败不阻塞客户发布（客户成品与站点不受影响），故记 WARN。 */
+  if (VERIFY_ONLY || DRY) {
+    line('开发端', 'SKIP', VERIFY_ONLY ? '--verify-only 只回验' : '--dry-run 不写产物');
+  } else {
+    const pz = spawnSync(process.execPath, [path.join(__dirname, 'pack-dev-zip.js')], { cwd: ROOT, encoding: 'utf8' });
+    const pzOut = String(pz.stdout || '').trim().split('\n').pop() || '';
+    line('开发端:打包', pz.status === 0 ? 'PASS' : 'WARN', (pzOut.replace(/^\[开发端包\]\s*/, '') || ('exit ' + pz.status)));
+    const hs = spawnSync(process.execPath, [path.join(__dirname, 'sync-dev-hotdir.js')], { cwd: ROOT, encoding: 'utf8' });
+    const hsOut = String(hs.stdout || '').trim().split('\n').pop() || '';
+    line('开发端:热同步', hs.status === 0 ? 'PASS' : 'WARN', (hsOut.replace(/^\[开发端热同步\]\s*/, '') || ('exit ' + hs.status)));
+  }
+
   // dry-run：只打印计划
   if (DRY) {
     const online = await onlineState(man);
@@ -321,6 +337,7 @@ async function main() {
     console.log('  1) 门禁：doctor / prebuild-check / check-artifacts（已跑）');
     console.log('  2) 就绪判定：' + (ready ? 'PASS' : 'FAIL'));
     console.log('  2.5) 下载页刷新：refresh-download-page.js（dry-run 跳过不写产物）');
+    console.log('  2.6) 开发端：pack-dev-zip.js 补打本版开发端 zip + sync-dev-hotdir.js 热同步（dry-run 跳过）');
     console.log('  3) 线上判定：' + (online.same ? '已是最新 → 跳过发布' : '需要发布'));
     console.log('  4) 发布：' + (process.env.KH_DEPLOY_CMD ? 'KH_DEPLOY_CMD' : '写 ' + REQ + ' 并指引宿主发布')
       + '（发布目录 ' + PUB + '）');
