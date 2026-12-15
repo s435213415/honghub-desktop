@@ -1494,16 +1494,16 @@
       "zjHome": "https://zhaoju4.com/",
       "zjSearch": "https://zhaoju4.com/search"
     },
-    "remoteUrl": "https://shakespeare-tucson-brilliant-warner.trycloudflare.com/api/report",
+    "remoteUrl": "https://diabetes-association-highway-desktops.trycloudflare.com/api/report",
     "channelCount": 31
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-15T02:02:23.364Z",
+    "generatedAt": "2026-12-15T02:03:40.725Z",
     "latest": {
       "versionName": "1.7.141",
       "versionCode": 1000255,
-      "publishedAt": "2026-12-15T02:02:23.364Z",
+      "publishedAt": "2026-12-15T02:03:40.725Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1558,7 +1558,7 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-14T13:04:33.107Z",
+      "generatedAt": "2026-12-15T02:03:40.725Z",
       "contentVersion": 212
     },
     "beta": null,

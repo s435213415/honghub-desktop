@@ -1309,7 +1309,7 @@ function poster(m, kw){
   var html = '<div class="card" data-act="play" data-id="' + m.id + '" tabindex="0" role="button" aria-label="播放 ' + esc(m.title) + '">' +
     '<div class="poster' + (coverSrc ? ' has-cover' : '') + '" style="background:' + bg + '">' +
       cover +
-      '<div class="badge">★ ' + Number(rating || 0).toFixed(1) + '</div>' +
+      (Number(rating || 0) > 0 ? '<div class="badge">★ ' + Number(rating).toFixed(1) + '</div>' : '<div class="badge" style="opacity:.55">未评分</div>') +
       (fav ? '<div class="badge badge-fav" title="已收藏">★ 收藏</div>' : '') +
   (movieAllDead(m) ? '<div class="badge" style="left:auto;right:8px;background:#7A2323" title="本机探测：全部线路连不上">⚠ 线路不可用</div>' : '') +
       '<div class="play-badge">▶</div>' +
@@ -1317,7 +1317,7 @@ function poster(m, kw){
       ((m.subtitle && String(m.subtitle) !== String(m.title)) ? '<div class="psub">' + esc(m.subtitle) + '</div>' : '') +
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
-    '<div class="card-meta"><div class="t">' + highlight(esc(m.title), kw) + '</div>' +
+    '<div class="card-meta">' + (coverSrc ? '<div class="t">' + highlight(esc(m.title), kw) + '</div>' : '') +
     '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
