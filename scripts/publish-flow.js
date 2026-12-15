@@ -103,8 +103,8 @@ function summaryOf(text) {
 }
 
 /* ---- 1) 门禁 ---- */
-function gate(label, script) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, script)], {
+function gate(label, script, args) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, script)].concat(args || []), {
     cwd: ROOT, encoding: 'utf8', timeout: 180000
   });
   const out = String(r.stdout || '') + String(r.stderr || '');
@@ -294,6 +294,13 @@ async function main() {
     gate('doctor', 'doctor.js');
     gate('prebuild-check', 'prebuild-check.js');
     gate('check-artifacts', 'check-artifacts.js');
+    /* 自动更新清单门禁（1.7.149 事故）：electron-builder 最后跑一次会把原生格式写进
+       dist/latest.yml，url=hondhub-desktop-setup-<ver>.exe，而发布目录里真实文件是
+       honghub/v<ver>/desktop-setup.exe —— 线上就是 https://host/honghub-desktop-setup-1.7.149.exe
+       这个 404 地址，客户端自动更新静默失败，全程没有任何报错。
+       这里先按 archs.json 重写（幂等），再验证 url 指向的文件真实存在且哈希一致。 */
+    gate('latest-yml', 'rewrite-latest-yml.js');
+    gate('latest-yml-check', 'rewrite-latest-yml.js', ['--check']);
   }
 
   // 2) 就绪判定

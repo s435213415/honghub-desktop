@@ -157,7 +157,22 @@ if (!DRY) {
   fs.writeFileSync(manifestPath, JSON.stringify(M, null, 2) + '\n', 'utf8');
   log('  清单下发地址：' + BASE + (LOCAL_MODE ? '（本机镜像，仅联调）' : '（正式站点）') + ' · v' + VER);
 }
-for (const n of ['remote-manifest.json', 'latest.yml']) {
+/* 1.2.5) 自动更新清单必须先按 archs.json 重写。
+   1.7.149 事故：electron-builder 最后跑一次，把原生格式写进 dist/latest.yml，
+   url = honghub-desktop-setup-1.7.149.exe —— 发布目录里根本没有这个文件，
+   真实文件是 honghub/v1.7.149/desktop-setup.exe。客户端自动更新会 404 静默失败。
+   这里在复制到发布目录之前强制重写，写完再由下面的循环拷进 public。 */
+try {
+  require('child_process').execFileSync(
+    process.execPath,
+    [path.join(__dirname, 'rewrite-latest-yml.js')],
+    { stdio: 'inherit', cwd: ROOT }
+  );
+} catch (e) {
+  console.error('[auto-release] latest.yml 重写失败，中止发布：' + e.message);
+  process.exit(1);
+}
+for (const n of ['remote-manifest.json', 'latest.yml', 'latest-arm64.yml']) {
   copyKeep(path.join(DIST, n), path.join(PUB, n));
 }
 copyKeep(path.join(ROOT, 'app', 'index.html'), path.join(PUB, 'app-page.html'));
