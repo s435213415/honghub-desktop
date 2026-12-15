@@ -1,4 +1,11 @@
 {
+  "1.7.146": [
+    "更新通道修真源：/api/manifest 与 /api/manifest/meta 的 release 段改为合并公网发行清单（版本更高才接管，保留 packageLatest），打断「包内清单自证最新」导致老版本客户永远看不到新版的死循环",
+    "发行源启动即拉、每 10 分钟跟进，落盘 server/data/public-release.json；公网不可达时静默回退包内值，中枢不因外网故障退化",
+    "页面热更新通道修通：线上清单 pageUrl 是相对路径（/app-page.html），旧代码当绝对地址交给 httpGet 被非 https 判定丢弃，这条「不发版改客户端」的路此前从未生效；现按 baseUrl 补全，实测 77,940 B 页面正常落盘",
+    "设备台账去噪：autoDetectUA 不再往 devices.jsonl 写 platform=auto 的假设备（探活一次就多一台无版本设备），改记 data/ua-seen.jsonl；osReport 去掉硬编码 platform=board；历史 641 行噪声归档到 devices-noise.jsonl，去重设备数从 43 台回到真实的 17 台",
+    "上报字段补齐：/api/device/report 入库前按 UA 补 platform、按 appCode 补 versionCode，并回传 hubReleaseCode，运维面板可直接看出「设备自认 vs 中枢认」的版本差"
+  ],
   "1.7.121": [
     "开鸿平台层抽离：窗口桥与 HAP 适配从 build_hap.py 的字符串常量搬成 harmony/platform/kaihong/{bridge,hap}.js，抽取前后字节哈希一致，零行为变化",
     "build_hap.py 重构为 pick_src / build_into / check_drift / main，新增 --check：把前端重建到临时目录与现有 www 逐文件比哈希，有漂移即退出码 1，防手改生成物",

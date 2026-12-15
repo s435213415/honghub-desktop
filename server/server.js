@@ -198,7 +198,14 @@ function refreshPageFromPublic() {
       if (!mb) return next(i + 1);
       let m = null; try { m = JSON.parse(mb.toString('utf8')); } catch (e) { return next(i + 1); }
       if (!m || !m.pageUrl || !m.pageHash) return next(i + 1);
-      const url = m.pageUrl + (m.pageUrl.indexOf('?') >= 0 ? '' : q);
+      /* 1.7.146：清单里的 pageUrl 是相对路径（站点发布写的就是 "/app-page.html"），
+         以前直接把它当绝对地址交给 httpGet，非 https 开头一律被当不可达丢掉 ——
+         这条「不发版改客户端」的通道其实从来没跑通过。这里按 baseUrl 补全。 */
+      const pBase = String(src.baseUrl || '').replace(/\/+$/, '');
+      const pageAbs = /^https?:\/\//i.test(m.pageUrl)
+        ? String(m.pageUrl)
+        : pBase + (String(m.pageUrl).charAt(0) === '/' ? '' : '/') + m.pageUrl;
+      const url = pageAbs + (pageAbs.indexOf('?') >= 0 ? '' : q);
       httpGet(url, function (buf) {
         if (!buf || buf.length < 10000 || buf.indexOf('<html') < 0) return next(i + 1);
         if (pageHashOf(buf) !== m.pageHash) { console.warn('[HongHub-Desktop] 页面热更新校验失败，已忽略'); return next(i + 1); }
