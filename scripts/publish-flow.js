@@ -43,6 +43,9 @@ const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+/* 接通项目根 .env：KH_DEPLOY_CMD 写在那里面（默认进程环境读不到）。
+   apply() 只填未定义的环境变量、不覆盖命令行/系统注入，与 server.js 同口径。 */
+try { require('./lib/env').apply(); } catch (e) {}
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -303,15 +306,22 @@ async function main() {
      刷不动（页面结构变了导致规则没命中）就直接中止，绝不让半更新的站点发出去。
      --verify-only 与 --dry-run 不写任何产物，跳过。 */
   if (VERIFY_ONLY || DRY) {
-    line('下载页', 'SKIP', VERIFY_ONLY ? '--verify-only 只回验' : '--dry-run 不写产物');
+    line('下载页', 'SKIP', VERIFY_ONLY ? '--verify-only 只回验' : '--dry-run 不写产物，将执行 node scripts/refresh-download-page.js');
   } else {
     const r = spawnSync(process.execPath, [path.join(__dirname, 'refresh-download-page.js')], { cwd: ROOT, encoding: 'utf8' });
     const out = String(r.stdout || '').trim();
     if (r.status !== 0) {
-      line('下载页', 'FAIL', '刷新失败，禁止发布半更新站点：' + (String(r.stderr || out).trim() || ('exit ' + r.status)));
-      process.exit(1);
+      /* 规则未命中 = 页面结构与预期不符，继承脚本退出码立即中止，
+         绝不能带着错页/半更新页进入发布阶段（这正是 12-15 两次 404 的根因）。 */
+      line('下载页', 'FAIL', '刷新失败，禁止带半更新页面进入发布阶段：'
+        + (String(r.stderr || out).trim() || ('exit ' + r.status)) + '（exit ' + r.status + '）');
+      process.exit(r.status || 1);
     }
-    line('下载页', 'PASS', (out.split('\n')[0] || '已刷新').replace(/^✔\s*/, '') + '（' + man.versionName + ' / #' + man.versionCode + '）');
+    const first = out.split('\n')[0] || '';
+    const kind = /已是.*口径|无需改动/.test(first) ? '已是口径'
+      : (/已刷新为/.test(first) ? '已刷新' : '已就绪');
+    line('下载页', 'PASS', kind + ' · ' + first.replace(/^[✔·]\s*/, '')
+      + '（目标 v' + man.versionName + ' / #' + man.versionCode + '）');
   }
 
   /* 2.6) 开发端包 + 热同步（1.7.146 起）
@@ -336,7 +346,7 @@ async function main() {
     console.log('\n--- DRY-RUN 将执行的动作（以下均未执行） ---');
     console.log('  1) 门禁：doctor / prebuild-check / check-artifacts（已跑）');
     console.log('  2) 就绪判定：' + (ready ? 'PASS' : 'FAIL'));
-    console.log('  2.5) 下载页刷新：refresh-download-page.js（dry-run 跳过不写产物）');
+    console.log('  2.5) 下载页口径刷新：将执行 node scripts/refresh-download-page.js（dry-run 不执行、不写产物）');
     console.log('  2.6) 开发端：pack-dev-zip.js 补打本版开发端 zip + sync-dev-hotdir.js 热同步（dry-run 跳过）');
     console.log('  3) 线上判定：' + (online.same ? '已是最新 → 跳过发布' : '需要发布'));
     console.log('  4) 发布：' + (process.env.KH_DEPLOY_CMD ? 'KH_DEPLOY_CMD' : '写 ' + REQ + ' 并指引宿主发布')
