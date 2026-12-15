@@ -558,6 +558,131 @@ function readBigBody(req, max, cb) {
 function readClosure() {
   try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'report-closure.json'), 'utf8')); } catch (e) { return null; }
 }
+/* 二进制请求体（设备诊断包上传）：必须按 Buffer 收。用 readBigBody 走 utf8 会把 zip 里的
+   非 UTF-8 字节替换成 U+FFFD，包直接损坏且解压报错——这类静默损坏最难查。 */
+function readBufBody(req, max, cb) {
+  let size = 0; const chunks = []; let done = false;
+  function once(v) { if (!done) { done = true; cb(v); } }
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > max) { once(null); req.destroy(); return; }
+    chunks.push(c);
+  });
+  req.on('end', () => once(Buffer.concat(chunks)));
+  req.on('error', () => once(null));
+}
+
+/* ---------------- 设备诊断包落盘（1.7.146） ----------------
+   客户点「导出诊断包」只会在自己桌面生成一个 zip，得靠微信/邮件发过来——你不会知道他点没点，
+   他也不一定找得到文件。这里给出接收端：设备把 zip POST 上来，按 deviceId 归档，
+   单设备留最近 5 份、超 3 天清掉，面板可直接下载。时间/体积/来源都记 index.jsonl。 */
+const DIAG_DIR = path.join(DATA_DIR, 'logs', 'diag');
+const DIAG_MAX_BYTES = 12 * 1024 * 1024;
+const DIAG_KEEP_DAYS = 3;
+const DIAG_KEEP_PER_DEVICE = 5;
+function safeDevId(s) {
+  const t = String(s || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 48);
+  return t && t !== '.' && t !== '..' ? t : 'unknown';
+}
+function pruneDiagPacks() {
+  let dirs = [];
+  try { dirs = fs.readdirSync(DIAG_DIR, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name); } catch (e) { return 0; }
+  let removed = 0;
+  const now = Date.now();
+  dirs.forEach((dev) => {
+    const d = path.join(DIAG_DIR, dev);
+    let files = [];
+    try {
+      files = fs.readdirSync(d).filter((f) => /\.zip$/i.test(f))
+        .map((f) => { const st = fs.statSync(path.join(d, f)); return { f: f, t: st.mtimeMs }; })
+        .sort((a, b) => b.t - a.t);
+    } catch (e) { return; }
+    files.forEach((it, i) => {
+      if (i >= DIAG_KEEP_PER_DEVICE || now - it.t > DIAG_KEEP_DAYS * 86400000) {
+        try { fs.unlinkSync(path.join(d, it.f)); removed += 1; } catch (e) {}
+      }
+    });
+  });
+  return removed;
+}
+function saveDiagPack(dev, ver, buf) {
+  try {
+    const d = path.join(DIAG_DIR, dev);
+    fs.mkdirSync(d, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const name = stamp + (ver ? '_' + ver : '') + '.zip';
+    fs.writeFileSync(path.join(d, name), buf);
+    try {
+      fs.appendFile(path.join(DIAG_DIR, 'index.jsonl'),
+        JSON.stringify({ at: new Date().toISOString(), deviceId: dev, version: ver || null, file: dev + '/' + name, bytes: buf.length }) + '\n',
+        function () {});
+    } catch (e) {}
+    const pruned = pruneDiagPacks();
+    console.log('[诊断包] 已收 ' + dev + ' / ' + name + ' · ' + buf.length + ' B' + (pruned ? ' · 清理 ' + pruned + ' 份过期' : ''));
+    return { ok: true, deviceId: dev, file: name, bytes: buf.length, keepPerDevice: DIAG_KEEP_PER_DEVICE, keepDays: DIAG_KEEP_DAYS };
+  } catch (e) { return { ok: false, error: '写入失败：' + (e && e.message) }; }
+}
+function listDiagPacks(dev) {
+  const out = [];
+  let dirs = [];
+  try {
+    dirs = dev ? [safeDevId(dev)]
+      : fs.readdirSync(DIAG_DIR, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name);
+  } catch (e) { return out; }
+  dirs.forEach((d0) => {
+    const d = path.join(DIAG_DIR, d0);
+    try {
+      fs.readdirSync(d).filter((f) => /\.zip$/i.test(f)).forEach((f) => {
+        const st = fs.statSync(path.join(d, f));
+        out.push({ deviceId: d0, name: f, bytes: st.size, at: new Date(st.mtimeMs).toISOString(),
+          url: '/api/diag/file?device=' + encodeURIComponent(d0) + '&name=' + encodeURIComponent(f) });
+      });
+    } catch (e) {}
+  });
+  out.sort((a, b) => (a.at < b.at ? 1 : -1));
+  return out;
+}
+function diagDeviceList() {
+  try { return fs.readdirSync(DIAG_DIR, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name); } catch (e) { return []; }
+}
+/* 诊断包收件箱页面：不依赖新版客户端，客户在设置页点「导出诊断包」拿到 zip，
+   把 zip 拖到这个页面（或选文件）就直接落到中枢，省掉微信/邮件转手。 */
+function diagInboxHtml() {
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>鸿汇影 · 诊断包</title><style>' +
+    'body{margin:0;padding:24px;background:#0f1115;color:#d7dce5;font:14px/1.6 -apple-system,"Segoe UI",sans-serif}' +
+    'h1{font-size:18px;margin:0 0 6px}p{color:#8b94a5;margin:0 0 18px}' +
+    '.box{background:#171a21;border:1px solid #242a35;border-radius:10px;padding:16px;margin-bottom:18px}' +
+    'label{display:block;font-size:12px;color:#8b94a5;margin-bottom:6px}' +
+    'input[type=text]{width:100%;box-sizing:border-box;background:#0f1115;border:1px solid #2b3240;border-radius:8px;color:#d7dce5;padding:9px 11px;margin-bottom:12px}' +
+    'button{background:#2f6bff;border:0;color:#fff;border-radius:8px;padding:9px 18px;cursor:pointer;font-size:14px}' +
+    'button:hover{background:#3f7bff}#st{margin-top:12px;color:#79d39a;font-size:13px}' +
+    'table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #20262f}' +
+    'th{color:#8b94a5;font-weight:500;font-size:12px}a{color:#6ea8ff;text-decoration:none}' +
+    '</style></head><body>' +
+    '<h1>鸿汇影 · 诊断包收集</h1>' +
+    '<p>在客户机「设置 → 导出诊断包」拿到 zip 后，把它拖进下面的框；单包上限 12 MB，中枢按设备留最近 5 份、3 天自动清理。</p>' +
+    '<div class="box"><label>设备号 / 客户代号（可留空，留空记 unknown）</label>' +
+    '<input type="text" id="dev" placeholder="例如 dev-mxlgfeiq-5gcv39 或 客户A">' +
+    '<input type="file" id="f" accept=".zip"><div style="margin-top:12px"><button onclick="up()">上传到中枢</button></div>' +
+    '<div id="st"></div></div>' +
+    '<div id="list"></div>' +
+    '<script>' +
+    'function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}' +
+    'function up(){var f=document.getElementById("f").files[0];var st=document.getElementById("st");' +
+    'if(!f){st.textContent="先选择一个 zip 文件";return;}' +
+    'if(!/\\.zip$/i.test(f.name)){st.textContent="只收 .zip 诊断包";return;}' +
+    'var dev=document.getElementById("dev").value.trim()||"unknown";' +
+    'st.textContent="上传中… "+Math.round(f.size/1024)+" KB";' +
+    'fetch("/api/diag/upload?deviceId="+encodeURIComponent(dev),{method:"POST",headers:{"Content-Type":"application/zip"},body:f})' +
+    '.then(function(r){return r.json()}).then(function(d){st.textContent=d&&d.ok?("✅ 已收 "+d.file+" · "+d.bytes+" B"):("❌ "+((d&&d.error)||"上传失败"));load()})' +
+    '.catch(function(e){st.textContent="❌ "+(e&&e.message||e)})}' +
+    'function load(){fetch("/api/diag/list",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){' +
+    'var rows=(d.items||[]).map(function(x){return "<tr><td>"+esc(x.deviceId)+"</td><td>"+esc(x.name)+"</td><td>"+Math.round(x.bytes/1024)+" KB</td><td>"+esc(x.at).replace("T"," ").slice(0,19)+"</td><td><a href=\\""+esc(x.url)+"\\">下载</a></td></tr>"}).join("");' +
+    'document.getElementById("list").innerHTML="<table><thead><tr><th>设备</th><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>"+(rows||"<tr><td colspan=5 style=\\"color:#6b7484\\">还没有收到诊断包</td></tr>")+"</tbody></table>"})}' +
+    'load();</script></body></html>';
+}
 function stats() {
   const byKind = {}; const devices = {}; const fp = {}; const dayAgo = Date.now() - 86400000;
   let issues = 0, last24 = 0;
@@ -3440,6 +3565,48 @@ function handleRequest(req, res) {
       };
     } catch (e) { p.osProfile = null; }
     send(res, 200, p);
+    return;
+  }
+  /* ---------- 设备诊断包（日志回传） ---------- */
+  if (u.pathname === '/api/diag/upload' && req.method === 'POST') {
+    const ipd = (req.socket && req.socket.remoteAddress) || '';
+    if (limited(ipd)) { send(res, 429, { ok: false, error: 'rate limited' }); return; }
+    const dev = safeDevId(u.searchParams.get('deviceId') || u.searchParams.get('device') || req.headers['x-kh-device'] || 'unknown');
+    const ver = String(u.searchParams.get('version') || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
+    readBufBody(req, DIAG_MAX_BYTES, (buf) => {
+      if (!buf || buf.length < 4) { send(res, 413, { ok: false, error: '空包或超过 ' + Math.round(DIAG_MAX_BYTES / 1048576) + 'MB' }); return; }
+      /* 只收 ZIP：避免把任意二进制/表单塞进来占盘 */
+      if (!(buf[0] === 0x50 && buf[1] === 0x4b)) { send(res, 400, { ok: false, error: '不是 zip 包（缺 PK 头）' }); return; }
+      send(res, 200, saveDiagPack(dev, ver, buf));
+    });
+    return;
+  }
+  if (u.pathname === '/api/diag/list' && req.method === 'GET') {
+    const one = String(u.searchParams.get('device') || '');
+    send(res, 200, { ok: true, items: listDiagPacks(one), devices: one ? [safeDevId(one)] : diagDeviceList(),
+      keepPerDevice: DIAG_KEEP_PER_DEVICE, keepDays: DIAG_KEEP_DAYS, maxMB: Math.round(DIAG_MAX_BYTES / 1048576) });
+    return;
+  }
+  /* 客户侧收件箱：不用等新版客户端，客户把导出的 zip 拖到这个页面就直接进中枢 */
+  if (u.pathname === '/diag' && req.method === 'GET') {
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(diagInboxHtml());
+    return;
+  }
+  if (u.pathname === '/api/diag/file' && req.method === 'GET') {
+    const dev = safeDevId(u.searchParams.get('device') || '');
+    const name = String(u.searchParams.get('name') || '');
+    /* 只允许「设备目录下的单层文件名」：挡掉 ../ 与绝对路径 */
+    if (!name || path.basename(name) !== name || !/\.zip$/i.test(name)) { send(res, 400, { ok: false, error: 'bad name' }); return; }
+    const fp = path.join(DIAG_DIR, dev, name);
+    if (path.dirname(fp) !== path.join(DIAG_DIR, dev)) { send(res, 400, { ok: false, error: 'bad path' }); return; }
+    if (!fs.existsSync(fp)) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    cors(res);
+    let sz = 0; try { sz = fs.statSync(fp).size; } catch (e) {}
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': sz,
+      'Content-Disposition': 'attachment; filename="' + name + '"' });
+    fs.createReadStream(fp).pipe(res);
     return;
   }
   // OS 版本检测回传 → 自动优化 → 自动修复 → 下发同步更新（零人工复核）
