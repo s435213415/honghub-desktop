@@ -85,6 +85,28 @@ function guardNoSecrets() {
   }
 }
 
+/* 客户夹只留当前版本：平铺的历史 exe/zip 归到 交付\历史版本\_散件
+   1.7.149 前 145~148 共 8 个文件躺在「当前版本」里，拿包极易点错旧版。 */
+function tidyFlat(cur) {
+  if (!fs.existsSync(CUR_DIR)) return;
+  let spread = 0;
+  const FOLDER_RE = /^鸿汇影·(客户成品|开发端)_v(1\.7\.\d+)$/;
+  for (const it of fs.readdirSync(CUR_DIR, { withFileTypes: true })) {
+    /* 历史版本夹也一并搬走：_v1.7.140 / _v1.7.145 留在「当前版本」里同样会拿错 */
+    if (it.isDirectory()) {
+      const fm = it.name.match(FOLDER_RE);
+      if (!fm || fm[2] === cur) continue;
+      try { moveTo(path.join(CUR_DIR, it.name), path.join(HIS_DIR, it.name)); spread++; }
+      catch (e) { log('历史夹归档失败：' + it.name + ' · ' + e.message); }
+      continue;
+    }
+    const m = it.name.match(/1\.7\.(\d+)/);
+    if (!m || '1.7.' + m[1] === cur) continue;
+    try { moveTo(path.join(CUR_DIR, it.name), path.join(HIS_DIR, '_散件', it.name)); spread++; }
+    catch (e) { log('散件归档失败：' + it.name + ' · ' + e.message); }
+  }
+  if (spread) log('客户夹只留 ' + cur + '，历史散件/旧夹 ' + spread + ' 项 → 交付\\历史版本');
+}
 (function main() {
   guardNoSecrets();
   if (!fs.existsSync(DESK)) { log('无桌面目录，跳过'); return; }
@@ -95,7 +117,7 @@ function guardNoSecrets() {
     .filter((d) => d.isDirectory() && VER_RE.test(d.name))
     .map((d) => ({ name: d.name, full: path.join(DESK, d.name), m: d.name.match(VER_RE) }));
 
-  if (!dirs.length) { log('桌面没有版本夹，已整齐'); return; }
+  if (!dirs.length) { tidyFlat(cur); log('桌面没有版本夹，已整齐'); return; }
 
   let curMoved = 0, hisMoved = 0;
   const DEV_DIR = path.join(DEV_ROOT, 'v' + cur);
@@ -110,7 +132,16 @@ function guardNoSecrets() {
           if (/\.hap$/i.test(it.name)) moveTo(src, path.join(DEV_DIR, 'HongHubMovie-dev.hap'));
           else moveInto(src, DEV_DIR);
         } else if (it.isDirectory()) {
-          moveInto(src, CUR_EXTRA);
+          /* 签名材料绝不进交付（1.7.149 事故：_配套 曾长期收签名密钥 + 明文口令，
+             等于每次发版都把自签 CA 私钥一起发出去）。此类子目录直接隔离，不进 _配套。 */
+          if (/签名|sign|keys|证书|cert/i.test(it.name)) {
+            const quarantine = path.join(PROJ, '_不进交付', '签名材料_自动隔离');
+            ensure(quarantine);
+            moveInto(src, quarantine);
+            log('[门禁] 子目录「' + it.name + '」疑似签名材料，已隔离 → _不进交付\\签名材料_自动隔离');
+          } else {
+            moveInto(src, CUR_EXTRA);
+          }
         } else if (CARGO_RE.test(it.name)) {
           /* 客户夹里混进来的开发端件（历史遗留）也一并挪走 */
           moveInto(src, DEV_DIR);
@@ -142,4 +173,6 @@ function guardNoSecrets() {
     try { moveTo(devHap, path.join(DEV_DIR, 'HongHubMovie-dev.hap')); log('_配套 里的 HongHubMovie-dev.hap → 交付\\开发端\\v' + cur); } catch (e) {}
   }
   log('完成：当前版本收拢 ' + curMoved + ' 项，历史版本归档 ' + hisMoved + ' 个夹');
+  tidyFlat(cur);
+  if (spread) log('客户夹只留 ' + cur + '，历史散件 ' + spread + ' 个 → 交付\\历史版本\\_散件');
 })();
