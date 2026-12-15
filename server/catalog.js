@@ -112,8 +112,58 @@ function normalize(manifest) {
 function catalogVersion(items) { return 'c' + crypto.createHash('sha256').update(JSON.stringify(items)).digest('hex').slice(0, 10); }
 
 /* ---------------- 可达性探测 ---------------- */
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+
+/* 单次请求，读完首块就断（只为判断可达与内容类型） */
+function probeOnce(url, ms, headers) {
+  return new Promise(function (resolve) {
+    let done = false, started = now();
+    const finish = function (r) { if (done) return; done = true; resolve(r); };
+    let req;
+    try {
+      const mod = String(url).indexOf('https:') === 0 ? https : http;
+      req = mod.get(url, { timeout: ms, headers: headers }, function (res) {
+        const code = res.statusCode || 0;
+        let head = '';
+        res.setEncoding('latin1');
+        res.on('data', function (c) {
+          if (head.length < 64) head += c;
+          if (head.length >= 16) { try { res.destroy(); } catch (e) { } finish({ code: code, ms: now() - started, err: null, head: head }); }
+        });
+        res.on('end', function () { finish({ code: code, ms: now() - started, err: null, head: head }); });
+        res.on('error', function () { finish({ code: code, ms: now() - started, err: null, head: head }); });
+        /* 服务器一直吐数据但不结束：给 1.2 秒兜底，拿到 head 就走 */
+        setTimeout(function () { if (!done) { try { res.destroy(); } catch (e) { } finish({ code: code, ms: now() - started, err: null, head: head }); } }, Math.min(1200, ms));
+      });
+      req.on('timeout', function () { try { req.destroy(); } catch (e) { } finish({ code: 0, ms: now() - started, err: 'timeout' }); });
+      req.on('error', function (e) { finish({ code: 0, ms: now() - started, err: clip(e && e.code || e && e.message || 'error', 40) }); });
+    } catch (e) {
+      finish({ code: 0, ms: now() - started, err: clip(e && e.message || 'bad-url', 40) });
+    }
+  });
+}
+
+/* 流媒体探测：两段式。
+   1.7.147：原来一律带 Range: bytes=0-0 + 自定义 UA（HongHub-Probe/1.0），
+   IPTV / m3u8 服务器普遍不认——要么对 Range 回 416/405，要么直接掐非常规 UA 的连接，
+   结果把活的源判成死的。改成先用浏览器 UA、不带 Range 请求；只有 403/405/416
+   这类"可能是 Range 惹的"才补一次带 Range 的重试。 */
+async function probeStream(url, ms) {
+  const base = { 'User-Agent': BROWSER_UA, 'Accept': '*/*', 'Accept-Language': 'zh-CN,zh;q=0.9' };
+  let r = await probeOnce(url, ms, base);
+  if (!r.err && r.code && [403, 405, 416, 400].indexOf(r.code) >= 0) {
+    const r2 = await probeOnce(url, ms, Object.assign({}, base, { Range: 'bytes=0-0' }));
+    if (!r2.err && r2.code && r2.code < 400) { r2.via = 'range'; return r2; }
+    r.via = 'no-range';
+  }
+  r.via = r.via || 'plain';
+  return r;
+}
+
 function probe(url, timeout, opts) {
   const html = !!(opts && opts.html);
+  const ms = timeout || 4000;
+  if (!html) return probeStream(url, ms);
   return new Promise(function (resolve) {
     let done = false, started = now();
     const finish = function (r) { if (done) return; done = true; resolve(r); };
@@ -121,10 +171,8 @@ function probe(url, timeout, opts) {
     try {
       const mod = String(url).indexOf('https:') === 0 ? https : http;
       // 网页入口用浏览器 UA、不要 Range（Range 会被不少站点判成 416/403，误报成"坏源"）
-      const headers = html
-        ? { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml,*/*' }
-        : { 'User-Agent': 'HongHub-Probe/1.0', 'Range': 'bytes=0-0', 'Accept': '*/*' };
-      req = mod.get(url, { timeout: timeout || 4000, headers: headers }, function (res) {
+      const headers = { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml,*/*' };
+      req = mod.get(url, { timeout: ms, headers: headers }, function (res) {
         const code = res.statusCode || 0;
         res.destroy();
         finish({ code: code, ms: now() - started, err: null });
