@@ -84,6 +84,9 @@ function collect() {
   const add = (name, file, vname, vcode) => sites.push({ name, file, vname, vcode });
   add('manifest.release.latest(真相源)', MANIFEST, truth.versionName, truth.versionCode);
   const pkg = read(PKG, {}); add('package.json.version', PKG, pkg.version, null);
+  /* 1.7.148：package.json 也带 versionCode。它会随 asar 打进 exe，
+     页面热更改不到它，所以它是「这台机器真实装的是哪一版」的唯一可靠来源（见 kh:build-code）。 */
+  add('package.json.versionCode', PKG, null, pkg.versionCode);
   const st = read(STAMP, {}); add('feature-version.json', STAMP, st.versionName, st.versionCode);
   const ep = read(ENDPOINT, {}); add('public-endpoint.json', ENDPOINT, ep.versionName, ep.versionCode);
   const ix = read(INDEX, {}); const il = ix.latest || {}; add('releases/index.json.latest', INDEX, il.versionName, il.versionCode);
@@ -149,7 +152,14 @@ function syncAll(v) {
   const touched = [];
   // package.json
   const pkg = read(PKG, {});
-  if (pkg.version !== v.vname) { pkg.version = v.vname; write(PKG, pkg); touched.push('package.json'); }
+  /* 1.7.148：versionCode 一起写进 package.json —— 打包进 asar 后就是"exe 真实包号"，
+     页面热更不会带偏它。 */
+  const pkgNeedV = pkg.version !== v.vname;
+  const pkgNeedC = normCode(pkg.versionCode) !== v.vcode;
+  if (pkgNeedV || pkgNeedC) {
+    pkg.version = v.vname; pkg.versionCode = v.vcode;
+    write(PKG, pkg); touched.push('package.json');
+  }
   // feature-version.json
   const st = read(STAMP, {});
   if (st.versionName !== v.vname || normCode(st.versionCode) !== v.vcode) {

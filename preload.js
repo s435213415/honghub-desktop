@@ -151,6 +151,13 @@ contextBridge.exposeInMainWorld('khProxy', {
   set: (arg) => ipcRenderer.invoke('kh:proxy-set', arg || {})
 });
 
+/* 1.7.148 · 真实包号：打包进 asar 的 package.json 里的 versionCode，页面热更改不到它。
+   同步取（sendSync），保证 kh-app.js 执行时 window.khBuildInfo 已经就绪；
+   取不到就返回 ok:false，页面回落自己的 KH_APP_CODE，行为与以前一致。 */
+let khBuildInfo = { ok: false, code: 0, version: '', dev: false };
+try { khBuildInfo = ipcRenderer.sendSync('kh:build-code') || khBuildInfo; } catch (e) {}
+contextBridge.exposeInMainWorld('khBuildInfo', khBuildInfo);
+
 /* 客户版静默升级（1.7.95 · P1-07 / P1-08）：只暴露状态、模式与手动检查三件事，
    真正的下载 / 校验 / 静默安装在主进程，前端拿不到也不该拿安装包路径以外的能力。 */
 contextBridge.exposeInMainWorld('khAutoUpdate', {

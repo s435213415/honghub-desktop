@@ -785,6 +785,19 @@ ipcMain.handle('kh:install-silent', (ev, arg) => {
 /* 客户版静默升级：状态读取 / 模式切换 / 手动检查（1.7.95 · P1-07 / P1-08）
    模式：off 不检查 · check 只提示 · download 下载并提示 · install 下载校验后静默安装（仅 Setup 目录）
    手动「立即检查」只下载不安装，避免用户只是想知道有没有新版就被重启。 */
+/* 1.7.148 · 真实包号：页面会从公网热更，KH_APP_CODE 跟着页面走，
+   于是「页面已是新版、exe 还是旧版」时客户端会误判自己已升级——既不提示更新，也不再自动装。
+   这里读打包进 asar 的 package.json（构建时由 scripts/version.js 写入 versionCode），
+   同步返回给 preload，页面脚本执行前就已就绪。 */
+ipcMain.on('kh:build-code', (e) => {
+  let code = 0;
+  let version = '';
+  try { version = app.getVersion(); } catch (x) {}
+  try { const p = require('./package.json'); code = Number(p.versionCode || 0) || 0; } catch (x) {}
+  try { e.returnValue = { ok: code > 0, code: code, version: version, dev: !!DEV_BUILD }; }
+  catch (x) {}
+});
+
 ipcMain.handle('kh:auto-update-get', () => {
   try { return { ok: true, state: require('./client-auto-update').readState(), current: app.getVersion(), devBuild: DEV_BUILD }; }
   catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }

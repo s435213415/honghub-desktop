@@ -227,7 +227,7 @@ els.main.addEventListener('keydown', function(e){
     var si = Number(siEl ? siEl.value : 0) === 1 ? 1 : 0;
     setStore('kh_silent_install', si);
     toast(si
-      ? '已开启静默安装：新版校验通过后自动退出 → 覆盖安装 → 自动重开（免安装版目录会自动回退弹向导）'
+      ? '已开启自动覆盖安装：新版校验通过后自动退出 → 覆盖 → 自动重开（安装版走 Setup 静默覆盖，免安装版走 zip 自覆盖，起不来会回滚旧版）'
       : '已改回弹向导安装：安装包校验通过后由你点「下一步」');
   } else if(act === 'autostart-save'){
     var asEl = document.getElementById('khAutostartSel');
@@ -1344,12 +1344,26 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000260;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000261;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+/* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
+   客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
+   真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
+   由 preload 同步放进 window.khBuildInfo；有就覆盖，没有（纯网页 / HAP / 开发直跑）就保持页面值。 */
+try {
+  var _khRealCode = Number(window.khBuildInfo && window.khBuildInfo.code);
+  if (_khRealCode > 0) {
+    if (_khRealCode !== KH_APP_CODE) {
+      try { console.log('[HongHub] 版本口径：页面写的是 #' + KH_APP_CODE + '，本机 exe 实际是 #' + _khRealCode + '，按 exe 算'); } catch (e) {}
+      KH_APP_CODE = _khRealCode;
+    }
+    window.KH_APP_CODE = KH_APP_CODE;
+  }
+} catch (e) {}
 /* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.146')
+  || (window.KH_VERSION_NAME || '1.7.147')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1383,11 +1397,12 @@ function khInstallUpdate() {
   var pre;
   try { pre = khUpgradePrecheck(latest, {}); } catch (e) { pre = {ok:true}; }
   if (!pre.ok) { khUpgradeSetStage('failed', pre.reason, {failKind: pre.kind}); toast('⚠️ ' + pre.reason); return; }
-  /* 1.7.86：设置里开了「静默装」就用静默通道 —— 服务端下包+校验后把绝对路径交回，主进程退出自身、/S 覆盖、自动重开。
-     免安装 zip 目录会被主进程拒绝（目录里没有卸载程序），这里如实提示并改回弹向导。 */
+  /* 1.7.86：设置里开了「自动装」就走自动通道 —— 服务端下包+校验后把绝对路径交回，主进程退出自身再覆盖。
+   1.7.147：安装版走 Setup /S 同目录覆盖；免安装版下载免安装 zip 自己解压覆盖（先备份、启动自检失败回滚），
+   所以这里不再写"免安装版会被拒绝"——那是旧行为 */
   var silent = (Number(getStore('kh_silent_install', 1)) === 1) && !!window.khUpdater;
   var msg = silent
-    ? '将校验最新安装包后静默覆盖安装：\n· 应用会自动关闭，约 10 秒后重新打开；\n· 同目录覆盖，数据与设置保留，无需先卸载；\n· 免安装版目录会自动拒绝并改回弹向导。\n继续吗？'
+    ? '将校验最新安装包后自动覆盖更新：\n· 应用会自动关闭，约 10 秒后重新打开；\n· 安装版同目录 Setup 覆盖；免安装版下载 zip 自覆盖（先备份，起不来自动回滚）；\n· 数据与设置保留，无需先卸载。\n继续吗？'
     : '将校验最新安装包并以「覆盖安装」方式更新：\n· 无需先卸载当前版本，也无需手动删除任何文件；\n· 同目录覆盖安装，你的数据与设置都会保留；\n· 若提示程序被占用，请先退出本应用再继续。\n继续吗？';
   if (!confirm(msg)) { khUpgradeSetStage('failed', '用户在确认框取消安装', {failKind:'cancel'}); return; }
   try { khMarkUpgradeAttempt('install'); } catch (e) {}
@@ -4007,7 +4022,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.146-desktop', appCode: 1000260
+      densityDPI: 96, appVersion: '1.7.147-desktop', appCode: 1000261
     });
   } catch (e) {}
   function deskUpdate() {

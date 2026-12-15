@@ -3045,7 +3045,7 @@ if(MOVIES.length){
       var hasAU = !!(window.khAutoUpdate && typeof window.khAutoUpdate.get === 'function');
       var modes = [['off', '关闭：不检查也不联网'], ['check', '只检查：发现新版只提示'],
                    ['download', '下载并提示：后台下好、校验完等你重启装（默认）'],
-                   ['install', '自动安装：下好校验后静默覆盖并重启（仅 Setup 安装目录）']];
+                   ['install', '自动安装：下好校验后覆盖并重启（安装版走 Setup 静默覆盖，免安装版走 zip 自覆盖）']];
       if (!hasAU) {
         return '<div class="sitebox"><h3>自动升级</h3>' +
           '<p>当前环境没有主进程，无法自动升级。<b>纯网页与开鸿设备端</b>请用发布页手动更新。</p></div>';
@@ -3059,7 +3059,8 @@ if(MOVIES.length){
       var attempts = (st && st.state && Number(st.state.attempts)) || 0;
       return '<div class="sitebox"><h3>自动升级</h3>' +
         '<p>客户版只认云端清单（<b>remote-manifest.json</b>）与 <b>SHA256</b>：版本号高于本机才下载，' +
-        '校验不符立即删包，<b>绝不装一个对不上的包</b>。免安装版目录只下载并提示，不执行静默覆盖。</p>' +
+        '校验不符立即删包，<b>绝不装一个对不上的包</b>。安装版走 Setup 静默覆盖；免安装版下载 zip 自覆盖——' +
+        '先备份程序目录再覆盖，启动后自检，版本没变或起不来会自动回滚到旧版。</p>' +
         '<div class="siteform">' +
           '<select id="auMode" aria-label="自动升级策略">' + modes.map(function(m){
             return '<option value="' + m[0] + '"' + (mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>';
