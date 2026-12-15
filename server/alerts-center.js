@@ -13,6 +13,9 @@ const https = require('https');
 const ROOT = path.join(__dirname, '..');
 const DATA = path.join(__dirname, 'data');
 const CFG_FILE = path.join(DATA, 'alerts-config.json');
+const CFG_SEED = [path.join(DATA, 'alerts-config.default.json'),
+  path.join(__dirname, 'seed', 'alerts-config.default.json')]
+  .find(function (p) { try { return fs.existsSync(p); } catch (e) { return false; } }) || path.join(DATA, 'alerts-config.default.json');   // 出厂配置：新装客户机首次启动时落成 CFG_FILE
 const STATE_FILE = path.join(DATA, 'alerts-state.json');
 const OUTBOX_FILE = path.join(DATA, 'alerts-outbox.json');
 const INJECT_FILE = path.join(DATA, 'alerts-injected.json');   // 问题上报链路喂进来的告警
@@ -57,7 +60,21 @@ function ensureDir() { try { fs.mkdirSync(DATA, { recursive: true }); } catch (e
 function jread(p, d) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return d; } }
 function jwrite(p, v) { ensureDir(); try { fs.writeFileSync(p, JSON.stringify(v, null, 2), 'utf8'); return true; } catch (e) { return false; } }
 
-function config() { return Object.assign({}, DEFAULTS, jread(CFG_FILE, {}), { allowHosts: normHosts(Object.assign({}, DEFAULTS, jread(CFG_FILE, {})).allowHosts) }); }
+function config() {
+  /* 1.7.145：客户版出厂配置。客户机自带中枢，错误在本机就收下，再由本地中枢直接推飞书群——
+     飞书 Webhook 是出站请求，不需要我们有公网入口。装好即生效，不用客户配任何东西。
+     只做兜底：用户在本机改过 alerts-config.json 就以用户的为准。 */
+  let base = jread(CFG_FILE, null);
+  if (!base || typeof base !== 'object') {
+    const seed = jread(CFG_SEED, null);
+    if (seed && typeof seed === 'object') {
+      try { jwrite(CFG_FILE, seed); } catch (e) {}
+      base = seed;
+    }
+  }
+  const merged = Object.assign({}, DEFAULTS, base || {});
+  return Object.assign(merged, { allowHosts: normHosts(merged.allowHosts) });
+}
 function saveConfig(patch) {
   const next = Object.assign({}, config(), patch || {});
   next.webhookUrl = String(next.webhookUrl || '').trim();

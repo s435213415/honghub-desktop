@@ -3421,6 +3421,26 @@ function handleRequest(req, res) {
       if (reports.length > MAX_KEEP) reports.splice(0, reports.length - MAX_KEEP);
       if (writable) fs.appendFile(reportsFileFor(rec.receivedAt), JSON.stringify(rec) + '\n', (e) => { if (e) writable = false; });
       pruneReportsFiles();
+      /* 1.7.145：客户端第一现场直接进告警池。以前只在「跨设备≥30 或次数≥500」时才响，
+         单台客户出错永远看不见。这里只取 error/fatal，warn/info 留在面板里，避免刷屏。 */
+      try {
+        const ac = require('./alerts-center');
+        const errs = (rec.issues || []).filter(function (i) {
+          const sv = String((i && i.sev) || '').toLowerCase();
+          return sv === 'error' || sv === 'fatal';
+        });
+        if (errs.length) {
+          ac.push(errs.slice(0, 5).map(function (i) {
+            return {
+              level: 'warn',
+              code: 'client-' + String(i.code || i.kind || 'err').slice(0, 24),
+              detail: String(rec.device || rec.deviceId || '?').slice(0, 60) + ' · ' + String(i.msg || '').slice(0, 110),
+              lastAt: Number(i.lastTs || rec.receivedAt || Date.now()),
+              source: 'client'
+            };
+          }));
+        }
+      } catch (e) {}
       /* 上报即入告警中心：同一指纹跨设备超阈值（设备≥30 或次数≥500）时，Webhook 才会真的响 */
       try {
         const as = (stats().alerts || []);

@@ -150,6 +150,15 @@ if (!fs.existsSync(seedSrc)) throw new Error('出厂种子库缺失，无法出�
 fs.mkdirSync(seedDstDir, { recursive: true });
 fs.copyFileSync(seedSrc, path.join(seedDstDir, 'vod.jsonl'));
 log('[0/4] 已同步出厂种子库 ' + fs.statSync(path.join(seedDstDir, 'vod.jsonl')).size + ' B');
+/* 1.7.145：出厂告警配置也必须随包。客户机自带中枢，本机收到的错误由本地中枢直接推飞书群
+   （Webhook 是出站请求，不需要我们有公网入口）。漏了这份种子，客户机的告警通道永远是关的。 */
+const alertSeedSrc = path.join(ROOT, 'server', 'seed', 'alerts-config.default.json');
+if (fs.existsSync(alertSeedSrc)) {
+  fs.copyFileSync(alertSeedSrc, path.join(seedDstDir, 'alerts-config.default.json'));
+  log('[0/4] 已同步出厂告警配置（客户机首次启动即接通飞书）');
+} else {
+  throw new Error('出厂告警配置缺失，无法出包：server/seed/alerts-config.default.json');
+}
 /* 图标资源必须同步：托盘（Tray）与窗口都从包内 assets 读图标，
    不同步就会出现「exe 图标新、托盘还是旧图」的不一致。 */
 const assetsSrc = path.join(ROOT, 'assets');

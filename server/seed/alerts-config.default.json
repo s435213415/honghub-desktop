@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "minLevel": "warn",
+  "webhookUrl": "https://open.feishu.cn/open-apis/bot/v2/hook/2d658a9a-ad97-40a5-bf48-c3d3c9e5edc2",
+  "dedupeMin": 30,
+  "allowHosts": ["open.feishu.cn"],
+  "allowHttp": false
+}
