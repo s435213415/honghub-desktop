@@ -18,6 +18,12 @@
         "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        /* 1.7.149：补窗口声明。此前没写，开鸿平板/一体机上只能全屏，
+           分屏与浮窗用不上（客户边看边查资料的场景就卡在这）。
+           这两项属于 ability 级配置，写到 module 级会被 schema 校验拒掉。 */
+        "supportWindowMode": ["fullscreen", "split", "floating"],
+        "minWindowWidth": 360,
+        "minWindowHeight": 560,
         "skills": [
           {
             "entities": ["entity.system.home"],

@@ -319,6 +319,20 @@
       return String(r.text || '');
     } catch (e) { return ''; }
   }
+  /* 硬解探测结果（同步，带 3 秒内存缓存）：同一次诊断里多次取只问原生一次 */
+  var hwCache = null;
+  var hwCacheAt = 0;
+  function khHwDec(force) {
+    var now = Date.now();
+    if (!force && hwCache && (now - hwCacheAt) < 3000) { return hwCache; }
+    if (!has('hwDec')) { return null; }
+    try {
+      var r = parse(window.KHHap.hwDec(), null);
+      if (r && r.verdict) { hwCache = r; hwCacheAt = now; return r; }
+    } catch (e) { }
+    return null;
+  }
+
   /* 1.7.148：诊断文本只拼一次，导出到文件（exportPack）与直接回传中枢（report）共用，
      避免两条路径出的内容不一样、排查时对不上。 */
   function buildDiagText(arg) {
@@ -338,6 +352,18 @@
     L.push('UA：' + (navigator.userAgent || ''));
     L.push('HREF：' + (location && location.href ? location.href : ''));
     L.push('');
+    /* 1.7.149：硬解底座探测。播放失败时最先要回答的问题就是"是源不行还是这台解不了"，
+       以前诊断包里只有 UA，看不出来。结论放正文，节点明细跟在后面供深挖。 */
+    var hw = khHwDec();
+    if (hw) {
+      L.push('== 解码能力 ==');
+      L.push('结论：' + String(hw.verdict || 'unknown') + ' · ' + String(hw.reason || ''));
+      var nd = hw.nodes || {};
+      var nk = [];
+      for (var n in nd) { if (Object.prototype.hasOwnProperty.call(nd, n)) { nk.push(n + '=' + nd[n]); } }
+      if (nk.length) { L.push('节点：' + nk.join(' · ')); }
+      L.push('');
+    }
     L.push('== 日志落点 ==');
     L.push('沙箱目录：' + (di.dir || '(不可用)'));
     L.push('日志文件：' + (di.logPath || '(不可用)') + '  ·  ' + (di.logSize || 0) + ' B / 上限 ' + (di.maxBytes || 0) + ' B');
@@ -477,7 +503,12 @@
         });
       },
       /* 给页面自己看的状态：还剩几条没传出去 */
-      queue: function () { return P({ ok: true, pending: hapQueueRead().length }); }
+      queue: function () { return P({ ok: true, pending: hapQueueRead().length }); },
+      /* 1.7.149：解码能力一句话结论，页面在设置页/报障页可直接展示 */
+      hwdec: function () {
+        var r = khHwDec(false);
+        return P(r || { verdict: 'unknown', reason: '当前环境没有解码探测桥' });
+      }
     };
   }
 

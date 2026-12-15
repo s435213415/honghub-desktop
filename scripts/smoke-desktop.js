@@ -203,7 +203,10 @@ const ASSERT_EXPR = `(function(){
     while (Date.now() < deadline && !target) {
       await sleep(700);
       const tabs = await listTargets();
-      if (tabs && tabs.length) target = tabs.find((t) => t.type === 'page' && /index\.html|app\.html|^file:/.test(t.url || '')) || tabs.find((t) => t.type === 'page') || tabs[0];
+      /* 1.7.149：窗口先建后导航，/json/list 在导航前就会出现一条 url 为空的 page target。
+         以前拿 tabs[0] 直接开评，等于对着空白页断言，服务起得慢时必然误报"白屏 + CDP 超时"。
+         这里只认已经真正导航过（url 非空）的页面。 */
+      if (tabs && tabs.length) target = tabs.find((t) => t.type === 'page' && /^(https?|file):/i.test(t.url || '')) || null;
     }
     if (!target) { out.errors.push('CDP 未在超时内拿到页面 target（窗口可能没起来）'); return finish(); }
     out.targetUrl = target.url;

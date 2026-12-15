@@ -13,6 +13,7 @@ import { KhBridgeStore } from '../common/KhBridgeStore';
 import { DlnaNative } from '../common/DlnaNative';
 import { UploadNative } from '../common/UploadNative';
 import { KhDiag } from '../common/KhDiag';
+import { KhHwDec } from '../common/KhHwDec';
 
 /* 原生 → JS 的窗口能力桥：
    1) 全屏 + 安全区（刘海 / 状态栏 / 手势条）实时注入，网页据此避让
@@ -344,6 +345,19 @@ class HapBridge {
       'sdkApiVersion': String(deviceInfo.sdkApiVersion || 0)
     };
     return JSON.stringify(out);
+  }
+
+  /* 硬解能力探测：播放失败时用来区分「源坏了」和「这台设备解不了」。
+     同步返回结论 + 节点明细，异步那一步（真创建一次 H.264 解码器）结果会缓存，
+     下一次调用就能看到 codec 字段从 pending 变成 ok / fail。 */
+  hwDec(): string {
+    try {
+      return KhHwDec.probe();
+    } catch (e) {
+      return '{' + JSON.stringify('verdict') + ':' + JSON.stringify('unknown')
+        + ',' + JSON.stringify('reason') + ':' + JSON.stringify('探测异常：' + String((e && e.message) || e))
+        + '}';
+    }
   }
 
   /* 本地通知：桌面端 khNotify.send 的同名能力 */
@@ -912,7 +926,7 @@ struct Index {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
             'castDetect', 'castDiscover', 'castCast', 'uploadStart', 'uploadStop',
-            'diagAppend', 'diagRead', 'diagInfo']);
+            'diagAppend', 'diagRead', 'diagInfo', 'hwDec']);
       }
       this.proxiesReady = true;
     } catch (e) {

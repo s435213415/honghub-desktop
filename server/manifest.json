@@ -27,7 +27,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn002",
@@ -45,7 +45,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 2
       },
       {
         "id": "cn003",
@@ -68,7 +68,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 3
       },
       {
         "id": "cn004",
@@ -101,7 +101,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 3
+        "sourceCount": 5
       },
       {
         "id": "cn005",
@@ -129,7 +129,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 4
       },
       {
         "id": "cn006",
@@ -157,7 +157,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 4
       },
       {
         "id": "cn008",
@@ -175,7 +175,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 2
       },
       {
         "id": "cn009",
@@ -193,7 +193,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 2
       },
       {
         "id": "cn010",
@@ -216,7 +216,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn011",
@@ -234,17 +234,12 @@
             "status": "ok"
           },
           {
-            "label": "自动补源 2026-11-19",
-            "url": "https://mumbai-edge.smartplaytv.in/10TV/index.m3u8",
-            "status": "dead"
-          },
-          {
             "label": "直播主源",
             "url": "http://124.165.251.82:85/tsfile/live/0010_1.m3u8?key=txiptv&playlive=1&authid=0",
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn012",
@@ -272,7 +267,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 4
       },
       {
         "id": "cn013",
@@ -288,11 +283,6 @@
             "label": "直播主源",
             "url": "http://124.165.251.82:85/tsfile/live/0012_1.m3u8?key=txiptv&playlive=1&authid=0",
             "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "http://74.91.26.218:82/live/cctv12hd.m3u8",
-            "status": "dead"
           }
         ],
         "sourceCount": 2
@@ -328,7 +318,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 5
       },
       {
         "id": "cn015",
@@ -346,7 +336,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 2
       },
       {
         "id": "cn016",
@@ -374,7 +364,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 4
       },
       {
         "id": "cn017",
@@ -397,7 +387,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 3
       },
       {
         "id": "cn019",
@@ -425,7 +415,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 4
       },
       {
         "id": "cn020",
@@ -448,7 +438,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn021",
@@ -481,7 +471,7 @@
             "status": "slow"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 5
       },
       {
         "id": "cn028",
@@ -504,7 +494,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn037",
@@ -527,7 +517,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 1
+        "sourceCount": 3
       },
       {
         "id": "cn040",
@@ -548,14 +538,9 @@
             "label": "直播主源",
             "url": "http://111.59.24.227:8181/tsfile/live/1001_1.m3u8?authid=0&key=txiptv&playlive=1",
             "status": "slow"
-          },
-          {
-            "label": "备用源 2",
-            "url": "https://cctvalih5ca.v.myalicdn.com/wstv/guangxi_2/index.m3u8",
-            "status": "dead"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn044",
@@ -566,14 +551,9 @@
             "label": "直播主源",
             "url": "http://218.13.170.98:9901/tsfile/live/0141_1.m3u8",
             "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "https://cctvalih5ca.v.myalicdn.com/wstv/gansu_2/index.m3u8",
-            "status": "dead"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 1
       },
       {
         "id": "cn045",
@@ -606,7 +586,7 @@
             "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 5
       },
       {
         "id": "cn046",
@@ -617,14 +597,9 @@
             "label": "直播主源",
             "url": "http://m3u8.channel.wsrtv.com.cn/cms/videos/nmip-media/channellive/channel7/playlist.m3u8",
             "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "https://cctvalih5ca.v.myalicdn.com/wstv/shanxi_2/index.m3u8",
-            "status": "dead"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 1
       },
       {
         "id": "cn050",
@@ -665,7 +640,7 @@
             "status": "slow"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn064",
@@ -1776,11 +1751,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-15T09:08:07.899Z",
+    "generatedAt": "2026-12-15T09:59:44.363Z",
     "latest": {
-      "versionName": "1.7.148",
-      "versionCode": 1000262,
-      "publishedAt": "2026-12-15T09:08:07.899Z",
+      "versionName": "1.7.149",
+      "versionCode": 1000263,
+      "publishedAt": "2026-12-15T09:59:44.363Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1836,13 +1811,13 @@
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
       "generatedAt": "2026-12-15T07:30:42.483Z",
-      "contentVersion": 215
+      "contentVersion": 225
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.148",
-      "versionCode": 1000262,
+      "versionName": "1.7.149",
+      "versionCode": 1000263,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",

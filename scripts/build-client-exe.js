@@ -116,6 +116,33 @@ const dstEp = path.join(UNPACKED, 'resources', 'app', 'server', 'public-endpoint
 const dstPre = path.join(UNPACKED, 'resources', 'app', 'preload.js');
 fs.copyFileSync(srcEm, dstEm);
 fs.copyFileSync(srcSv, dstSv);
+/* 1.7.149：server 目录改为全量同步。以前只拷 server.js，新加的 server 模块（如
+   domestic-feed.js）漏进包，运行时报 Cannot find module 后静默降级 —— 功能没了但
+   没人看见。全量同步 + 逐条 require 自检，缺一个就中止出包。 */
+{
+  const srcSrvDir = path.join(ROOT, 'server');
+  const dstSrvDir = path.join(UNPACKED, 'resources', 'app', 'server');
+  let srvN = 0;
+  for (const f of fs.readdirSync(srcSrvDir)) {
+    if (!/\.js$/i.test(f)) continue;
+    fs.copyFileSync(path.join(srcSrvDir, f), path.join(dstSrvDir, f));
+    srvN++;
+  }
+  log('[0/4] 已全量同步 server 模块 ' + srvN + ' 个');
+  /* require 自检：包内每个 server 模块 require('./x') 的目标必须存在，缺就中止 */
+  const miss = [];
+  for (const f of fs.readdirSync(dstSrvDir)) {
+    if (!/\.js$/i.test(f)) continue;
+    const t = fs.readFileSync(path.join(dstSrvDir, f), 'utf8');
+    for (const m of t.matchAll(/require\(\s*['"]\.\/([^'"]+)['"]\s*\)/g)) {
+      const rel = m[1];
+      const cand = [rel, rel + '.js', rel + '.json', path.join(rel, 'index.js')];
+      if (!cand.some((c) => fs.existsSync(path.join(dstSrvDir, c)))) miss.push(f + ' → ./' + rel);
+    }
+  }
+  if (miss.length) throw new Error('server 模块互相 require 缺文件，已中止出包：' + miss.join(' / '));
+  log('[0/4] server 模块 require 自检通过');
+}
 if (fs.existsSync(srcPage)) fs.copyFileSync(srcPage, dstPage);
 /* 前端已模块化（1.7.72）：壳页通过 <script src="kh-*.js"> 加载脚本，
    只拷 index.html 会让客户包白屏 —— 页面引用的外链脚本必须一起同步进包。 */
