@@ -600,7 +600,8 @@ function pruneDiagPacks() {
     const d = path.join(DIAG_DIR, dev);
     let files = [];
     try {
-      files = fs.readdirSync(d).filter((f) => /\.zip$/i.test(f))
+      /* 1.7.148：设备端（HAP）发的是纯文本诊断，没有 zip 能力；清理时两种一起算 */
+      files = fs.readdirSync(d).filter((f) => /\.(zip|txt)$/i.test(f))
         .map((f) => { const st = fs.statSync(path.join(d, f)); return { f: f, t: st.mtimeMs }; })
         .sort((a, b) => b.t - a.t);
     } catch (e) { return; }
@@ -641,11 +642,12 @@ function listDiagPacks(dev) {
   dirs.forEach((d0) => {
     const d = path.join(DIAG_DIR, d0);
     try {
-      fs.readdirSync(d).filter((f) => /\.zip$/i.test(f)).forEach((f) => {
+      fs.readdirSync(d).filter((f) => /\.(zip|txt)$/i.test(f)).forEach((f) => {
         const st = fs.statSync(path.join(d, f));
-        /* 文件名形如 <时间>_<版本>_<架构>.zip，架构单独取出便于按机器类型筛选 */
-        const seg = f.replace(/\.zip$/i, '').split('_');
+        /* 文件名形如 <时间>_<版本>_<架构>.zip（设备端是 .txt），架构单独取出便于按机器类型筛选 */
+        const seg = f.replace(/\.(zip|txt)$/i, '').split('_');
         out.push({ deviceId: d0, name: f, bytes: st.size, at: new Date(st.mtimeMs).toISOString(),
+          kind: /\.txt$/i.test(f) ? 'text' : 'zip',
           /* 新命名固定三段 <时间>_<版本>_<架构>；旧的两段式 <时间>_<架构> 也兼容 */
           arch: seg.length >= 3 ? (seg[2] || null) : (seg.length === 2 ? (seg[1] || null) : null),
           url: '/api/diag/file?device=' + encodeURIComponent(d0) + '&name=' + encodeURIComponent(f) });
@@ -675,7 +677,7 @@ function diagInboxHtml() {
     'th{color:#8b94a5;font-weight:500;font-size:12px}a{color:#6ea8ff;text-decoration:none}' +
     '</style></head><body>' +
     '<h1>鸿汇影 · 诊断包收集</h1>' +
-    '<p>在客户机「设置 → 导出诊断包」拿到 zip 后，把它拖进下面的框；单包上限 12 MB，中枢按设备留最近 5 份、3 天自动清理。</p>' +
+    '<p>客户机「设置 → 导出诊断包」拿到 zip 后拖进下面的框；1.7.148 起客户端报障会自动回传，开鸿设备端回传的是纯文本（.txt）。单包上限 12 MB，中枢按设备留最近 5 份、3 天自动清理。</p>' +
     '<div class="box"><label>设备号 / 客户代号（可留空，留空记 unknown）</label>' +
     '<input type="text" id="dev" placeholder="例如 dev-mxlgfeiq-5gcv39 或 客户A">' +
     '<input type="file" id="f" accept=".zip"><div style="margin-top:12px"><button onclick="up()">上传到中枢</button></div>' +
@@ -694,7 +696,7 @@ function diagInboxHtml() {
     '.then(function(r){return r.json()}).then(function(d){st.textContent=d&&d.ok?("✅ 已收 "+d.file+" · "+d.bytes+" B"):("❌ "+((d&&d.error)||"上传失败"));load()})' +
     '.catch(function(e){st.textContent="❌ "+(e&&e.message||e)})})}' +
     'function load(){fetch("/api/diag/list",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){' +
-    'var rows=(d.items||[]).map(function(x){return "<tr><td>"+esc(x.deviceId)+"</td><td>"+esc(x.arch||"-")+"</td><td>"+esc(x.name)+"</td><td>"+Math.round(x.bytes/1024)+" KB</td><td>"+esc(x.at).replace("T"," ").slice(0,19)+"</td><td><a href=\\""+esc(x.url)+"\\">下载</a></td></tr>"}).join("");' +
+    'var rows=(d.items||[]).map(function(x){return "<tr><td>"+esc(x.deviceId)+"</td><td>"+esc(x.arch||"-")+"</td><td>"+(x.kind==="text"?"📄 ":"🗜 ")+esc(x.name)+"</td><td>"+Math.round(x.bytes/1024)+" KB</td><td>"+esc(x.at).replace("T"," ").slice(0,19)+"</td><td><a href=\\""+esc(x.url)+"\\">下载</a></td></tr>"}).join("");' +
     'document.getElementById("list").innerHTML="<table><thead><tr><th>设备</th><th>架构</th><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>"+(rows||"<tr><td colspan=6 style=\\"color:#6b7484\\">还没有收到诊断包</td></tr>")+"</tbody></table>"})}' +
     'load();</script></body></html>';
 }
@@ -3597,6 +3599,45 @@ function handleRequest(req, res) {
     });
     return;
   }
+  /* 1.7.148：设备端（开鸿 HAP）没有主进程，打不了 zip，只能发纯文本诊断。
+     这条端点收 JSON {deviceId, version, arch, text}，落 <dev>/<stamp>_<ver>_<arch>.txt，
+     与桌面端的 zip 包同目录、同保留策略、同一个下载口。
+     跨域：HAP 页面跑在 ArkWeb 里，与中枢不同源，必须给 CORS 并放行预检。 */
+  if (u.pathname === '/api/diag/text' && (req.method === 'POST' || req.method === 'OPTIONS')) {
+    cors(res);
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    const ipd = (req.socket && req.socket.remoteAddress) || '';
+    if (limited(ipd)) { send(res, 429, { ok: false, error: 'rate limited' }); return; }
+    readBody(req, (body) => {
+      if (!body) { send(res, 413, { ok: false, error: '空包或过大' }); return; }
+      let r = null;
+      try { r = JSON.parse(body); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
+      const text = String((r && r.text) || '');
+      if (Buffer.byteLength(text) < 40) { send(res, 400, { ok: false, error: '内容太短，不像是诊断包' }); return; }
+      const dev = safeDevId((r && r.deviceId) || u.searchParams.get('deviceId') || 'unknown');
+      const ver = String((r && r.version) || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
+      const arch = String((r && r.arch) || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 24);
+      try {
+        const d = path.join(DIAG_DIR, dev);
+        fs.mkdirSync(d, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const name = stamp + '_' + (ver || 'noversion') + '_' + (arch || 'unknown') + '.txt';
+        fs.writeFileSync(path.join(d, name), text, 'utf8');
+        const bytes = Buffer.byteLength(text);
+        try {
+          fs.appendFile(path.join(DIAG_DIR, 'index.jsonl'),
+            JSON.stringify({ at: new Date().toISOString(), deviceId: dev, version: ver || null, arch: arch || null, kind: 'text', file: dev + '/' + name, bytes: bytes }) + '\n',
+            function () {});
+        } catch (e) {}
+        pruneDiagPacks();
+        console.log('[诊断包] 已收设备端文本 ' + dev + ' / ' + name + ' · ' + bytes + ' B');
+        send(res, 200, { ok: true, deviceId: dev, file: name, bytes: bytes });
+      } catch (e) {
+        send(res, 500, { ok: false, error: '写入失败：' + (e && e.message) });
+      }
+    });
+    return;
+  }
   if (u.pathname === '/api/diag/list' && req.method === 'GET') {
     const one = String(u.searchParams.get('device') || '');
     send(res, 200, { ok: true, items: listDiagPacks(one), devices: one ? [safeDevId(one)] : diagDeviceList(),
@@ -3613,14 +3654,16 @@ function handleRequest(req, res) {
   if (u.pathname === '/api/diag/file' && req.method === 'GET') {
     const dev = safeDevId(u.searchParams.get('device') || '');
     const name = String(u.searchParams.get('name') || '');
-    /* 只允许「设备目录下的单层文件名」：挡掉 ../ 与绝对路径 */
-    if (!name || path.basename(name) !== name || !/\.zip$/i.test(name)) { send(res, 400, { ok: false, error: 'bad name' }); return; }
+    /* 只允许「设备目录下的单层文件名」：挡掉 ../ 与绝对路径。
+   1.7.148：设备端（HAP）发的是 .txt，一起放行 */
+    if (!name || path.basename(name) !== name || !/\.(zip|txt)$/i.test(name)) { send(res, 400, { ok: false, error: 'bad name' }); return; }
     const fp = path.join(DIAG_DIR, dev, name);
     if (path.dirname(fp) !== path.join(DIAG_DIR, dev)) { send(res, 400, { ok: false, error: 'bad path' }); return; }
     if (!fs.existsSync(fp)) { send(res, 404, { ok: false, error: 'not found' }); return; }
     cors(res);
     let sz = 0; try { sz = fs.statSync(fp).size; } catch (e) {}
-    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': sz,
+    const isTxt = /\.txt$/i.test(name);
+    res.writeHead(200, { 'Content-Type': isTxt ? 'text/plain; charset=utf-8' : 'application/zip', 'Content-Length': sz,
       'Content-Disposition': 'attachment; filename="' + name + '"' });
     fs.createReadStream(fp).pipe(res);
     return;

@@ -1238,6 +1238,32 @@ function khFailReport(){
         srcIndex: state.srcIndex, total: (currentSources(m) || []).length });
     }
   }catch(e){}
+  /* 1.7.148：报障优先自动回传中枢（桌面走主进程、HAP 走 /api/diag/text），
+       回传不成才退回导出本地文件——客户不用再找人递包。 */
+  try{
+    if(window.khDiag && typeof window.khDiag.report === 'function'){
+      toast('正在回传诊断包…');
+      window.khDiag.report({ issues: [], state: st }).then(function(r){
+        if(r && r.ok){ toast('报障已记录 · 诊断已自动回传'); return; }
+        if(window.khDiag && typeof window.khDiag.exportPack === 'function'){
+          window.khDiag.exportPack({ issues: [], state: st }).then(function(r2){
+            toast(r2 && r2.ok ? ('报障已记录 · 诊断包：' + r2.file) : '报障已记录（诊断包导出失败）');
+          }).catch(function(){ toast('报障已记录'); });
+          return;
+        }
+        toast('报障已记录（已排队，联上中枢后自动补传）');
+      }).catch(function(){
+        if(window.khDiag && typeof window.khDiag.exportPack === 'function'){
+          window.khDiag.exportPack({ issues: [], state: st }).then(function(r2){
+            toast(r2 && r2.ok ? ('报障已记录 · 诊断包：' + r2.file) : '报障已记录（诊断包导出失败）');
+          }).catch(function(){ toast('报障已记录'); });
+          return;
+        }
+        toast('报障已记录');
+      });
+      return;
+    }
+  }catch(e){}
   try{
     if(window.khDiag && typeof window.khDiag.exportPack === 'function'){
       toast('正在生成诊断包…');

@@ -319,6 +319,106 @@
       return String(r.text || '');
     } catch (e) { return ''; }
   }
+  /* 1.7.148：诊断文本只拼一次，导出到文件（exportPack）与直接回传中枢（report）共用，
+     避免两条路径出的内容不一样、排查时对不上。 */
+  function buildDiagText(arg) {
+    var di = diagInfo();
+    var env = {};
+    try { env = has('getEnv') ? parse(window.KHHap.getEnv(), {}) : {}; } catch (e) { env = {}; }
+    var L = [];
+    L.push('鸿汇影 · 设备端诊断包');
+    L.push('生成时间：' + new Date().toString());
+    L.push('');
+    L.push('== 环境 ==');
+    L.push('平台：鸿蒙 HAP（ArkWeb）');
+    for (var k in env) {
+      if (Object.prototype.hasOwnProperty.call(env, k)) { L.push(k + '：' + env[k]); }
+    }
+    L.push('页面版本：' + (window.KH_PKG_VER || window.KH_APP_VER || '(未上报)'));
+    L.push('UA：' + (navigator.userAgent || ''));
+    L.push('HREF：' + (location && location.href ? location.href : ''));
+    L.push('');
+    L.push('== 日志落点 ==');
+    L.push('沙箱目录：' + (di.dir || '(不可用)'));
+    L.push('日志文件：' + (di.logPath || '(不可用)') + '  ·  ' + (di.logSize || 0) + ' B / 上限 ' + (di.maxBytes || 0) + ' B');
+    L.push('上次未正常关闭：' + (di.crashLast || '无'));
+    L.push('');
+    if (arg && arg.state) {
+      L.push('== 页面状态 ==');
+      for (var s in arg.state) {
+        if (Object.prototype.hasOwnProperty.call(arg.state, s)) { L.push(s + '：' + arg.state[s]); }
+      }
+      L.push('');
+    }
+    var issues = (arg && arg.issues) || [];
+    if (issues.length) {
+      /* 问题队列按「码 + 文本」聚合：设备上 boot-* 这类重复条目能攒到几百条，
+         原样罗列会把诊断包撑成噪音，聚合后一行一个类别、后面跟次数。
+         文本里的数字先归一成 #——"已记录问题 518 次 / 520 次"其实是同一类，
+         不归一就会聚成几十条看起来各不相同的行。 */
+      var aggMap = {};
+      var aggList = [];
+      for (var i = 0; i < issues.length; i++) {
+        var it = issues[i] || {};
+        var title = String(it.title || it.msg || it.text || it.detail || it.reason || it.name || '')
+          .replace(/\s+/g, ' ').slice(0, 140);
+        var code = String(it.code || '');
+        var key = code + '|' + title.replace(/\d+/g, '#');
+        if (!aggMap[key]) {
+          aggMap[key] = { 'code': code, 'title': title, 'n': 0, 'at': '' };
+          aggList.push(aggMap[key]);
+        } else if (title) {
+          aggMap[key].title = title;
+        }
+        aggMap[key].n += 1;
+        if (it.at) { aggMap[key].at = String(it.at); }
+      }
+      L.push('== 问题队列（原始 ' + issues.length + ' 条 · 聚合 ' + aggList.length + ' 类）==');
+      for (var j = 0; j < aggList.length; j++) {
+        var g = aggList[j];
+        L.push((j + 1) + '. ' + (g.title || '(无标题)') +
+          (g.code ? (' · 码 ' + g.code) : '') +
+          ' ×' + g.n + (g.at ? (' · ' + g.at) : ''));
+      }
+      L.push('');
+    }
+    L.push('== 运行日志（末尾 24KB）==');
+    L.push(diagTail(24 * 1024));
+    return L.join('\n');
+  }
+
+  /* 设备端回传队列：HAP 没有文件系统兜底，用 localStorage 攒最近 3 条，连上中枢就补传 */
+  var HAP_DIAG_QUEUE = 'kh_diag_pending';
+  function hapQueueRead() {
+    try { var a = JSON.parse(localStorage.getItem(HAP_DIAG_QUEUE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function hapQueueWrite(a) { try { localStorage.setItem(HAP_DIAG_QUEUE, JSON.stringify((a || []).slice(-3))); } catch (e) {} }
+  function hapPostDiag(hub, body) {
+    if (!window.fetch) { return Promise.reject(new Error('当前环境没有网络能力')); }
+    return window.fetch(hub + '/api/diag/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.ok) { return { ok: true, file: j.file, bytes: j.bytes }; }
+      throw new Error((j && (j.error || j.reason)) || '中枢拒收');
+    });
+  }
+  /* 补传：一条一条来，失败的原样留在队列里，不覆盖丢数据 */
+  function hapFlushQueue(hub) {
+    var list = hapQueueRead();
+    if (!list.length || !hub) { return Promise.resolve({ ok: true, sent: 0 }); }
+    var sent = 0;
+    var keep = [];
+    var chain = Promise.resolve();
+    list.forEach(function (body) {
+      chain = chain.then(function () {
+        return hapPostDiag(hub, body).then(function () { sent += 1; }).catch(function () { keep.push(body); });
+      });
+    });
+    return chain.then(function () { hapQueueWrite(keep); return { ok: true, sent: sent, left: keep.length }; });
+  }
+
   if (!window.khDiag) {
     window.khDiag = {
       info: function () { return P(diagInfo()); },
@@ -328,70 +428,9 @@
           return P(parse(window.KHHap.diagAppend(String(level || 'INFO'), String(tag || 'web'), String(msg || '')), { ok: false }));
         } catch (e) { return P({ ok: false, reason: (e && e.message) || String(e) }); }
       },
+      /* 1.7.148：内容构建统一走 buildDiagText，导文件与直接回传不会分成两套 */
       exportPack: function (arg) {
-        var di = diagInfo();
-        var env = {};
-        try { env = has('getEnv') ? parse(window.KHHap.getEnv(), {}) : {}; } catch (e) { env = {}; }
-        var L = [];
-        L.push('鸿汇影 · 设备端诊断包');
-        L.push('生成时间：' + new Date().toString());
-        L.push('');
-        L.push('== 环境 ==');
-        L.push('平台：鸿蒙 HAP（ArkWeb）');
-        for (var k in env) {
-          if (Object.prototype.hasOwnProperty.call(env, k)) { L.push(k + '：' + env[k]); }
-        }
-        L.push('页面版本：' + (window.KH_PKG_VER || window.KH_APP_VER || '(未上报)'));
-        L.push('UA：' + (navigator.userAgent || ''));
-        L.push('HREF：' + (location && location.href ? location.href : ''));
-        L.push('');
-        L.push('== 日志落点 ==');
-        L.push('沙箱目录：' + (di.dir || '(不可用)'));
-        L.push('日志文件：' + (di.logPath || '(不可用)') + '  ·  ' + (di.logSize || 0) + ' B / 上限 ' + (di.maxBytes || 0) + ' B');
-        L.push('上次未正常关闭：' + (di.crashLast || '无'));
-        L.push('');
-        if (arg && arg.state) {
-          L.push('== 页面状态 ==');
-          for (var s in arg.state) {
-            if (Object.prototype.hasOwnProperty.call(arg.state, s)) { L.push(s + '：' + arg.state[s]); }
-          }
-          L.push('');
-        }
-        var issues = (arg && arg.issues) || [];
-        if (issues.length) {
-          /* 问题队列按「码 + 文本」聚合：设备上 boot-* 这类重复条目能攒到几百条，
-             原样罗列会把诊断包撑成噪音，聚合后一行一个类别、后面跟次数。
-             文本里的数字先归一成 #——"已记录问题 518 次 / 520 次"其实是同一类，
-             不归一就会聚成几十条看起来各不相同的行。 */
-          var aggMap = {};
-          var aggList = [];
-          for (var i = 0; i < issues.length; i++) {
-            var it = issues[i] || {};
-            var title = String(it.title || it.msg || it.text || it.detail || it.reason || it.name || '')
-              .replace(/\s+/g, ' ').slice(0, 140);
-            var code = String(it.code || '');
-            var key = code + '|' + title.replace(/\d+/g, '#');
-            if (!aggMap[key]) {
-              aggMap[key] = { 'code': code, 'title': title, 'n': 0, 'at': '' };
-              aggList.push(aggMap[key]);
-            } else if (title) {
-              aggMap[key].title = title;
-            }
-            aggMap[key].n += 1;
-            if (it.at) { aggMap[key].at = String(it.at); }
-          }
-          L.push('== 问题队列（原始 ' + issues.length + ' 条 · 聚合 ' + aggList.length + ' 类）==');
-          for (var j = 0; j < aggList.length; j++) {
-            var g = aggList[j];
-            L.push((j + 1) + '. ' + (g.title || '(无标题)') +
-              (g.code ? (' · 码 ' + g.code) : '') +
-              ' ×' + g.n + (g.at ? (' · ' + g.at) : ''));
-          }
-          L.push('');
-        }
-        L.push('== 运行日志（末尾 24KB）==');
-        L.push(diagTail(24 * 1024));
-        var text = L.join('\n');
+        var text = buildDiagText(arg);
         var bytes = text.length;
         return window.khFile.saveText(diagName(), text).then(function (r) {
           if (r && r.ok) {
@@ -399,7 +438,46 @@
           }
           return { ok: false, error: (r && r.reason) || '未保存（可能已取消）' };
         });
-      }
+      },
+      /* 直接回传中枢：设备端打不了 zip，走 /api/diag/text 发纯文本；
+         中枢不在线就先入本地队列，下一次 report/启动补传时自动补上。 */
+      report: function (arg) {
+        var hub = '';
+        try { hub = String(window.KH_HUB || '').replace(/\/+$/, ''); } catch (e) { hub = ''; }
+        var text = buildDiagText(arg);
+        var env = {};
+        try { env = has('getEnv') ? parse(window.KHHap.getEnv(), {}) : {}; } catch (e) { env = {}; }
+        var dev = '';
+        try {
+          dev = (window.KH_DEVICE && window.KH_DEVICE.id) ||
+            (window.khDevice && window.khDevice.id) ||
+            localStorage.getItem('kh_device_id') || '';
+        } catch (e) { dev = ''; }
+        if (!dev) {
+          /* 设备 id 取不到时用机型 + 序列号拼一个稳定值，至少能按机器归堆 */
+          dev = 'hap-' + String(env.serial || env.sn || env.deviceName || env.model || 'device');
+        }
+        var body = {
+          deviceId: dev,
+          version: String(window.KH_PKG_VER || window.KH_APP_VER || ''),
+          arch: String(env.abi || env.arch || 'harmony'),
+          text: text
+        };
+        if (!hub) {
+          hapQueueWrite(hapQueueRead().concat([body]));
+          return P({ ok: false, error: '还没有中枢地址（先连接中枢再回传）', queued: true });
+        }
+        /* 顺手把积压的补传掉，失败也不影响本条 */
+        hapFlushQueue(hub);
+        return hapPostDiag(hub, body).then(function (r) {
+          return { ok: true, file: r.file, bytes: r.bytes };
+        }, function (e) {
+          hapQueueWrite(hapQueueRead().concat([body]));
+          return { ok: false, error: (e && e.message) || '回传失败', queued: true };
+        });
+      },
+      /* 给页面自己看的状态：还剩几条没传出去 */
+      queue: function () { return P({ ok: true, pending: hapQueueRead().length }); }
     };
   }
 
