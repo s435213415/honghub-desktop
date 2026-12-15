@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-15T02:29:31.776Z",
+  "generatedAt": "2026-12-15T02:55:21.092Z",
   "latest": {
-    "versionName": "1.7.141",
-    "versionCode": 1000255
+    "versionName": "1.7.142",
+    "versionCode": 1000256
   },
   "versions": [
     {
-      "versionName": "1.7.141",
-      "versionCode": 1000255,
+      "versionName": "1.7.142",
+      "versionCode": 1000256,
       "publishedAt": "2026-12-15T02:03:40.725Z",
       "features": {
         "versionName": "1.7.141",
@@ -57,21 +57,37 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.141",
+      "dir": "releases/v1.7.142",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.141/鸿汇影桌面版 Setup 1.7.141.exe",
-          "size": 111247339,
-          "sha256": "1c86b3943cbf2957f7b6cede3d5fc3a1d95a139b310cc45eb34d11cbeb9a33ab"
+          "path": "releases/v1.7.142/鸿汇影桌面版 Setup 1.7.142.exe",
+          "size": 111248308,
+          "sha256": "fb2d3722880799d7907e6634abbd89c5737b2a5d7398995c534b774c58c12fc7"
         },
         "hap": {
-          "path": "releases/v1.7.141/HongHubMovie.hap",
-          "size": 2465945,
-          "sha256": "326b919360d94814738f734775dfa94ff50794331660068d7c45f7954fe29dcc"
+          "path": "releases/v1.7.142/HongHubMovie.hap",
+          "size": 2465947,
+          "sha256": "b1afe300dbd4c2109d24cad1ee8faedf15e65522c2bbb5ab64ae42ac64c336ae"
         }
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.141.exe",
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.142.exe",
       "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.142"
+    },
+    {
+      "versionName": "1.7.141",
+      "versionCode": null,
+      "dir": "dist",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/鸿汇影桌面版 Setup 1.7.141.exe",
+          "size": 111248308,
+          "sha256": "fb2d3722880799d7907e6634abbd89c5737b2a5d7398995c534b774c58c12fc7"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.141.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.141"
     },
     {

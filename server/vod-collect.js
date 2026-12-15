@@ -22,9 +22,11 @@ const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 
 const DEFAULTS = {
-  limit: 50,
-  pages: 2,
-  perSource: 12,
+  limit: 200,
+  pages: 4,
+  perSource: 60,
+  perCategory: 40,   /* 1.7.141：每类保底条数，避免「最新更新前几页全是剧集」把额度吃光 */
+  balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>） */
   probe: true,
   probeTimeout: 8000,
   concurrency: 8,
@@ -86,13 +88,43 @@ async function getHead(url, timeout) {
 }
 
 /* ---------------- 采集站（苹果CMS v10 JSON） ---------------- */
-async function fetchPage(api, page) {
+/* 1.7.141：封面与评分直接取站点字段，采集链不再丢图（此前入库只有播放地址，卡片只能走渐变占位） */
+function picOf(v) {
+  const s = String(v.vod_pic || v.vod_pic_thumb || v.vod_pic_slide || '').trim();
+  return /^https?:\/\//i.test(s) ? s.slice(0, 400) : '';
+}
+function scoreOf(v) {
+  const n = Number(v.vod_score);
+  return isFinite(n) && n > 0 ? Math.min(10, Math.round(n * 10) / 10) : 0;
+}
+
+async function fetchPage(api, page, typeId) {
   const sep = api.indexOf('?') >= 0 ? '&' : '?';
-  const txt = await getText(api + sep + 'ac=videolist&pg=' + page, 15000);
+  const t = (typeId == null || typeId === '') ? '' : '&t=' + encodeURIComponent(typeId);
+  const txt = await getText(api + sep + 'ac=videolist&pg=' + page + t, 15000);
   let data;
   try { data = JSON.parse(txt); } catch (e) { throw new Error('不是合法 JSON'); }
   const list = Array.isArray(data.list) ? data.list : Array.isArray(data.data) ? data.data : [];
   return { list, total: Number(data.total) || 0, pagecount: Number(data.pagecount) || 0 };
+}
+
+/* 1.7.141：站点自己声明的分类表（苹果CMS 的 class 字段），用来给「缺口类别」定向发请求。
+   站点各自的 type_id 编号五花八门，只能按分类名回推，不能写死 1/2/3/4。 */
+const classCache = new Map();
+async function classIds(api, cat) {
+  let list = classCache.get(api);
+  if (!list) {
+    try {
+      const sep = api.indexOf('?') >= 0 ? '&' : '?';
+      const txt = await getText(api + sep + 'ac=list', 12000);
+      const j = JSON.parse(txt);
+      const arr = Array.isArray(j.class) ? j.class : Array.isArray(j.data && j.data.class) ? j.data.class : [];
+      list = arr.map((x) => ({ id: String(x.type_id == null ? '' : x.type_id), name: String(x.type_name || '') }))
+        .filter((x) => x.id && x.name);
+    } catch (e) { list = []; }
+    classCache.set(api, list);
+  }
+  return list.filter((x) => CAT_MAP.some(([re, c]) => c === cat && re.test(x.name))).map((x) => x.id);
 }
 
 /* 苹果CMS v10 的 vod_play_url 是「多播放组用 $$$ 分隔、组内用 # 分集、每集写作 集名$地址」。
@@ -342,51 +374,105 @@ async function run(opt) {
   }
   const cands = [];
   const seen = new Set();
+  const bucket = {};
+  const quota = Math.max(4, Number(o.perCategory) || 40);
 
+  /* 1.7.141：入库判据统一走 take()，按品类配额收，而不是「前 N 条收满就停」 */
+  function take(v, rec) {
+    const pe = parseEpisodes(v);
+    const urls = pe.urls;
+    if (!urls.length) return false;
+    const title = String(v.vod_name || '').trim();
+    if (!title || seen.has(title)) return false;
+    const category = catOf(v);
+    if ((bucket[category] || 0) >= quota) return false;
+    seen.add(title);
+    bucket[category] = (bucket[category] || 0) + 1;
+    rec.usable++;
+    cands.push({
+      title,
+      category,
+      subtitle: [v.vod_year, v.vod_area, v.vod_remarks].filter(Boolean).join(' · ').slice(0, 40),
+      urls,
+      /* 1.7.141：封面/评分随片源落库，客户端不用再靠刮削兜底 */
+      cover: picOf(v),
+      rating: scoreOf(v),
+      /* 只有真多集才下发 eps，单集片源保持旧形态，老客户端照常吃 */
+      eps: pe.eps.length > 1 ? pe.eps : undefined,
+      note: '采集：' + rec.name + '（' + (v.vod_id || '-') + '）',
+      from: rec.name,
+      /* 1.7.133：列表接口的 vod_play_url 常被截断（标着更新第 20 集，只给 3 集），
+         记住 api + vod_id，探活通过后再用 ac=videodetail 回捞全量分集 */
+      api: rec.api,
+      vid: String(v.vod_id || ''),
+      remark: String(v.vod_remarks || '')
+    });
+    return true;
+  }
+
+  /* 1.7.141：翻页按「页」为外层、站点为内层的轮转，避免排在前面的站把品类配额吃光、
+   后面的站（火狐/金鹰）被记成 0 产出而被自动下线 */
+  const recOf = new Map();
   for (const site of active) {
-    const t0 = Date.now();
     const rec = { name: site.name || site.api, api: site.api, pages: 0, got: 0, usable: 0, dead: 0, error: '' };
-    try {
-      for (let p = 1; p <= o.pages; p++) {
+    recOf.set(site.api, rec);
+    report.perSite.push(rec);
+  }
+  const t0 = Date.now();
+  for (let p = 1; p <= o.pages; p++) {
+    for (const site of active) {
+      const rec = recOf.get(site.api);
+      try {
         const page = await fetchPage(site.api, p);
         rec.pages++;
         for (const v of page.list) {
           const pe = parseEpisodes(v);
-          const urls = pe.urls;
-          if (!urls.length) continue;
-          const title = String(v.vod_name || '').trim();
-          if (!title || seen.has(title)) continue;
-          rec.got++;
+          if (!pe.urls.length) continue;
+          if (String(v.vod_name || '').trim()) rec.got++;
           if (rec.usable >= o.perSource) continue;
-          seen.add(title);
-          rec.usable++;
-          cands.push({
-            title,
-            category: catOf(v),
-            subtitle: [v.vod_year, v.vod_area, v.vod_remarks].filter(Boolean).join(' · ').slice(0, 40),
-            urls,
-            /* 只有真多集才下发 eps，单集片源保持旧形态，老客户端照常吃 */
-            eps: pe.eps.length > 1 ? pe.eps : undefined,
-            note: '采集：' + rec.name + '（' + (v.vod_id || '-') + '）',
-            from: rec.name,
-            /* 1.7.133：列表接口的 vod_play_url 常被截断（标着更新第 20 集，只给 3 集），
-               记住 api + vod_id，探活通过后再用 ac=videodetail 回捞全量分集 */
-            api: rec.api,
-            vid: String(v.vod_id || ''),
-            remark: String(v.vod_remarks || '')
-          });
+          take(v, rec);
         }
-        if (page.pagecount && p >= page.pagecount) break;
+        if (page.pagecount && p >= page.pagecount) rec.error = rec.error || '';
+      } catch (e) {
+        rec.error = String((e && e.message) || e).slice(0, 60);
       }
-    } catch (e) {
-      rec.error = String((e && e.message) || e).slice(0, 60);
     }
-    rec.ms = Date.now() - t0;
-    report.perSite.push(rec);
   }
+  report.perSite.forEach((rec) => { rec.ms = Date.now() - t0; });
 
-  // 分类配额，避免全是电影
-  const catCap = Math.max(4, Math.round(o.limit / 4));
+  /* 1.7.141：缺口类别定向补采 —— 站点分类表里按类名回推 type_id，
+     直接请求该分类，把短剧/纪录片这类「翻页永远翻不到」的类目补起来 */
+  if (o.balanced) {
+    const gaps = (vod.CATS || ['电影', '动画', '短剧', '剧集', '纪录片', '综艺']).filter((c) => (bucket[c] || 0) < quota);
+    report.byCategoryBefore = Object.assign({}, bucket);
+    report.fills = [];
+    for (const cat of gaps) {
+      for (const site of active) {
+        if ((bucket[cat] || 0) >= quota) break;
+        const ids = await classIds(site.api, cat);
+        if (!ids.length) continue;
+        const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
+        let added = 0;
+        for (const id of ids.slice(0, 3)) {
+          for (let p = 1; p <= 2 && (bucket[cat] || 0) < quota; p++) {
+            let page;
+            try { page = await fetchPage(site.api, p, id); } catch (e) { break; }
+            for (const v of page.list) {
+              if (catOf(v) !== cat) continue;   /* 站点分类名与内容不符时以内容为准 */
+              if (take(v, rec)) added++;
+              if ((bucket[cat] || 0) >= quota) break;
+            }
+            if (page.pagecount && p >= page.pagecount) break;
+          }
+        }
+        if (added) report.fills.push({ cat, site: rec.name, added });
+      }
+    }
+  }
+  report.byCategory = Object.assign({}, bucket);
+
+  // 分类配额，避免全是电影（take() 已按 perCategory 收口，这里只做总量截断）
+  const catCap = Math.max(quota, Math.round(o.limit / 2));
   const catCount = {};
   const pool = [];
   for (const c of cands) {
@@ -417,15 +503,23 @@ async function run(opt) {
     final = results.filter((x) => x.pr.ok).map((x) => x.c);
   }
 
-  // 来源轮转，避免全来自同一个站
-  const byFrom = {};
-  for (const c of final) (byFrom[c.from] = byFrom[c.from] || []).push(c);
-  const names = Object.keys(byFrom);
+  // 1.7.141：类别优先轮转（保证每一类都进最终清单），类内再按来源轮转，避免全来自同一个站
+  const byCat = {};
+  for (const c of final) (byCat[c.category] = byCat[c.category] || []).push(c);
+  const byCatFrom = {};
+  for (const cat of Object.keys(byCat)) {
+    const m = {};
+    for (const c of byCat[cat]) (m[c.from] = m[c.from] || []).push(c);
+    byCatFrom[cat] = Object.keys(m).map((k) => m[k]);
+  }
   const picked = [];
   for (let round = 0; picked.length < o.limit; round++) {
     let added = false;
-    for (const n of names) {
-      if (round < byFrom[n].length && picked.length < o.limit) { picked.push(byFrom[n][round]); added = true; }
+    for (const cat of Object.keys(byCatFrom)) {
+      const groups = byCatFrom[cat];
+      for (const g of groups) {
+        if (round < g.length && picked.length < o.limit) { picked.push(g[round]); added = true; }
+      }
     }
     if (!added) break;
   }
@@ -480,6 +574,8 @@ if (require.main === module) {
     limit: Number(argVal('limit', DEFAULTS.limit)) || DEFAULTS.limit,
     pages: Number(argVal('pages', DEFAULTS.pages)) || DEFAULTS.pages,
     perSource: Number(argVal('per-source', DEFAULTS.perSource)) || DEFAULTS.perSource,
+    perCategory: Number(argVal('per-category', DEFAULTS.perCategory)) || DEFAULTS.perCategory,
+    balanced: argVal('no-balanced', false) ? false : true,
     probe: argVal('no-probe', false) ? false : true,
     dry: !!argVal('dry', false),
     sourcesFile: argVal('sources', '') || ''
@@ -490,6 +586,8 @@ if (require.main === module) {
     r.perSite.forEach((s) => console.log('  ' + (s.error ? '❌ ' : '✅ ') + s.name + (s.error ? (' ' + s.error) : (' 取 ' + s.got + ' / 可用 ' + s.usable + (s.dead ? (' / 死链 ' + s.dead) : '')))));
     if (r.probed) console.log('探活：' + r.probed + ' 条 → 活 ' + r.alive + ' 条' +
       (r.reasons ? '（' + Object.keys(r.reasons).sort((a, b) => r.reasons[b] - r.reasons[a]).map((k) => k + ' ' + r.reasons[k]).join(' / ') + '）' : ''));
+    if (r.byCategory) console.log('品类：' + Object.keys(r.byCategory).map((k) => k + ' ' + r.byCategory[k]).join(' · ') +
+      (r.fills && r.fills.length ? (' | 定向补采：' + r.fills.map((f) => f.cat + '+' + f.added + '(' + f.site + ')').join(' ')) : ''));
     console.log('入库：' + r.picked + ' 条' + (r.imported ? ('（新增 ' + r.imported.added + ' / 更新 ' + r.imported.updated + ' / 拒绝 ' + r.imported.rejected + '）→ 库内 ' + r.imported.count + ' 条 · v=' + r.snapshot.v) : (r.dry ? '（--dry 未写库）' : '（0 条通过体检，未写库）')));
     if (r.epsFill) console.log('分集补齐：检查 ' + (r.epsFill.checked || 0) + ' 条 → 补全 ' + (r.epsFill.filled || 0) + ' 条');
     if (argVal('verbose', false)) r.pickedTitles.forEach((t) => console.log('   ' + t));

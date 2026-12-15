@@ -996,6 +996,10 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
       ? ('远程配置实时同步的片源，共 ' + eps.length + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
       : ('远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url));
     item.origin = 'hub';
+    /* 1.7.141：中枢下发带封面/评分就直接用，卡片不再只能显示渐变占位 */
+    if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
+    var rr = Number(r.rating);
+    if (isFinite(rr) && rr > 0) item.rating = Math.min(10, Math.round(rr * 10) / 10);
     hubIds[item.id] = 1;
     hubItems.push(item);
   }

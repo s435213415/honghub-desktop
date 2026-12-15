@@ -52,6 +52,7 @@ const sourceHealth = require('./source-health');    // 源体检与补备源：�
 const sourceProbe = require('./source-probe');       // 源主动探测：按 manifest 实线路并发实测，结果给设备端消费
 const vodLibrary = require('./vod-library');         // 中枢点播库：片单下发 /vod-config.json，补齐「资源 0 部」
 let lastVodFetch = null;                             // 最近一次设备来拉点播清单的记录（给 /api/vod 验证用）
+const coverCache = new Map();                        // 1.7.142：封面转存缓存（内存，最多 400 张）
 const deviceQueue = require('./device-queue');      // 设备批量队列：待下发动作排期
 const distCleanup = require('./dist-cleanup');       // dist 体积治理：归档副本清理
 const opsConfig = require('./ops-config');           // 白名单 / 推荐位 / 更新通道可配置项
@@ -1728,10 +1729,51 @@ function handleRequest(req, res) {
       fs.appendFile(path.join(__dirname, 'data', 'vod-fetch.log'),
         JSON.stringify(lastVodFetch) + '\n', function () {});
     } catch (e) {}
+    /* 1.7.142：把封面改写成中枢自己的 /cover 地址，设备端就不必去碰站点的 HTTPS 证书 */
+    try {
+      const host = String((req.headers && req.headers.host) || '') || ('127.0.0.1:' + PORT);
+      const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http');
+      if (Array.isArray(body.resources)) {
+        body.resources.forEach((r) => {
+          if (r && typeof r.cover === 'string' && r.cover) r.cover = proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover);
+        });
+      }
+    } catch (e) {}
     const json = JSON.stringify(body);
     cors(res);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
     res.end(json);
+    return;
+  }
+
+  /* 1.7.142：封面转存。采集站的海报多为 Let's Encrypt 新根签发的证书，
+     开鸿设备（KaihongOS 6.1）的 CA 库里没有 ISRG Root YR，WebView 直接判失败，
+     <img onerror> 一删就只剩渐变占位。这里由中枢代取并缓存，设备只连局域网 HTTP。
+     只代理图片、只允许 http(s)、只缓存小图，避免变成任意请求的开放代理。 */
+  if (u.pathname === '/cover' && req.method === 'GET') {
+    const target = String(u.searchParams.get('u') || '');
+    if (!/^https?:\/\//i.test(target)) { send(res, 400, { ok: false, error: 'u 要是 http(s) 图片地址' }); return; }
+    const sendImg = (buf, type) => {
+      res.writeHead(200, { 'Content-Type': type || 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400' });
+      res.end(buf);
+    };
+    const hit = coverCache.get(target);
+    if (hit) { hit.hits = (hit.hits || 0) + 1; sendImg(hit.buf, hit.type); return; }
+    (async () => {
+      try {
+        const ac = new AbortController();
+        const tm = setTimeout(() => ac.abort(), 12000);
+        const r = await fetch(target, { signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 HongHub-Cover/1.0', 'Referer': new URL(target).origin + '/' } });
+        clearTimeout(tm);
+        const type = String(r.headers.get('content-type') || '');
+        if (!r.ok || !/^image\//i.test(type)) { send(res, 502, { ok: false, error: '取图失败 HTTP ' + r.status + ' ' + type }); return; }
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!buf.length || buf.length > 6 * 1024 * 1024) { send(res, 502, { ok: false, error: '图片过大或为空' }); return; }
+        if (coverCache.size > 400) coverCache.delete(coverCache.keys().next().value);
+        coverCache.set(target, { buf, type });
+        sendImg(buf, type);
+      } catch (e) { send(res, 502, { ok: false, error: '取图异常：' + String((e && e.message) || e) }); }
+    })();
     return;
   }
 

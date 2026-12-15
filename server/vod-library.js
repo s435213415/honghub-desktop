@@ -71,6 +71,11 @@ function normItem(raw) {
   };
   /* 单集不写 eps，保持库文件与下发体积不变 */
   if (eps.length > 1) out.eps = eps;
+  /* 1.7.141：封面与评分（采集站 vod_pic / vod_score），只收 http(s) 与 0–10 的有效值 */
+  const cover = String(raw.cover == null ? '' : raw.cover).trim();
+  if (/^https?:\/\//i.test(cover)) out.cover = cover.slice(0, 400);
+  const rating = Number(raw.rating);
+  if (isFinite(rating) && rating > 0) out.rating = Math.min(10, Math.round(rating * 10) / 10);
   return out;
 }
 
@@ -104,10 +109,13 @@ function snapshot() {
       note: x.note || '来自中枢点播库'
     };
     if (x.eps && x.eps.length > 1) r.eps = x.eps;
+    /* 1.7.141：封面/评分一起下发，设备端卡片不再全走渐变占位 */
+    if (x.cover) r.cover = x.cover;
+    if (x.rating) r.rating = x.rating;
     return r;
   });
   const v = crypto.createHash('sha1')
-    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.eps ? r.eps.length : 0)).join('\n'))
+    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.eps ? r.eps.length : 0) + '|' + (r.cover ? String(r.cover).slice(-8) : '') + (r.rating || 0)).join('\n'))
     .digest('hex').slice(0, 10);
   return {
     schema: 1,
