@@ -148,12 +148,28 @@ async function main() {
       ['HAP', '/honghub/v' + v + '/HongHubMovie.hap']
     ];
     let allOk = true;
+    let tunnelDown = false;
     for (const [name, route] of routes) {
       const r = await httpGet(base + route, 25000);
+      /* 1.7.145：隧道地址写死在 current-url.txt 里，cloudflared 一重启域名就失效（DNS 直接解析不到）。
+         这种「地址本身已死的 code 0」不该记成「成品未同步 404」——那会把审计指向错误的排查方向。
+         地址不可用就整体跳过，由 WorkBuddy 稳定站点那条通道负责公网下发。 */
+      if (r.code === 0) {
+        tunnelDown = true;
+        log('  [SKIP] 隧道地址已失效（' + (r.error || 'connect failed') + '）：' + base);
+        log('  [SKIP] 公网下发以 WorkBuddy 站点为准，本条不计失败');
+        result.skipped = (result.skipped || []).concat(['tunnel-down']);
+        result.checks.push({ name: '公网隧道地址', ok: true, skipped: true, detail: (r.error || 'dead') });
+        break;
+      }
       const ok = (r.code === 200 || r.code === 206);
       allOk = allOk && ok;
       log('  ' + (ok ? '✔' : '✘') + ' ' + name + ' HTTP ' + r.code + ' (' + r.bytes + ' B 抽样)');
       result.checks.push({ name: '公网·' + name, ok, code: r.code });
+    }
+    if (tunnelDown) {
+      /* 不写 links：死链进清单只会让客户端下载页指向 404 */
+      return finalize(result);
     }
     result.links = {
       downloadPage: base + '/',
@@ -171,7 +187,13 @@ async function main() {
     log('  Windows 安装包：' + result.links.setup);
     log('  深开鸿 HAP：' + result.links.hap);
     log('  更新清单：' + result.links.manifest);
+  } else {
+    log('  无隧道直链（公网下发以 WorkBuddy 站点为准）');
   }
+  finalize(result);
+}
+
+function finalize(result) {
   const ok = result.checks.every((c) => c.ok);
   result.ok = ok;
   try {
@@ -186,3 +208,4 @@ async function main() {
 }
 
 main().catch((e) => { console.error('发布失败：' + (e && e.stack || e)); process.exit(1); });
+
