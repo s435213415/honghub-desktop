@@ -4356,6 +4356,26 @@ server.listen(PORT, HOST, () => {
       console.log('[HongHub-Desktop] 资源覆盖自动巡检已启用：每 ' + Math.round((t.intervalMs || 0) / 60000) + ' 分钟探测全部频道与平台，失败自动建单 + 自动换源 + 自动复检关单');
     } else { console.log('[HongHub-Desktop] 资源覆盖自动巡检已关闭（KH_CATALOG_INTERVAL_MS=0）'); }
   } catch (e) { console.warn('[HongHub-Desktop] 资源巡检启动跳过：' + (e && e.message || e)); }
+  /* 1.7.147：国内频道候选池。定时从公开列表拉国内台，逐条实测能出 #EXTM3U 的，
+     落 data/domestic-feed.json；catalog 换源时若某频道全灭，从这里补新源。
+     KH_FEED_INTERVAL_MS=0 可关闭周期（启动那轮仍会跑）。 */
+  try {
+    const feed = require('./domestic-feed');
+    const runFeed = function (why) {
+      feed.refresh({}).then(function (f) {
+        console.log('[国内源候选池] ' + why + '刷新完成：候选 ' + f.candidates + ' 条 · 可播 ' + f.alive
+          + ' 条 · 覆盖 ' + Object.keys(f.channels || {}).length + ' 个台 · ' + Math.round((f.tookMs || 0) / 1000) + 's');
+      }).catch(function (e) { console.warn('[国内源候选池] 刷新失败：' + (e && e.message || e)); });
+    };
+    const firstFeed = setTimeout(function () { runFeed('启动'); }, 60 * 1000);
+    if (firstFeed.unref) firstFeed.unref();
+    const feedMs = Number(process.env.KH_FEED_INTERVAL_MS);
+    if (feedMs !== 0) {
+      const feedIv = setInterval(function () { runFeed('定时'); }, feedMs || 6 * 60 * 60 * 1000);
+      if (feedIv.unref) feedIv.unref();
+      console.log('[HongHub-Desktop] 国内源候选池已排期：启动 60s 后首轮，之后每 ' + Math.round((feedMs || 6 * 60 * 60 * 1000) / 3600000) + ' 小时');
+    } else { console.log('[HongHub-Desktop] 国内源候选池周期刷新已关闭（KH_FEED_INTERVAL_MS=0）'); }
+  } catch (e) { console.warn('[HongHub-Desktop] 国内源候选池启动跳过：' + (e && e.message || e)); }
   console.log('[HongHub-Desktop] 自动化运行：' + (AUTO_RUN_ENABLED ? ('已开启（' + (AUTO_RUN_HOUR !== null ? ('每日 ' + AUTO_RUN_HOUR + ':00') : (AUTO_RUN_INTERVAL_MS / 3600000 + ' 小时间隔')) + (AUTO_GOVERN ? ' · 模式=智能自治' : ' · 模式=更新+发布') + '）') : '已关闭'));
   // 自动修 Bug：启动后自动跑一轮，之后按周期自动巡检。全程自动处置 + 自动复检，无需人工复核。
   // KH_BUGFIX_INTERVAL_MS=0 可关闭周期巡检（启动那轮仍会跑）；默认 30 分钟。

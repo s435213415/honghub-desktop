@@ -329,13 +329,51 @@ function resolveIssue(d, is, how) {
 }
 
 /* ---------------- 自动修复：频道换源 ---------------- */
-function fixChannelSource(item) {
+/* 1.7.147：原逻辑只在「已有源」里挑一个可用的提到首位；国内 CCTV 这类
+   整台源全灭时它无能为力（返回"暂无可用源"）。现在补一条路：
+   全灭时从 domestic-feed 候选池取实测能出 #EXTM3U 的新源写进清单。 */
+async function fixChannelSource(item) {
   const m = readManifest();
   const chs = (m.sources && m.sources.channels) || [];
   const hit = chs.find(function (c) { return ('ch:' + (c.id || c.name)) === item.id; });
   if (!hit) return { ok: false, action: 'none', detail: '清单中未找到该频道' };
   const okIdx = (item.sources || []).findIndex(function (s) { return s.status === 'ok'; });
-  if (okIdx < 0) return { ok: false, action: 'none', detail: '暂无可用源（全部不可达）' };
+  if (okIdx < 0) {
+    /* 全灭 → 从候选池补源（候选来自 domestic-feed，已按 #EXTM3U 实测过一轮） */
+    let feed = null;
+    try { feed = require('./domestic-feed'); } catch (e) { feed = null; }
+    if (!feed) return { ok: false, action: 'none', detail: '暂无可用源（候选池不可用）' };
+    const cands = feed.pick(hit.name, (hit.sources || []).map(function (s) { return s.url; }));
+    if (!cands.length) {
+      return { ok: false, action: 'none', detail: '暂无可用源（候选池里也没有该频道）' };
+    }
+    let picked = null, tried = 0;
+    for (const c of cands) {
+      tried++;
+      let r = null;
+      try { r = await feed.probePlayable(c.url); } catch (e) { r = { ok: false }; }
+      if (r && r.ok) { picked = c; break; }
+    }
+    if (!picked) {
+      return { ok: false, action: 'none', detail: '暂无可用源（候选 ' + tried + ' 条实探均不通）' };
+    }
+    const fresh = {
+      label: '直播主源', url: picked.url, status: 'ok',
+      addedBy: 'domestic-feed', addedAt: iso()
+    };
+    const old = (hit.sources || [])
+      .filter(function (s) { return s.status !== 'dead' && s.url !== picked.url; })
+      .map(function (s) { return Object.assign({}, s, { label: s.label || '备用源' }); });
+    hit.sources = [fresh].concat(old).slice(0, 5);
+    hit.sourceCount = hit.sources.length;
+    try { fs.copyFileSync(MANIFEST_FILE, path.join(DATA_DIR, 'manifest.before-auto-fix.json')); } catch (e) {}
+    const src2 = m.sources;
+    src2.v = (Number(src2.v) || 0) + 1;
+    src2.updatedAt = iso();
+    m.sources = src2;
+    writeJson(MANIFEST_FILE, m);
+    return { ok: true, action: 'add-source', detail: '从候选池补入新源（' + picked.src + '），清单版本升到 ' + src2.v, url: picked.url };
+  }
   if (okIdx === 0) return { ok: false, action: 'none', detail: '首选源已可用，无需切换' };
   const list = (hit.sources || []).slice();
   const pick = list.splice(okIdx, 1)[0];
@@ -419,7 +457,7 @@ async function runCycle(opts) {
       const it = items.find(function (x) { return x.id === is.catalogId; });
       if (!it || it.status === 'ok') continue;
       is.attempts += 1;
-      const fx = fixChannelSource(it);
+      const fx = await fixChannelSource(it);
       is.fixes.push({ at: now(), action: fx.action, detail: fx.detail, ok: !!fx.ok });
       if (fx.ok) {
         const okVerify = await verifyChannel(it);
