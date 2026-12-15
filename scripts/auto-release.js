@@ -183,19 +183,73 @@ if (!DRY) {
 }
 
 /* 1.7.117 P1-04：私发独立更新通道 honghub/private/。
-   私发包（KH_EDITION=A/B/C）只认这个目录的清单，与公共通道物理隔离：
+   私发包（KH_EDITION=B/C）只认这个目录的清单，与公共通道物理隔离：
    公共回滚 / 换通道不牵连私发客户，B/C 水印包也不会被公共 A 包静默覆盖。
-   内容与公共版一致（同一份终版包），只是路径独立，将来可单独回滚。 */
+
+   1.7.147 修正：原来这里无脑把公共清单复制过去，而公共清单的 desktopUrl /
+   portableUrl 指向 /honghub/v<ver>/ 下的 A 档包。私发客户端 channel=private 时
+   只读这份清单，一更新就顺着地址把自己的 B/C 水印包换成公共 A 包，客户代号全丢。
+   改为按「本版到底有没有私发包」分支：
+     · 有 -B/-C 产物 → 摘到 honghub/private/v<ver>/，清单 URL 指向该目录；
+     · 没有（本版只出 A 档）→ 写暂缓清单（versionName 0.0.0），并清掉 latest*.yml，
+       私发端保持 uptodate，绝不会被引去下公共包。 */
 if (!DRY) {
   try {
     const PRIV = path.join(PUB, 'honghub', 'private');
     fs.mkdirSync(PRIV, { recursive: true });
-    copyKeep(path.join(PUB, 'remote-manifest.json'), path.join(PRIV, 'remote-manifest.json'));
-    for (const n of ['latest.yml', 'latest-arm64.yml']) {
-      const s = path.join(DIST, n);
-      if (fs.existsSync(s)) copyKeep(s, path.join(PRIV, n));
+    const pubM = JSON.parse(fs.readFileSync(path.join(PUB, 'remote-manifest.json'), 'utf8'));
+    const BASE0 = String(pubM.baseUrl || '').replace(/\/+$/, '');
+    const Q = String(pubM.shareQuery || '');
+    const sha = (fp) => crypto.createHash('sha256').update(fs.readFileSync(fp)).digest('hex');
+    const pkgDir = path.join(DIST, 'client');
+    const cands = fs.existsSync(pkgDir)
+      ? fs.readdirSync(pkgDir).filter((n) => /-(B|C)\.(exe|zip)$/i.test(n) && n.indexOf(VER) >= 0)
+      : [];
+    const pick = (ext) => cands.find((n) => new RegExp('-B\\.' + ext + '$', 'i').test(n))
+      || cands.find((n) => new RegExp('-C\\.' + ext + '$', 'i').test(n)) || '';
+    const setupB = pick('exe');
+    const zipB = pick('zip');
+    const dropLatest = () => {
+      for (const n of ['latest.yml', 'latest-arm64.yml']) {
+        try { fs.unlinkSync(path.join(PRIV, n)); } catch (e) { }
+      }
+    };
+    if (setupB || zipB) {
+      const VD = path.join(PRIV, 'v' + VER);
+      fs.mkdirSync(VD, { recursive: true });
+      const over = {};
+      if (setupB) {
+        const d = path.join(VD, 'desktop-setup.exe');
+        fs.copyFileSync(path.join(pkgDir, setupB), d);
+        over.desktopUrl = BASE0 + '/honghub/private/v' + VER + '/desktop-setup.exe' + Q;
+        over.desktopSha256 = sha(d);
+        over.desktopSize = fs.statSync(d).size;
+      }
+      if (zipB) {
+        const bn = 'honghub-desktop-' + VER + '-win.bin';
+        const d = path.join(VD, bn);
+        fs.copyFileSync(path.join(pkgDir, zipB), d);
+        over.portableUrl = BASE0 + '/honghub/private/v' + VER + '/' + bn + Q;
+        over.portableSha256 = sha(d);
+        over.portableSize = fs.statSync(d).size;
+      }
+      fs.writeFileSync(path.join(PRIV, 'remote-manifest.json'),
+        JSON.stringify(Object.assign({}, pubM, over, { hold: false }), null, 2) + '\n', 'utf8');
+      dropLatest();
+      log('  私发更新通道：已出私发包 → honghub/private/v' + VER + '/（' + [setupB, zipB].filter(Boolean).join(' + ') + '）');
+    } else {
+      const hold = Object.assign({}, pubM, {
+        versionName: '0.0.0', versionCode: 0, hold: true,
+        holdReason: '本版只出公共 A 档，无私发包，私发通道暂缓下发',
+        desktopUrl: '', desktopSha256: '', desktopSize: 0,
+        portableUrl: '', portableSha256: '', portableSize: 0,
+        hapUrl: '', hapSha256: '', hapSize: 0
+      });
+      fs.writeFileSync(path.join(PRIV, 'remote-manifest.json'),
+        JSON.stringify(hold, null, 2) + '\n', 'utf8');
+      dropLatest();
+      log('  私发更新通道：本版无私发包 → 写暂缓清单（versionName 0.0.0），不指向公共包');
     }
-    log('  私发更新通道已就位：honghub/private/（清单 + 按架构 latest）');
   } catch (e) { log('  [警告] 私发更新通道写入失败：' + e.message); }
 }
 
@@ -263,13 +317,20 @@ if (!NO_MIRROR) {
     copyKeep(path.join(PUB, 'remote-manifest.json'), path.join(MIRROR, 'remote-manifest.json'));
     copyKeep(path.join(PUB, 'app-page.html'), path.join(MIRROR, 'app-page.html'));
     copyPageJs(MIRROR); // 客户页外链 js 同步到镜像，避免镜像站同样是空壳
-    /* 1.7.117 P1-04：私发更新通道同步进镜像站（本机中枢是私发客户的兜底更新源） */
+    /* 1.7.117 P1-04：私发更新通道同步进镜像站（本机中枢是私发客户的兜底更新源）
+       1.7.147：私发若有独立版本目录（出过 B/C 包）一并带上；无私发包时 public 侧
+       的 latest*.yml 已被清掉，镜像站也照着删，避免残留旧版本号把人引去下公共包。 */
     if (fs.existsSync(path.join(PUB, 'honghub', 'private', 'remote-manifest.json'))) {
       const mpriv = path.join(MIRROR, 'honghub', 'private');
       copyKeep(path.join(PUB, 'honghub', 'private', 'remote-manifest.json'), path.join(mpriv, 'remote-manifest.json'));
+      const pv = path.join(PUB, 'honghub', 'private', 'v' + VER);
+      if (fs.existsSync(pv)) {
+        for (const n of fs.readdirSync(pv)) copyKeep(path.join(pv, n), path.join(mpriv, 'v' + VER, n));
+      }
       for (const n of ['latest.yml', 'latest-arm64.yml']) {
         const s = path.join(PUB, 'honghub', 'private', n);
         if (fs.existsSync(s)) copyKeep(s, path.join(mpriv, n));
+        else { try { fs.unlinkSync(path.join(mpriv, n)); } catch (e) { } }
       }
     }
     // 下载中心首页版本/链接/体积/哈希

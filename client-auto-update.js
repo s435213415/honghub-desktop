@@ -90,6 +90,11 @@ function sha256File(fp) {
 function plan(manifest, state) {
   const cur = String((state && state.current) || '');
   const news = String((manifest && manifest.versionName) || '');
+  /* 1.7.147：发布方可显式压住某个通道（hold=true）。私发通道在没出 B/C 包时会这样标记，
+     这里做一道硬拦——即便清单里的版本号被误写高，也不许动。 */
+  if (manifest && manifest.hold === true) {
+    return { action: 'idle', current: cur, reason: '发布方暂缓下发：' + String(manifest.holdReason || '') };
+  }
   if (!news) return { action: 'idle', reason: '清单没有版本号' };
   if (cmp(news, cur) <= 0) return { action: 'uptodate', current: cur, remote: news };
   const portable = String((state && state.form) || '') === 'portable';
