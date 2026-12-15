@@ -47,6 +47,7 @@ els.main.addEventListener('keydown', function(e){
   } else if(act === 'play'){
     var m = findMovie(node.getAttribute('data-id'));
     if(!m) return;
+    if(typeof khLog === 'function') khLog('INFO', 'play', '点开 ' + String(m.title || '') + ' · 集数 ' + String(m.epsN || 1) + ' · 本地分集 ' + ((m.eps && m.eps.length) || 0));
     /* 1.7.90 点击行为（清单 #51）：偏好「先看简介」时第一次点击只展开简介，第二次才播 */
     try{
       var _arm = (window.KHPREF && window.KHPREF.needsArm)
@@ -1343,15 +1344,22 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000258;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000259;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 版本名：优先包内清单（KH_RELEASE.latest.versionName，随发版注入），
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.144')
+  || (window.KH_VERSION_NAME || '1.7.145')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
+
+/* 1.7.145：启动基线写进运行日志。设备端以前只记 lifecycle，客户拉回来的 app.log 里看不出装的哪版、
+   跑在什么平台，这一行把版本/包号/平台一次钉住，方便事后对时间线。 */
+try{
+  if(typeof khLog === 'function') khLog('INFO', 'boot', '启动 v' + String(window.KH_APP_VERSION || '?') +
+    ' · 包号 ' + String(KH_APP_CODE) + ' · ' + String(navigator.userAgent || '').slice(0, 80));
+}catch(e){}
 
 /* 更新源多路的可读文案（#158）：把服务端返回的 attempts 明说给用户，
    让"为什么没更新成"不再只有一句"失败"，也便于客服按源定位。 */
@@ -3999,7 +4007,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.144-desktop', appCode: 1000258
+      densityDPI: 96, appVersion: '1.7.145-desktop', appCode: 1000259
     });
   } catch (e) {}
   function deskUpdate() {

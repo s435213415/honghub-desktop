@@ -910,11 +910,30 @@ function khVodHubBase(){
   if(!b){ try{ var o = String(location.origin || ''); if(/^https?:\/\//i.test(o)) b = o; }catch(e){} }
   return b.replace(/\/+$/, '');
 }
+/* ---------------- 运行日志（1.7.145） ----------------
+   设备端 app.log 之前只收 lifecycle 与 console.error，跑一小时才 1.8KB，客户出问题时拉回来等于空。
+   这里统一一个入口：桌面走主进程 khDiag.log 写 userData/logs/app-*.log，
+   HAP 走 __khLogToNative 写沙箱 diag/app.log，网页只落 console。
+   只记「能定位问题」的几个点（启动 / 快照同步 / 点播入口 / 选集按需），不做逐帧噪音。 */
+function khLog(level, tag, msg){
+  var s = String(msg == null ? '' : msg).replace(/\s+/g, ' ').slice(0, 300);
+  if(!s) return;
+  var lv = String(level || 'INFO').toUpperCase();
+  try{
+    if(window.khDiag && typeof window.khDiag.log === 'function'){ window.khDiag.log(lv, '[' + String(tag || 'app') + '] ' + s); return; }
+  }catch(e){}
+  try{
+    if(typeof window.__khLogToNative === 'function'){ window.__khLogToNative(lv, tag, s); return; }
+  }catch(e){}
+  try{ console.log('[' + lv + '] [' + String(tag || 'app') + '] ' + s); }catch(e){}
+}
+
 function khVodPull(silent){
   var base = khVodHubBase();
   if(!base) return Promise.resolve(null);
   var c = getRemoteCfg();
   var url = base + '/vod-config.json';
+  var _t0 = Date.now();
   var selfOrigin = '';
   try{ var o0 = String(location.origin || ''); if(/^https?:\/\//i.test(o0)) selfOrigin = o0.replace(/\/+$/, ''); }catch(e){}
   /* 拉不到时再用同源兜一次：用户填过旧中枢地址（换了机器 / 旧云端 403）时，
@@ -927,6 +946,8 @@ function khVodPull(silent){
         if(!d.resources.length) return d;
         if(!isFallback) c.url = u;
         applyRemoteData({ resources: d.resources }, c, !!silent);
+        khLog('INFO', 'sync', '快照 ' + d.resources.length + ' 条 · v=' + String(d.v || d.snapshot || '?') +
+          ' · ' + (Date.now() - _t0) + 'ms · ' + String(u).replace(/^https?:\/\//, ''));
         /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
         try{
           if(typeof els !== 'undefined' && els && els.status){
@@ -936,7 +957,8 @@ function khVodPull(silent){
         return d;
       });
   }
-  return attempt(url, false).catch(function(){
+  return attempt(url, false).catch(function(e){
+    khLog('WARN', 'sync', '快照失败 ' + (e && e.message || e) + ' · ' + String(url).replace(/^https?:\/\//, ''));
     if(selfOrigin && selfOrigin !== base){
       return attempt(selfOrigin + '/vod-config.json', true).catch(function(){ return null; });
     }
@@ -953,6 +975,7 @@ function khLoadItemEps(m, cb){
   if(!(Number(m.epsN) > 1)) return done();
   var base = khVodHubBase();
   if(!base) return done();
+  var _t0 = Date.now();
   var url = base + '/vod-item.json?id=' + encodeURIComponent(String(m.id || m.title || ''));
   fetch(url, { cache: 'no-store' })
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -969,9 +992,11 @@ function khLoadItemEps(m, cb){
         if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
       }
       if(eps.length > 1){ m.eps = eps; m.epsN = eps.length; }
+      khLog(eps.length > 1 ? 'INFO' : 'WARN', 'eps', String(m.title || m.id || '') + ' 分集 ' + eps.length +
+        '/' + String(m.epsN || '?') + ' · ' + (Date.now() - _t0) + 'ms');
       done();
     })
-    .catch(done);
+    .catch(function(e){ khLog('WARN', 'eps', String(m.title || m.id || '') + ' 分集拉取失败 ' + (e && e.message || e)); done(); });
 }
 
 function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
