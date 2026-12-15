@@ -288,15 +288,9 @@ function parseBaseline(notePath) {
     '</style></head><body><div class="wrap">',
     '<h1>鸿汇影 · 客户下载中心<span class="badge">v' + V + '</span></h1>',
     '<div class="sub">' + pubDate + ' 发布 · 版本号 ' + V + ' / #' + CODE + ' · 覆盖升级不需要先卸载</div>',
-    // 上传入口：公网静态站无后端，按钮展开操作指引，引导到本机开发端运维台执行真实上传
-    '<div class="card"><h2>📤 上传成品（开发端）</h2>',
-    '<p>对外下载页只读；上传新成品请在本机开发端运维台操作，需访问口令，不暴露到公网。</p>',
-    '<button class="btn" type="button" id="uploadHelpBtn">📤 上传成品</button>',
-    '<div id="uploadHelp" style="display:none;margin-top:10px;padding:12px;background:#10161f;border:1px solid #2c3a4d;border-radius:10px;font-size:13px;color:#b9c6d8">',
-    '<div style="margin-bottom:6px">1. 本机启动开发端：<code>npm start</code>（默认 <a href="http://127.0.0.1:8787/admin">http://127.0.0.1:8787/admin</a>）</div>',
-    '<div style="margin-bottom:6px">2. 在「🛠️ 开发者端运维」点 <b>📤 发布并校验</b>，走上传通道并回读校验 SHA256。</div>',
-    '<div>3. 命令行等价：<code>npm run ship:client</code>（发布成功后本页自动更新）。</div>',
-    '</div></div>',
+    // 1.7.145：删掉「📤 上传成品（开发端）」卡片。公网下载页是给客户看的，
+    // 里面写 npm start / 127.0.0.1:8787/admin 属于开发侧操作指引，不该出现在客户页上。
+    // 开发端上传入口保留在本机运维台（/admin）与 npm run ship:client，页面不再提示。
     // 卡1：安装版 x64
     '<div class="card"><h2>Windows 安装版（x64）</h2>',
     '<p>双击安装，装完桌面有快捷方式。已装旧版直接覆盖安装即可，收藏与登录状态保留。</p>',

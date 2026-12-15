@@ -58,6 +58,15 @@ for (const [re, rep] of rules) {
   if (!re.test(html)) { miss.push(re.source); continue; }
   html = html.replace(re, rep);
 }
+
+/* 1.7.145：客户页不该出现开发侧操作指引。
+   「📤 上传成品（开发端）」卡片里写着 npm start 与 127.0.0.1:8787/admin，
+   是给开发者的说明，去掉；本机运维台入口不受影响。已去掉过就跳过（幂等）。 */
+const devCard = /<div class="card"[^>]*><h2[^>]*>📤 上传成品（开发端）<\/h2>[\s\S]*?<\/div><\/div>\s*/;
+if (devCard.test(html)) {
+  html = html.replace(devCard, '');
+  console.log('· 已移除客户页上的「上传成品（开发端）」卡片');
+}
 if (miss.length) {
   console.error('✘ 以下规则没有命中，页面结构可能已变，拒绝写入：');
   for (const m of miss) console.error('   ' + m);
