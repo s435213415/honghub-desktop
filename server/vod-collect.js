@@ -22,10 +22,10 @@ const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 
 const DEFAULTS = {
-  limit: 1200,        /* 1.7.143 扩容：300 → 1000 库上限，一轮多抓 200 条做余量 */
-  pages: 10,
-  perSource: 260,
-  perCategory: 200,   /* 1.7.143：每类上限抬高，六类满配可到 1200；实际能拿多少看站点库容 */
+  limit: 4000,        /* 1.7.144：库上限 3000，一轮多抓做余量 */
+  pages: 24,
+  perSource: 700,
+  perCategory: 600,   /* 1.7.144：六类满配可到 3600，实际看站点库容 */
   balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>） */
   probe: true,
   probeTimeout: 8000,
@@ -601,3 +601,4 @@ if (require.main === module) {
     process.exit(0);
   }).catch((e) => { console.error('采集异常：' + ((e && e.stack) || e)); process.exit(1); });
 }
+

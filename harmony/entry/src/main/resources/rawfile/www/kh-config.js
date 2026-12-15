@@ -4,9 +4,9 @@
 /* 1.7.102：不再预置任何样本片源。原 6 部开源电影 / 早年预告（含 2 部完整版）已整块移除；
    片源全部来自「资源」页自建与平台入口，包内不带任何预置条目，也不留占位条目。 */
 var MOVIES = [];
-/* 1.7.143 扩容：片库上限 300 → 1000。必须与 server/vod-library.js 的 MAX 同值，
+/* 1.7.143 扩容：片库上限 300 → 1000（1.7.143）→ 3000（1.7.144）。必须与 server/vod-library.js 的 MAX 同值，
    否则服务端多发、这里截断，或本地存不下。1000 条 ≈ 3MB（含分集），仍在 localStorage 配额内。 */
-var RES_MAX = 1000;
+var RES_MAX = 3000;
 /* ---------------- 影视资源配置：内置资源 + 自建资源 ---------------- */
 var RES_CATEGORIES = ['电影','动画','短剧','剧集','纪录片','综艺'];
 function getRes(){
@@ -944,6 +944,36 @@ function khVodPull(silent){
   });
 }
 
+/* 1.7.144：按需取分集。片库上千条后快照只带 epsN，点开某部时再向中枢要这一条的完整分集，
+   拉到就挂到 m.eps 上（不回写本机缓存，避免缓存又被分集撑大）。 */
+function khLoadItemEps(m, cb){
+  var done = function(){ try{ if(cb) cb(); }catch(e){} };
+  if(!m) return done();
+  if(m.eps && m.eps.length > 1) return done();
+  if(!(Number(m.epsN) > 1)) return done();
+  var base = khVodHubBase();
+  if(!base) return done();
+  var url = base + '/vod-item.json?id=' + encodeURIComponent(String(m.id || m.title || ''));
+  fetch(url, { cache: 'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(d){
+      if(!d || !Array.isArray(d.eps) || d.eps.length < 2) return done();
+      var eps = [];
+      for(var i=0;i<d.eps.length && eps.length<300;i++){
+        var e = d.eps[i], eus = [];
+        var raw = Array.isArray(e && e.urls) ? e.urls : [];
+        for(var j=0;j<raw.length && eus.length<3;j++){
+          var u = normalizeResUrl(raw[j]);
+          if(u && eus.indexOf(u) < 0) eus.push(u);
+        }
+        if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+      }
+      if(eps.length > 1){ m.eps = eps; m.epsN = eps.length; }
+      done();
+    })
+    .catch(done);
+}
+
 function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
   var added = 0;
   /* 1. 网站 */
@@ -994,9 +1024,13 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
         eps.push({ name: String(ep.name || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
       }
     }
+    /* 1.7.144：快照只带 epsN（集数），分集数组在点开时按需取 */
+    var epsN = Number(r.epsN) || 0;
     var item = makeRes(r.title, (typeof r.subtitle === 'string' && r.subtitle) ? r.subtitle : '远程同步资源', r.category, urls, undefined, eps);
-    item.desc = eps.length > 1
-      ? ('远程配置实时同步的片源，共 ' + eps.length + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
+    if(eps.length > 1) epsN = eps.length;
+    if(epsN > 1) item.epsN = epsN;
+    item.desc = epsN > 1
+      ? ('远程配置实时同步的片源，共 ' + epsN + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
       : ('远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url));
     item.origin = 'hub';
     /* 1.7.141：中枢下发带封面/评分就直接用，卡片不再只能显示渐变占位 */
@@ -2938,4 +2972,5 @@ try{
     }catch(e){}
   });
 }catch(e){}
+
 

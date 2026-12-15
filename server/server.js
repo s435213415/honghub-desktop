@@ -1746,6 +1746,20 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 1.7.144：单条完整记录（含分集）。片库上千条后快照里不再带分集数组，
+     设备点开某部时用 ?id= 现取一条，响应最多几十 KB。 */
+  if (u.pathname === '/vod-item.json' && req.method === 'GET') {
+    const id = String(u.searchParams.get('id') || '');
+    let body;
+    try { body = vodLibrary.itemById(id); } catch (e) { body = null; }
+    if (!body) { cors(res); send(res, 404, { ok: false, error: '没有这条片子' }); return; }
+    const json = JSON.stringify(body);
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Length': Buffer.byteLength(json) });
+    res.end(json);
+    return;
+  }
+
   /* 1.7.142：封面转存。采集站的海报多为 Let's Encrypt 新根签发的证书，
      开鸿设备（KaihongOS 6.1）的 CA 库里没有 ISRG Root YR，WebView 直接判失败，
      <img onerror> 一删就只剩渐变占位。这里由中枢代取并缓存，设备只连局域网 HTTP。

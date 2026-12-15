@@ -12,7 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
-const MAX = 1000;   // 1.7.143 起 300 → 1000（扩容批次）；改这里必须同步改 app/kh-config.js 的 RES_MAX
+const MAX = 3000;   // 1.7.143 起 300 → 1000，1.7.144 起 1000 → 3000（分集改为按需下发后体积可承受）；改这里必须同步改 app/kh-config.js 的 RES_MAX
 const CATS = ['电影', '动画', '短剧', '剧集', '纪录片', '综艺'];
 
 function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; }
@@ -99,7 +99,10 @@ function writeAll(items) {
   fs.writeFileSync(FILE, body, 'utf8');
 }
 
-/* 设备端吃的形态：和「远程配置」的 resources 段完全一致 → 零客户端改动即可入库 */
+/* 设备端吃的形态：和「远程配置」的 resources 段完全一致 → 零客户端改动即可入库
+   1.7.144：片库往三千条走，分集数组（长剧 300 集 ≈ 30KB/条）不能整包下发，
+   否则单份快照就是十几 MB、设备端 localStorage 还写不下。
+   这里只下发 epsN（集数）；设备点开某部时再走 /vod-item.json?id= 取完整分集。 */
 function snapshot() {
   const items = readAll().filter((x) => x.enabled !== false);
   const resources = items.slice(0, MAX).map((x) => {
@@ -110,14 +113,15 @@ function snapshot() {
       urls: x.urls,
       note: x.note || '来自中枢点播库'
     };
-    if (x.eps && x.eps.length > 1) r.eps = x.eps;
+    const epsN = Array.isArray(x.eps) ? x.eps.length : 0;
+    if (epsN > 1) r.epsN = epsN;
     /* 1.7.141：封面/评分一起下发，设备端卡片不再全走渐变占位 */
     if (x.cover) r.cover = x.cover;
     if (x.rating) r.rating = x.rating;
     return r;
   });
   const v = crypto.createHash('sha1')
-    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.eps ? r.eps.length : 0) + '|' + (r.cover ? String(r.cover).slice(-8) : '') + (r.rating || 0)).join('\n'))
+    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.epsN || 0) + '|' + (r.cover ? String(r.cover).slice(-8) : '') + (r.rating || 0)).join('\n'))
     .digest('hex').slice(0, 10);
   return {
     schema: 1,
@@ -170,4 +174,15 @@ function removeIds(ids) {
   return { ok: true, removed: items.length - keep.length, count: keep.length };
 }
 
-module.exports = { snapshot, addMany, removeIds, readAll, MAX, CATS, FILE };
+/* 1.7.144：单条完整记录（含分集），供设备点开某部时按需取，避免整包下发分集 */
+function itemById(id) {
+  const key = String(id || '');
+  if (!key) return null;
+  const items = readAll();
+  const it = items.find((x) => x.id === key) || items.find((x) => x.title === key);
+  if (!it || it.enabled === false) return null;
+  return it;
+}
+
+module.exports = { snapshot, addMany, removeIds, readAll, itemById, MAX, CATS, FILE };
+
