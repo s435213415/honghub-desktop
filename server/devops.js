@@ -73,19 +73,25 @@ function deviceMetric(family) { return metric('device', { family: clip(family ||
 function updateMetric(ok, fields) {
   return metric('update', Object.assign({ ok: !!ok }, fields || {}));
 }
-/* 源健康快照：由中枢在启动与每轮治理后调用，形成按天曲线 */
+/* 源健康快照：由中枢在启动与每轮治理后调用，形成按天曲线。
+   1.7.147：除「源条数可用率」外，再记一个 covered（至少有一条活源的频道数）。
+   条数可用率会被"一个台挂 5 条死源"稀释，客户感知的其实是"这个台能不能看"，
+   所以频道覆盖度才是该盯的数。 */
 function snapshotSources(manifest) {
   const chs = (manifest && manifest.sources && manifest.sources.channels) || [];
-  let total = 0, ok = 0, dead = 0, slow = 0;
+  let total = 0, ok = 0, dead = 0, slow = 0, covered = 0;
   chs.forEach(function (ch) {
-    (ch.sources || []).forEach(function (s) {
+    const ss = ch.sources || [];
+    let hasOk = false;
+    ss.forEach(function (s) {
       total += 1;
-      if (s.status === 'ok') ok += 1;
+      if (s.status === 'ok') { ok += 1; hasOk = true; }
       else if (s.status === 'dead' || s.status === 'failed') dead += 1;
       else if (s.status === 'slow' || s.status === 'warn') slow += 1;
     });
+    if (hasOk) covered += 1;
   });
-  return metric('source', { total: total, ok: ok, dead: dead, slow: slow, channels: chs.length });
+  return metric('source', { total: total, ok: ok, dead: dead, slow: slow, channels: chs.length, covered: covered });
 }
 /* 按天聚合最近 N 天：源可用率、更新成功/失败、设备回传、失败 Top */
 function trend(days, ctx) {
@@ -100,7 +106,7 @@ function trend(days, ctx) {
   recs.forEach(function (r) {
     const row = map[r.date];
     if (!row) return;
-    if (r.type === 'source') row.source = { total: r.total, ok: r.ok, dead: r.dead, slow: r.slow, channels: r.channels };
+    if (r.type === 'source') row.source = { total: r.total, ok: r.ok, dead: r.dead, slow: r.slow, channels: r.channels, covered: r.covered };
     else if (r.type === 'update') { if (r.ok) row.updateOk += 1; else row.updateFail += 1; }
     else if (r.type === 'device') { row.devices += 1; row.families[r.family] = (row.families[r.family] || 0) + 1; }
   });
@@ -108,6 +114,13 @@ function trend(days, ctx) {
     const row = map[k];
     const s = row.source;
     row.okRate = s && s.total ? Math.round((s.ok / s.total) * 1000) / 10 : null;
+    /* 频道覆盖度：客户真正感知的指标。历史记录没有 covered 时留 null，不伪造。 */
+    row.coverRate = (s && s.channels && typeof s.covered === 'number')
+      ? Math.round((s.covered / s.channels) * 1000) / 10 : null;
+    row.covered = (s && typeof s.covered === 'number') ? s.covered : null;
+    row.channels = (s && typeof s.channels === 'number') ? s.channels : null;
+    row.sourceTotal = s ? s.total : null;
+    row.sourceOk = s ? s.ok : null;
     return row;
   });
   const latest = series.filter(function (r) { return r.source || r.updateOk || r.updateFail || r.devices; }).slice(-1)[0] || null;
