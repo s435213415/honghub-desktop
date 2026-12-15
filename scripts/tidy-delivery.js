@@ -58,7 +58,35 @@ function moveTo(src, dstFile) {
   return dstFile;
 }
 
+/* 交付卫生门禁（1.7.149）：交付目录是要往外发的，签名私钥绝不能躺在这里。
+   历史版本夹曾各自带一份 签名密钥\keys\sign-keys\*.p12 + 明文口令，
+   共 6 个版本 × 4 份，等于把私钥散发了 6 次。这里每次都扫一遍，发现就报错。 */
+function guardNoSecrets() {
+  const DLV = path.join(PROJ, '交付');
+  if (!fs.existsSync(DLV)) { log('[门禁] 交付目录不存在，跳过'); return; }
+  const bad = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const it of ents) {
+      const p = path.join(dir, it.name);
+      if (it.isDirectory()) { walk(p, depth + 1); continue; }
+      if (/\.(p12|jks|keystore)$/i.test(it.name) || /^(签名口令|密钥与口令清单).*\.txt$/i.test(it.name)) bad.push(p);
+    }
+  };
+  walk(DLV, 0);
+  if (bad.length) {
+    log('[门禁] 交付目录里发现签名材料 ' + bad.length + ' 个，必须移出后再交付：');
+    for (const b of bad.slice(0, 10)) log('   - ' + b.replace(DLV, '交付'));
+    process.exitCode = 3;
+  } else {
+    log('[门禁] 交付目录无签名私钥/口令，通过');
+  }
+}
+
 (function main() {
+  guardNoSecrets();
   if (!fs.existsSync(DESK)) { log('无桌面目录，跳过'); return; }
   const cur = curVersion();
   if (!cur) { log('读不到当前版本（dist/release.json），跳过'); return; }
