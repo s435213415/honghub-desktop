@@ -352,6 +352,7 @@ var KH_CFG_REG = [
   { g: '播放', k: 'kh_audio_lang', n: '首选音轨', t: 'text', d: 'auto', h: 'auto / zh / en / ja / ko' },
   { g: '播放', k: 'kh_sub_auto', n: '自动挂字幕', t: 'bool', d: 1 },
   { g: '播放', k: 'kh_sub_dir', n: '字幕目录', t: 'text', d: '', max: 260 },
+  { g: '播放', k: 'kh_buf_sec', n: '缓冲秒数(0=自动)', t: 'num', d: 0, min: 0, max: 60, h: '卡顿 / 声音一顿一顿就调到 8~12；播放页「播放工具」也能一键改' },
   { g: '界面', k: 'kh_theme', n: '内置皮肤', t: 'text', d: 'dark', h: 'dark / light / ocean / forest / violet / mono / sand / rose / slate' },
   { g: '界面', k: 'kh_font_scale', n: '界面字号(%)', t: 'num', d: 100, min: 80, max: 160 },
   { g: '界面', k: 'kh_lang', n: '界面语言', t: 'text', d: 'zh', h: 'zh / en' },
@@ -933,6 +934,10 @@ window.khAutoFindHub = function (done) {
   done = typeof done === 'function' ? done : function () {};
   if (!window.KH_HARMONY || !window.fetch) { done(false, ''); return; }
   if (khHubBase) { done(true, khHubBase); return; }
+  /* 客户版（构建注入 KH_NO_LANSCAN）：设备装在客户网络里，局域网不可能有你的中枢。
+     扫 192.168.x 只会白等几秒，还可能误连到别人同端口的服务，把固定公网地址顶掉。
+     所以客户版只认构建注入的地址 + 上次成功的地址，找不到就当离线，等页面自带的公网地址兜住。 */
+  if (window.KH_NO_LANSCAN) { done(false, ''); return; }
   try { if (sessionStorage.getItem('khAutoFindDone') === '1') { done(false, ''); return; } } catch (e) {}
 
   var LOOPBACK = ['http://127.0.0.1:8787', 'http://127.0.0.1:8788', 'http://127.0.0.1:8890'];
@@ -1247,6 +1252,8 @@ function fmtTime(s){
 function findMovie(id){
   var all = allMovies();
   for(var i=0;i<all.length;i++){ if(all[i].id === id) return all[i]; }
+  /* 1.7.152：分类/搜索结果按需从枢纽约取，不在本机缓存里，来这里找当页登记过的条目 */
+  try{ if(window.KH_LIB_BYID && KH_LIB_BYID[id]) return KH_LIB_BYID[id]; }catch(e){}
   return null;
 }
 function byIds(ids){
@@ -1327,7 +1334,7 @@ function poster(m, kw){
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
     '<div class="card-meta">' + (coverSrc ? '<div class="t">' + highlight(esc(m.title), kw) + '</div>' : '') +
-    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
+    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
   return html;
@@ -1442,7 +1449,9 @@ function khIsDevFeature(f){ return !!(f && KH_CLIENT_ONLY && KH_DEV_ACTION.test(
 function khClientFeatures(list){ return (list || []).filter(function(f){ return !khIsDevFeature(f); }); }
 
 /* 局域网模式下服务端要求带口令；本机回环模式为空，不影响使用 */
-function khAccessToken(){ try{ return localStorage.getItem('kh_access_token') || ''; }catch(e){ return ''; } }
+/* 客户机清数据/新装后 localStorage 无口令，用构建注入的默认口令自动连中枢 */
+try{ if(!window.KH_TOKEN_DEFAULT) window.KH_TOKEN_DEFAULT = 'Q7YY-9JYF-E4DP'; }catch(e){}
+function khAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
 function khFetch(url, opt){
   opt = opt || {};
   var h = {}, src = opt.headers || {};
@@ -1822,6 +1831,19 @@ function render(){
       '<b>3. 什么都没有</b>：先看直播（' + LIVE_CHANNELS.length + ' 个频道实测可播），桌面端点「打开本机视频」选本地文件。' +
       '</p></div>';
     }
+    /* 1.7.153 借鉴 #18：追剧订阅的剧在片库里有新集 → 首页提醒条 */
+    var _vodUpd = (typeof KH_VOD_UPD !== 'undefined' && KH_VOD_UPD.items) ? KH_VOD_UPD.items : [];
+    if(_vodUpd.length){
+      html += '<div class="section-head"><h2>📺 追剧更新</h2><span>' + _vodUpd.length + ' 部你追的剧片库有新集了 · 来源：中枢片库变化</span></div>' +
+        '<div class="sitelist">' +
+        _vodUpd.slice(0, 6).map(function(u){
+          return '<div class="siteitem"><div class="siteico" style="background:#8A5A2B">🆕</div>' +
+            '<div class="sitemeta"><div class="n">' + esc(u.title) + ' <span style="color:#FFD166;font-size:12px">' + esc(u.label || '有新集') + '</span></div>' +
+            '<div class="u">你订阅的剧集 · 点右侧直接去看</div></div>' +
+            '<button class="mini" data-act="vodupd-dismiss" data-id="' + esc(u.id) + '" title="我知道了">✕</button>' +
+            '<button class="siteopen" data-act="vodupd-open" data-id="' + esc(u.id) + '">▶ 去看</button></div>';
+        }).join('') + '</div>';
+    }
     html += '<div class="section-head"><h2>内容直达</h2><span>点播 · 直播 · 平台，一键切换</span></div>';     html += '<div class="chips"><button class="chip" data-act="view" data-view="category">🎬 点播片单</button><button class="chip" data-act="view" data-view="live">📺 电视直播</button><button class="chip" data-act="view" data-view="sites">🌐 平台入口</button><button class="chip" data-act="view" data-view="resources">📦 全部资源</button></div>';
     /* 红果短剧「打开即看」：应用内 WebView 直达官方网页版，无需外部浏览器 */
     var _q = khQuick();
@@ -1855,7 +1877,17 @@ function render(){
       '在影片行上滚动鼠标滚轮可横向翻页。</div>';
 
   } else if(state.view === 'category'){
-    html += '<div class="section-head"><h2>分类片单</h2><span>共 ' + allMovies().length + ' 部，点击海报直接播放</span></div><div class="chips">';
+    /* 1.7.152 片库无上限：能连中枢就按需分页（库多大都翻得到），连不上退回本机缓存 */
+    var yr = state.catYear || '全部';
+    var _libRemote = (typeof khLibAvailable === 'function' && khLibAvailable());
+    var _lkey = state.category + '|' + yr + '|' + kw;
+    if(_libRemote) khLibEnsure(_lkey, { cat: state.category, year: yr, q: kw });
+    var _libActive = _libRemote && KH_LIB.key === _lkey && (KH_LIB.loaded || KH_LIB.loading);
+    var _libHead;
+    if(_libActive && KH_LIB.loaded) _libHead = '共 ' + KH_LIB.total + ' 部，点击海报直接播放';
+    else if(_libActive && KH_LIB.loading) _libHead = '正在从中枢加载片库…';
+    else _libHead = '共 ' + allMovies().length + ' 部，点击海报直接播放';
+    html += '<div class="section-head"><h2>分类片单</h2><span>' + _libHead + '</span></div><div class="chips">';
     html += '<button class="chip ' + (state.category==='全部'?'on':'') + '" data-act="cat" data-cat="全部">全部</button>';
     for(var c=0;c<CATEGORIES.length;c++){
       var cat = CATEGORIES[c];
@@ -1863,8 +1895,7 @@ function render(){
       html += '<button class="chip ' + (state.category===cat?'on':'') + '" data-act="cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
     }
     html += '</div>';
-    /* 年份筛选：全部 / 2020 及以后 / 2010–2019 / 2010 以前 */
-    var yr = state.catYear || '全部';
+    /* 年份筛选：全部 / 2020 及以后 / 2010–2019 / 2010 以前（yr 已在分类开头取好） */
     html += '<div class="chips" style="margin-top:6px">' +
       ['全部', '2020 及以后', '2010–2019', '2010 以前'].map(function(y){
         return '<button class="chip ' + (yr === y ? 'on' : '') + '" data-act="cat-year" data-y="' + esc(y) + '">' + (y === '全部' ? '全部年份' : y) + '</button>';
@@ -1883,28 +1914,48 @@ function render(){
           return '<button class="chip ' + (tg === t ? 'on' : '') + '" data-act="cat-tag" data-t="' + esc(t) + '">' + esc(t) + '</button>';
         }).join('') + '</div>';
     }
-    var list = state.category === '全部' ? allMovies() : allMovies().filter(function(m){ return m.category === state.category; });
-    if(tg && tg !== '全部') list = list.filter(function(m){ return (m.tags || []).indexOf(tg) >= 0; });
-    if(yr !== '全部'){
-      list = list.filter(function(m){
-        var y = Number(m.year) || 0;
-        if(yr === '2020 及以后') return y >= 2020;
-        if(yr === '2010–2019') return y >= 2010 && y <= 2019;
-        return y > 0 && y < 2010;
-      });
-    }
-    list = khRecentFirst(list);
-    if(!list.length){
-      if(khBootPending()){
-        html += '<div class="section-head" style="margin-top:4px"><h2>正在同步片库…</h2>' +
-          '<span>本地缓存优先，同步完自动刷新</span></div>' + khSkeletonCards(8);
+    var list = null;
+    if(_libActive && KH_LIB.loaded){
+      /* 中枢按需分页：只渲染已经取回来的条目，「加载更多」再向中枢要下一页 */
+      list = KH_LIB.items.slice();
+      if(tg && tg !== '全部') list = list.filter(function(m){ return (m.tags || []).indexOf(tg) >= 0; });
+      if(!list.length){
+        html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」' + (tg && tg !== '全部' ? '标签「' + esc(tg) + '」下' : '') + '暂无片源<br>换个分类或年份看看</div>';
       } else {
-        html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」暂无片源<br>' +
-          '这个分类走平台官方入口观看，或把你自己的直链加到「资源」页</div>' +
-          '<div class="chips"><button class="chip" data-act="view" data-view="sites">🌐 平台入口看「' + esc(state.category) + '」</button>' +
-          '<button class="chip" data-act="view" data-view="resources">📦 添加自己的片源</button></div>';
+        html += cardsHtml(list, true, kw);
       }
-    } else html += cardsPaged(list, kw);
+      if(KH_LIB.items.length < KH_LIB.total){
+        html += '<div class="chips" style="justify-content:center;margin-top:16px">' +
+          '<button class="chip" data-act="grid-more">' +
+          (KH_LIB.loading ? '正在加载…' : ('加载更多（已显示 ' + KH_LIB.items.length + ' / 共 ' + KH_LIB.total + ' 部，还有 ' + (KH_LIB.total - KH_LIB.items.length) + ' 部）')) +
+          '</button></div>';
+      }
+    } else if(_libActive){
+      html += khSkeletonCards(8);
+    } else {
+      list = state.category === '全部' ? allMovies() : allMovies().filter(function(m){ return m.category === state.category; });
+      if(tg && tg !== '全部') list = list.filter(function(m){ return (m.tags || []).indexOf(tg) >= 0; });
+      if(yr !== '全部'){
+        list = list.filter(function(m){
+          var y = Number(m.year) || 0;
+          if(yr === '2020 及以后') return y >= 2020;
+          if(yr === '2010–2019') return y >= 2010 && y <= 2019;
+          return y > 0 && y < 2010;
+        });
+      }
+      list = khRecentFirst(list);
+      if(!list.length){
+        if(khBootPending()){
+          html += '<div class="section-head" style="margin-top:4px"><h2>正在同步片库…</h2>' +
+            '<span>本地缓存优先，同步完自动刷新</span></div>' + khSkeletonCards(8);
+        } else {
+          html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」暂无片源<br>' +
+            '这个分类走平台官方入口观看，或把你自己的直链加到「资源」页</div>' +
+            '<div class="chips"><button class="chip" data-act="view" data-view="sites">🌐 平台入口看「' + esc(state.category) + '」</button>' +
+            '<button class="chip" data-act="view" data-view="resources">📦 添加自己的片源</button></div>';
+        }
+      } else html += cardsPaged(list, kw);
+    }
   } else if(state.view === 'search'){
     var res = kw ? allMovies().filter(function(m){
       var hay = (m.title+m.subtitle+m.cast+m.tags.join('')+m.category).toLowerCase();
@@ -1913,6 +1964,21 @@ function render(){
       if(/^[a-z]{2,}$/.test(kw) && pyInitials(m.title).indexOf(kw) >= 0) return true;
       return false;
     }) : [];
+    /* 1.7.152 片库无上限：搜索不再只看本机缓存，向中枢要全库命中（分页）；结果没回来先用本地命中顶着 */
+    var _sRemote = kw && (typeof khLibAvailable === 'function' && khLibAvailable());
+    var _sReady = false, _localExtra = 0;
+    if(_sRemote){
+      var _skey = state.keyword.trim();
+      khSearchEnsure(_skey);
+      if(KH_SRCH.key === _skey && KH_SRCH.loaded){
+        _sReady = true;
+        var _seenS = {}, _mergedS = [];
+        KH_SRCH.items.forEach(function(m){ if(!_seenS[m.id]){ _seenS[m.id] = 1; _mergedS.push(m); } });
+        /* 本机自有资源（自建/文件夹/内置片单）保留并集；中枢来的不重复塞 */
+        res.forEach(function(m){ if(m.origin !== 'hub' && !_seenS[m.id]){ _seenS[m.id] = 1; _localExtra++; _mergedS.push(m); } });
+        res = _mergedS;
+      }
+    }
     /* #119 结果分类筛选：从命中集聚合出现过的分类，叠加 searchCat 过滤 */
     var _searchCats = [];
     res.forEach(function(m){ if(m.category && _searchCats.indexOf(m.category) < 0) _searchCats.push(m.category); });
@@ -1955,12 +2021,21 @@ function render(){
       '<button class="chip ' + (!state.searchCat ? 'on' : '') + '" data-act="search-cat" data-cat="">全部</button>' +
       _searchCats.map(function(c){ return '<button class="chip ' + (state.searchCat === c ? 'on' : '') + '" data-act="search-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') +
       '</div>' : '';
-    html += '<div class="section-head"><h2>搜索结果</h2><span>关键词「' + esc(state.keyword) + '」· ' + resCat.length + ' 部' +
+    var _sHead = _sReady ? ('全部片库 ' + (KH_SRCH.total + _localExtra) + ' 部') : (resCat.length + ' 部' + (_sRemote && KH_SRCH.loading ? ' · 正在搜全部片库…' : ''));
+    var _sMore = '';
+    if(_sReady && resCat.length && KH_SRCH.items.length < KH_SRCH.total){
+      _sMore = '<div class="chips" style="justify-content:center;margin-top:16px"><button class="chip" data-act="search-more">' +
+        (KH_SRCH.loading ? '正在加载…' : ('加载更多（已显示 ' + KH_SRCH.items.length + ' / 共 ' + KH_SRCH.total + ' 部）')) +
+        '</button></div>';
+    }
+    html += '<div class="section-head"><h2>搜索结果</h2><span>关键词「' + esc(state.keyword) + '」· ' + _sHead +
       (liveHits.length ? ' · 直播 ' + liveHits.length : '') + (whHits.length ? ' · 仓站 ' + whHits.length : '') + '</span></div>' + _searchChips +
-            (kw ? (resCat.length ? cardsHtml(resCat, true, state.keyword.trim()) :
+            (kw ? (resCat.length ? (cardsHtml(resCat, true, state.keyword.trim()) + _sMore) :
               (offlineNow
                 ? '<div class="empty"><span class="ico">📡</span>本机当前离线：只能搜到内置片单<br>恢复网络后可同步更多资源再搜</div>'
-                : '<div class="empty"><span class="ico">🔎</span>没有找到「' + esc(state.keyword) + '」相关的影片<br>' + (state.searchCat ? '该分类下暂无结果，可切换上方分类看看<br>' : '') + '换个片名、演员或标签试试</div>'))
+                : (_sRemote && KH_SRCH.loading && !_sReady
+                  ? '<div class="section-head" style="margin-top:4px"><h2>正在搜索全部片库…</h2><span>本地缓存先显示，远端结果回来自动刷新</span></div>' + khSkeletonCards(4)
+                  : '<div class="empty"><span class="ico">🔎</span>没有找到「' + esc(state.keyword) + '」相关的影片<br>' + (state.searchCat ? '该分类下暂无结果，可切换上方分类看看<br>' : '') + '换个片名、演员或标签试试</div>')))
                 : '<div class="empty"><span class="ico">🔎</span>输入片名、演员或标签即可搜索<br>也支持拼音首字母，如「qyn」搜庆余年</div>');
     if(kw && liveHits.length){
       html += '<div class="sitebox" style="margin-top:14px"><h3>直播频道命中 ' + liveHits.length + ' 个</h3><div class="sitelist">' +
@@ -1994,7 +2069,7 @@ function render(){
   } else if(state.view === 'favorites'){
     var wl = byIds(getWatchLater());
     if(wl.length){
-      html += '<div class="section-head"><h2>⏰ 稍后再看</h2><span>' + wl.length + ' 部 · 播放器里点「稍后看」加入</span></div>' +
+      html += '<div class="section-head"><h2>⏰ 待看队列（稍后再看）</h2><span>' + wl.length + ' 部 · 播完自动接队列下一部，并把它从队列划掉</span></div>' +
         '<div class="sitelist">';
       for(var wi=0;wi<wl.length;wi++){
         html += '<div class="siteitem"><div class="siteico" style="background:' + esc(wl[wi].color || '#3B456B') + '">' + esc(String(wl[wi].title).slice(0,1)) + '</div>' +
@@ -2004,19 +2079,20 @@ function render(){
       }
       html += '</div>';
     }
-    /* 追剧订阅（本机维度）：服务端快照变化标「有更新」，不代表官方新集上线 */
+    /* 追剧订阅：中枢片库有新集时在首页提醒（1.7.153） */
     var subIds = getWatchSub();
     if(subIds.length){
       var subMeta = watchSubMeta();
-      html += '<div class="section-head"><h2>⭐ 追剧订阅</h2><span>' + subIds.length + ' 部 · 本机记录，片单快照变化时提醒</span></div>' +
+      html += '<div class="section-head"><h2>⭐ 追剧订阅</h2><span>' + subIds.length + ' 部 · 片库有新集会在首页提醒</span></div>' +
         '<div class="sitelist">';
       for(var si=0; si<subIds.length; si++){
         var sid2 = subIds[si], sm2 = findMovie(sid2);
         var stitle = sm2 ? sm2.title : (subMeta[sid2] && subMeta[sid2].title) || sid2;
         var ssub = sm2 ? (sm2.subtitle || '') : '本机订阅条目（不在当前片单）';
         var supd = subMeta[sid2] && subMeta[sid2].updated;
+        var supdL = subMeta[sid2] && subMeta[sid2].updLabel;
         html += '<div class="siteitem"><div class="siteico" style="background:' + esc((sm2 && sm2.color) || '#3B456B') + '">' + esc(String(stitle).slice(0,1)) + '</div>' +
-          '<div class="sitemeta"><div class="n">' + esc(stitle) + (supd ? ' <span style="color:#FFD166;font-size:11px">· 快照有更新</span>' : '') + '</div><div class="u">' + esc(ssub) + '</div></div>' +
+          '<div class="sitemeta"><div class="n">' + esc(stitle) + (supdL ? ' <span style="color:#FFD166;font-size:11px">· ' + esc(supdL) + '</span>' : (supd ? ' <span style="color:#FFD166;font-size:11px">· 快照有更新</span>' : '')) + '</div><div class="u">' + esc(ssub) + '</div></div>' +
           '<button class="mini" data-act="watchsub-del" data-id="' + esc(sid2) + '" title="取消订阅">✕</button>' +
           (sm2 ? '<button class="siteopen" data-act="play" data-id="' + esc(sid2) + '">▶ 播放</button>' : '') + '</div>';
       }
@@ -2622,6 +2698,7 @@ if(MOVIES.length){
         '<input id="hubUrl" class="u" type="text" placeholder="http://192.168.1.10:8890" autocomplete="off" value="' + esc((function(){ var _h = ''; try { _h = getStore('kh_hub_url', '') || localStorage.getItem('khHub') || ''; } catch (e) {} return _h || (window.KH_HUB || ''); })()) + '">' +
         '<button class="btn-primary" data-act="hub-save">保存</button>' +
         '<button class="btn-ghost" data-act="hub-test">测试连接</button>' +
+          (window.khHubScan && window.khHubScan.supported ? '<button class="btn-ghost" data-act="hub-scan">自动发现</button>' : '') +
       '</div>' +
       '<p class="platnote">当前生效：' + (window.KH_HUB ? esc(String(window.KH_HUB)) : '本机（同源）') + '</p></div>' +
     '<div class="sitebox" id="setMisc"><h3>定时关闭</h3>' +

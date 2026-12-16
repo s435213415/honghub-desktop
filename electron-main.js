@@ -461,12 +461,31 @@ ipcMain.handle('kh:lan-mode', async (e, arg) => {
   return { ok: true, lan: want, host: want ? '0.0.0.0' : '127.0.0.1' };
 });
 
+/* 诊断回传地址：客户机装了公网端点就走公网（能跨网收日志），没配才回本机回环。
+   diagHub 写在 server/public-endpoint.json，打包时 build-client-exe 会校验它必须是 https 正式域名，
+   隧道地址 / 127.0.0.1 一律拒绝入包。
+   2026-12-16 修：这个函数原来被写进了 kh:device-id-set 的处理函数体里，app.whenReady 里调用时
+   作用域里没有它，启动日志一直报「自动回传启动失败：resolveDiagHub is not defined」——
+   客户机的诊断日志其实一直没传上去。挪到模块顶层，两个调用点都能直接用。 */
+function resolveDiagHub() {
+  try {
+    const epPath = path.join(__dirname, 'server', 'public-endpoint.json');
+    const ep = JSON.parse(fs.readFileSync(epPath, 'utf8').replace(/^\uFEFF/, ''));
+    const u = String(ep.diagHub || '').trim();
+    /* 允许两类：① https 正式域名（公网/隧道域）；② http 私有网段（内网部署、客户机同网段）。
+       回环与临时隧道仍然拒绝——那种地址发出去等于发给自己，远程排查会静默失效。 */
+    const usable = /^https:\/\//i.test(u) || /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(u);
+    if (usable && !/127\.0\.0\.1|localhost|trycloudflare/i.test(u)) return u.replace(/\/+$/, '');
+  } catch (e) {}
+  return 'http://127.0.0.1:' + HUB_PORT;
+}
+
 ipcMain.handle('kh:device-id-set', (e, id) => {
   const v = String(id || '').trim().slice(0, 40);
   if (v) {
     pageDeviceId = v;
     /* 1.7.148：设备号变了，回传也跟着换，否则中枢里对不上人 */
-    try { diagLog.startAutoReport({ hub: 'http://127.0.0.1:' + HUB_PORT, deviceId: v }); } catch (e) {}
+    try { diagLog.startAutoReport({ hub: resolveDiagHub(), fallbackHub: 'http://127.0.0.1:' + HUB_PORT, deviceId: v }); } catch (e) {}
   }
   return { ok: true, deviceId: pageDeviceId || 'desktop-main' };
 });
@@ -1903,8 +1922,36 @@ async function pickPort() {
   reusing = false; // 全被占用：仍尝试启动，由错误页给出提示
 }
 
+/* 复用模式下的看守：开机自启是由独立 node 进程跑的中枢，窗口只是复用它。
+   一旦那个进程挂了（或被杀），窗口这边原来会一直白屏——这里补一个探测，连续三次失联就自己接管。 */
+let reuseWatchTimer = null;
+function watchReusedHub() {
+  if (reuseWatchTimer) return;
+  let miss = 0;
+  reuseWatchTimer = setInterval(() => {
+    if (quitting) { clearInterval(reuseWatchTimer); reuseWatchTimer = null; return; }
+    const req = http.get({ host: '127.0.0.1', port: HUB_PORT, path: '/health', timeout: 5000 }, (r) => {
+      r.resume();
+      if (r.statusCode === 200) { miss = 0; } else { miss += 1; }
+      if (miss >= 3) takeOver();
+    });
+    req.on('error', () => { miss += 1; if (miss >= 3) takeOver(); });
+    req.on('timeout', () => { req.destroy(); miss += 1; if (miss >= 3) takeOver(); });
+  }, 20000);
+  function takeOver() {
+    if (!reuseWatchTimer) return;
+    clearInterval(reuseWatchTimer); reuseWatchTimer = null;
+    if (quitting) return;
+    console.log('[服务] 复用的中枢已失联，窗口自行接管启动');
+    reusing = false;
+    restarts = 0;
+    startServer();
+    if (mainWin && !mainWin.isDestroyed()) setTimeout(() => mainWin.reload(), 2500);
+  }
+}
+
 function startServer() {
-  if (reusing) { console.log('[服务] 复用已运行的中枢：' + HUB_PORT); return; }
+  if (reusing) { console.log('[服务] 复用已运行的中枢：' + HUB_PORT); watchReusedHub(); return; }
   // 关键：打包后 process.execPath 是 Electron 的 exe，必须用 ELECTRON_RUN_AS_NODE=1
   // 才能把它当纯 Node 运行 server.js；否则服务起不来，窗口加载 localhost 就会白屏。
   serverProc = spawn(process.execPath, [path.join(__dirname, 'server', 'server.js')], {
@@ -2341,15 +2388,16 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!gotLock) { return; } // 已有实例在跑，本次直接退出
-  /* 1.7.148 · 诊断自动回传：中枢在客户机本机（同一进程组，端口 HUB_PORT），
-     日志包 POST 到回环地址即可，不出公网、不需要账号。
+  /* 1.7.148 · 诊断自动回传：客户机装了公网端点就发公网（开发者能远程看到），
+     否则发本机回环（客户自己看）。公网不通时自动回落本机，两边都不通就进 pending 队列。
      启动 20 秒后先补传上次没送出去的，之后每 10 分钟一轮。 */
   try {
     const started = diagLog.startAutoReport({
-      hub: 'http://127.0.0.1:' + HUB_PORT,
+      hub: resolveDiagHub(),
+      fallbackHub: 'http://127.0.0.1:' + HUB_PORT,
       deviceId: pageDeviceId || 'desktop-main'
     });
-    console.log('[诊断] 自动回传：' + (started ? '已启用' : '未启用（无中枢地址）'));
+    console.log('[诊断] 自动回传：' + (started ? '已启用 → ' + resolveDiagHub() : '未启用（无中枢地址）'));
   } catch (e) {
     try { console.error('[诊断] 自动回传启动失败：' + ((e && e.message) || e)); } catch (e2) {}
   }

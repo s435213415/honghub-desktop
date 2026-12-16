@@ -29,6 +29,19 @@ import hashlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROD_BASE = r'D:\鸿汇影\02_产物'
+# 换机 / 换盘后 02_产物 的落点会变（U 盘备份拷到 D 盘时会多一层目录），按序探测
+PROD_BASE_CANDIDATES = [
+    PROD_BASE,
+    r'D:\USB盘备份_20261211\鸿汇影\02_产物',
+    r'D:\鸿汇影冷备_20261214\02_产物',
+]
+
+
+def prod_base():
+    for p in PROD_BASE_CANDIDATES:
+        if os.path.isdir(p):
+            return p
+    return PROD_BASE
 DELIVERY = r'C:\Users\admin\Desktop\鸿汇影项目\交付\开鸿端'
 
 BAD_IPS = [b'192.168.188.152', b'172.26.48.1', b'192.168.1.5']
@@ -101,9 +114,33 @@ EMPTY_CFG = (json.dumps({"schema": 1, "base": "", "model": "", "timeoutMs": 6000
 
 
 def find_inputs(ver):
-    d = os.environ.get('KH_BUNDLE_SRC') or os.path.join(PROD_BASE, '开发端_v' + ver)
-    panel = os.path.join(d, '鸿汇影运维面板_v%s_开鸿.tar.gz' % ver)
-    src = os.path.join(d, '鸿汇影开发端_v%s_开鸿.tar.gz' % ver)
+    d = os.environ.get('KH_BUNDLE_SRC')
+    if not d:
+        d = os.path.join(prod_base(), '开发端_v' + ver)
+        if not os.path.isdir(d):
+            # 本版还没有分卷骨架目录：退回 02_产物 下最新的 开发端_v*
+            import glob as _glob
+            cands = sorted(_glob.glob(os.path.join(prod_base(), '开发端_v*')))
+            if cands:
+                d = cands[-1]
+
+    def pick(kind):
+        exact = os.path.join(d, '鸿汇影%s_v%s_开鸿.tar.gz' % (kind, ver))
+        if os.path.exists(exact):
+            return exact
+        # 骨架目录里是更早版本的命名时，取同类最新一线分卷（内容会被逐文件刷新成本版）
+        try:
+            names = [f for f in os.listdir(d)
+                     if f.startswith('鸿汇影' + kind + '_v') and f.endswith('_开鸿.tar.gz')]
+        except Exception:
+            names = []
+        if names:
+            names.sort()
+            return os.path.join(d, names[-1])
+        return exact
+
+    panel = pick('运维面板')
+    src = pick('开发端')
     for p in (panel, src):
         if not os.path.exists(p):
             sys.exit('[错误] 缺少上一版分卷：%s\n       换目录用 KH_BUNDLE_SRC=' % p)

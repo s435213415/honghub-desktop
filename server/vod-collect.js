@@ -71,20 +71,59 @@ function argVal(name, def) {
 }
 
 async function getText(url, timeout) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  return await res.text();
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.text();
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 500 + attempt * 700));
+    }
+  }
+  throw lastErr;
 }
 
 async function getHead(url, timeout) {
   const isM3u8 = /\.m3u8(\?|$)/i.test(url);
-  const res = await fetch(url, {
-    headers: isM3u8 ? { 'User-Agent': UA } : { 'User-Agent': UA, Range: 'bytes=0-4095' },
-    signal: AbortSignal.timeout(timeout || 8000),
-    redirect: 'follow'
-  });
-  const buf = Buffer.from(await res.arrayBuffer());
-  return { status: res.status, buf, isM3u8 };
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: isM3u8 ? { 'User-Agent': UA } : { 'User-Agent': UA, Range: 'bytes=0-4095' },
+        signal: AbortSignal.timeout(timeout || 8000),
+        redirect: 'follow'
+      });
+      const buf = Buffer.from(await res.arrayBuffer());
+      const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+      return { status: res.status, buf, isM3u8, contentType, finalUrl: res.url || url };
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 1) await new Promise((r) => setTimeout(r, 600));
+    }
+  }
+  throw lastErr;
+}
+
+/* 1.7.155：share/播放网页里常内嵌真实 m3u8（const url = "/xxx/index.m3u8?sign=…"），
+   探活时顺手提取，能把「网页入口」升级成能直接播的 HLS。 */
+function extractM3u8FromHtml(html, baseUrl) {
+  const s = String(html || '');
+  const pats = [
+    /(?:const|let|var)\s+url\s*=\s*["']([^"']+\.m3u8[^"']*)["']/i,
+    /["']([^"']+\.m3u8(?:\?[^"']*)?)["']/i,
+    /(https?:\/\/[^\s"'<>\\]+\.m3u8(?:\?[^\s"'<>\\]*)?)/i
+  ];
+  for (const re of pats) {
+    const m = re.exec(s);
+    if (!m) continue;
+    let u = String(m[1] || '').trim();
+    if (!u) continue;
+    try { u = new URL(u, baseUrl).href; } catch (e) { continue; }
+    if (/^https?:\/\//i.test(u)) return u;
+  }
+  return '';
 }
 
 /* ---------------- 采集站（苹果CMS v10 JSON） ---------------- */
@@ -187,7 +226,7 @@ function normalizeSrcUrl(u) {
 }
 
 async function probeOne(url, timeout) {  try {
-    const { status, buf, isM3u8 } = await getHead(url, timeout);
+    const { status, buf, isM3u8, contentType: ctypeIn } = await getHead(url, timeout);
     if (status !== 200 && status !== 206) return { ok: false, why: 'HTTP ' + status };
     if (!buf.length) return { ok: false, why: '空响应' };
     if (isM3u8) {
@@ -254,7 +293,23 @@ async function probeOne(url, timeout) {  try {
       }
       return { ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : '') };
     }
-    return { ok: true, why: 'mp4' };
+    /* 1.7.155：以前非 m3u8 只看 HTTP 200 就标成 mp4，293 条 share 网页因此混进「视频」。
+       现在按 Content-Type / 文件头判定；遇到网页先抠里面的 m3u8 升级，抠不到就拒收。 */
+    const ctype = String(ctypeIn || '').toLowerCase();
+    const head = buf.slice(0, 64).toString('utf8').trimStart().toLowerCase();
+    const looksHtml = /text\/html|application\/xhtml/i.test(ctype) || head.indexOf('<!doctype') === 0 || head.indexOf('<html') === 0 || head.indexOf('<head') === 0;
+    if (looksHtml) {
+      const inner = extractM3u8FromHtml(buf.toString('utf8'), url);
+      if (!inner || inner === url) return { ok: false, why: '网页非视频直链' };
+      const sub = await probeOne(inner, timeout);
+      return sub.ok ? { ok: true, why: '网页→' + sub.why, resolvedUrl: inner } : { ok: false, why: '网页内直链不可用：' + sub.why };
+    }
+    if (/^(image|text|application\/(json|javascript|xml))/i.test(ctype)) return { ok: false, why: '不是视频：' + ctype.slice(0, 30) };
+    const isMp4Magic = buf.length >= 12 && (buf.slice(4, 8).toString('latin1') === 'ftyp' || buf.slice(0, 4).toString('hex') === '1a45dfa3' || buf.slice(0, 3).toString('latin1') === 'FLV');
+    const okType = /^(video|audio)\//i.test(ctype) || /octet-stream/i.test(ctype) || isMp4Magic;
+    const okExt = /\.(mp4|m4v|webm|mov|flv|mkv|ts)(\?|#|$)/i.test(url);
+    if (!okType && !okExt) return { ok: false, why: '非视频内容（' + (ctype || '未知类型') + '）' };
+    return { ok: true, why: /\.(mp4|m4v|mov)(\?|#|$)/i.test(url) ? 'mp4' : 'video' };
   } catch (e) {
     return { ok: false, why: String((e && e.message) || e).slice(0, 40) };
   }
@@ -269,7 +324,9 @@ async function probeItem(c, timeout) {
   for (let i = 0; i < urls.length; i++) {
     const pr = await probeOne(urls[i], timeout);
     if (pr.ok) {
-      if (i > 0) c.urls = [urls[i]].concat(urls.filter((u) => u !== urls[i]));
+      /* 1.7.155：网页入口抠出了真实 m3u8，就用直链替换原网页地址 */
+      if (pr.resolvedUrl) { urls[i] = pr.resolvedUrl; c.urls = urls.slice(); }
+      if (i > 0) c.urls = [urls[i]].concat(urls.filter((u) => u !== urls[i] && u !== pr.resolvedUrl));
       return { ok: true, why: pr.why, url: urls[i] };
     }
     if (i === 0) firstWhy = pr.why;
@@ -556,7 +613,7 @@ async function run(opt) {
   return report;
 }
 
-module.exports = { run, probeOne, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
+module.exports = { run, probeOne, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

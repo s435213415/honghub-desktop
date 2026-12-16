@@ -27,7 +27,10 @@ els.main.addEventListener('wheel', function(e){
     if(max > 2){ e.preventDefault(); row.scrollLeft += e.deltaY; }
   }
 }, {passive:false});
-els.main.addEventListener('click', function(e){  var node = e.target.closest('[data-act]');
+/* 动作分发（data-act）：抽成具名函数，好让播放层也挂同一套。
+   1.7.151 修：#playerLayer 是 #main 的兄弟节点，以前只挂在 #main 上，
+   于是播放页右栏「播放工具」（片头片尾 / 缓冲 / 字幕偏移）的按钮点了没反应。 */
+function khActClick(e){  var node = e.target.closest('[data-act]');
   if(!node) return;
   var act = node.getAttribute('data-act');
   var idx;
@@ -75,8 +78,14 @@ els.main.addEventListener('keydown', function(e){
     else toast('这个频道已不在内置列表里');
   } else if(act === 'autonext-now'){
     var _nn = findMovie(state.pendingNext);
+    var _fq = !!state.pendingFromQueue;
+    if(_fq && state.movie){ var _wl = getWatchLater(); var _wi = _wl.indexOf(state.movie.id); if(_wi >= 0){ _wl.splice(_wi, 1); setStore('kh_watchlater', _wl); } }
     khCancelAutoNext(false);
     if(_nn) openPlayer(_nn);
+  } else if(act === 'rec-play'){
+    var _rm = findMovie(node.getAttribute('data-id'));
+    khCancelAutoNext(true);
+    if(_rm) openPlayer(_rm);
   } else if(act === 'autonext-cancel'){
     khCancelAutoNext(true);
     toast('已取消自动播放');
@@ -85,9 +94,14 @@ els.main.addEventListener('keydown', function(e){
   } else if(act === 'cat'){
     state.category = node.getAttribute('data-cat'); state.gridShown = 0; render();
   } else if(act === 'grid-more'){
-    /* 1.7.143：分类页分批渲染，每次多铺一屏（120 张） */
-    state.gridShown = (state.gridShown > 0 ? state.gridShown : 120) + 120; render();
+    /* 1.7.152：中枢分页模式下向中枢要下一页（回来自动重绘）；离线/旧模式仍按本地分批多铺 120 张 */
+    if(typeof khLibMore === 'function' && khLibMore()){ toast('正在加载下一页…'); render(); }
+    else {
+      state.gridShown = (state.gridShown > 0 ? state.gridShown : 120) + 120; render();
+    }
     try{ var _gm = document.querySelector('[data-act="grid-more"]'); if(_gm && _gm.scrollIntoView) _gm.scrollIntoView({ block: 'center' }); }catch(e){}
+  } else if(act === 'search-more'){
+    if(typeof khSearchMore === 'function' && khSearchMore()){ toast('正在加载更多结果…'); render(); }
   } else if(act === 'search-cat'){
     state.searchCat = node.getAttribute('data-cat') || ''; render();
   } else if(act === 'shot-log'){
@@ -184,8 +198,13 @@ els.main.addEventListener('keydown', function(e){
     setStore('kh_watchlist', slist);
     var smovie = findMovie(sid);
     if(smovie) syncWatchSub('remove', smovie);
+    if(typeof KH_VOD_UPD !== 'undefined') KH_VOD_UPD.items = (KH_VOD_UPD.items || []).filter(function(x){ return x.id !== sid; });
     toast('已取消追剧订阅');
     render();
+  } else if(act === 'vodupd-dismiss'){
+    khVodUpdatesDismiss(node.getAttribute('data-id'), false);
+  } else if(act === 'vodupd-open'){
+    khVodUpdatesDismiss(node.getAttribute('data-id'), true);
   } else if(act === 'site-group-filter'){
     state.siteGrp = node.getAttribute('data-g') || '全部';
     render();
@@ -299,6 +318,23 @@ els.main.addEventListener('keydown', function(e){
       .then(function(r){ return r.json(); })
       .then(function(d){ toast('连上了：版本 ' + ((d && d.release && d.release.latest && d.release.latest.versionName) || '未知')); })
       .catch(function(e){ toast('连不上：' + (e && e.message || e) + '（检查地址、端口与口令）'); });
+  } else if(act === 'hub-scan'){
+    /* 局域网自动发现：原生侧 UDP 广播问一句，中枢答自己的地址。
+       填进输入框并直接写库，省掉「去哪查 IP」这一步。 */
+    if(!window.khHubScan || !window.khHubScan.supported){ toast('这台设备不支持自动发现（只有开鸿设备能扫局域网）'); return; }
+    toast('正在局域网里找中枢…');
+    window.khHubScan.scan(2200).then(function(r){
+      if(!r || !r.ok || !r.hubs || !r.hubs.length){ toast((r && r.reason) || '没找到中枢'); return; }
+      var h = r.hubs[0];
+      var u = (h.urls && h.urls[0]) || '';
+      if(!u){ toast('找到了中枢，但没有可用地址'); return; }
+      var el = document.getElementById('hubUrl');
+      if(el){ el.value = u; }
+      setStore('kh_hub_url', u);
+      try{ localStorage.setItem('khHub', u); }catch(e){}
+      var more = r.hubs.length > 1 ? ('（另有 ' + (r.hubs.length - 1) + ' 个）') : '';
+      toast('找到「' + (h.name || '中枢') + '」v' + (h.ver || '?') + '：' + u + more + '，已填好，重启页面生效');
+    }, function(e){ toast('发现失败：' + ((e && e.message) || e)); });
   } else if(act === 'queue-retry'){
     var qr = getStore('khQueueLog', []) || [];
     var idx = parseInt(node.getAttribute('data-index'), 10);
@@ -494,6 +530,11 @@ els.main.addEventListener('keydown', function(e){
     var dd = Number(node.getAttribute('data-d')) || 0;
     var nv = (dd === 0) ? 0 : Math.round((khSubOffset() + dd) * 10) / 10;
     setStore('kh_sub_offset', nv); toast('字幕偏移 ' + (nv >= 0 ? '+' : '') + nv.toFixed(1) + 's');
+    if(state.movie) renderPlayerAside(state.movie);
+  } else if(act === 'buf-sec'){
+    var bv = Number(node.getAttribute('data-v')) || 0;
+    setStore('kh_buf_sec', bv);
+    toast(bv ? ('缓冲调到 ' + bv + 's，重开当前片生效') : '缓冲回到自动（按内存档位）');
     if(state.movie) renderPlayerAside(state.movie);
   } else if(act === 'proxy-save'){
     khSaveProxy();
@@ -734,7 +775,10 @@ els.main.addEventListener('keydown', function(e){
     if(!/^https?:\/\//i.test(surl)){ toast('请填入 http(s) 开头的网站网址'); return; }
     openSite(surl);
   }
-});
+}
+els.main.addEventListener('click', khActClick);
+/* 播放层同样挂一份，播放页右栏的播放工具按钮才点得动 */
+try{ if(els.player) els.player.addEventListener('click', khActClick); }catch(e){}
 els.nav.addEventListener('click', function(e){
   var b = e.target.closest('button[data-view]');
   if(!b) return;
@@ -947,6 +991,7 @@ document.querySelector('.player-ctrl').addEventListener('click', function(e){
   else if(c === 'openfile') khOpenLocalVideo();
   else if(c === 'live-prev') switchLive(-1);
   else if(c === 'live-next') switchLive(1);
+  else if(c === 'live-jump') khLiveJumpPanel();   /* 1.7.153 借鉴 #44 快速切台 */
   else if(c === 'live-fav') toggleLiveFav(state.movie && state.movie.live ? state.movie.channel.id : '');
   else if(c === 'live-list') closePlayer();
 });
@@ -1038,7 +1083,12 @@ document.addEventListener('keydown', function(e){
     }
     else if(k === 'm' || k === 'M'){ e.preventDefault(); toggleMute(); }
     else if(k === 'f' || k === 'F'){ e.preventDefault(); toggleFullscreen(); }
-    else if(/^[0-9]$/.test(k)){ e.preventDefault(); seekToPct(parseInt(k, 10) / 10); }
+    else if(/^[0-9]$/.test(k)){
+      e.preventDefault();
+      if(state.movie && state.movie.live) khLiveTuneDigit(k);   /* 直播：按频道号切台 */
+      else seekToPct(parseInt(k, 10) / 10);
+    }
+    else if((k === 'g' || k === 'G') && state.movie && state.movie.live){ e.preventDefault(); khLiveJumpPanel(); }
     return;
   }
   if(!typing && khGridNav(e)) return;
@@ -1198,39 +1248,103 @@ els.video.addEventListener('timeupdate', function(){
     else if(sk.outro && d && (d - t) <= sk.outro && (d - t) > 0.2){ els.video.currentTime = d; }
   }catch(e){}
 });
-/* 1.7.90 自动下一部（清单 #29）：只在播完时提示，5 秒后自动播；随时可取消 */
+/* 1.7.153 借鉴 #15 看完的人也看：纯本地按观看历史的分类偏好 + 同类/同标签 + 评分挑 4 部，不造假数据 */
+function khEndRecommend(cur){
+  if(!cur || cur.live || cur.custom) return [];
+  /* 候选池 = 本机片单 + 分页/搜索按需登记过的条目（KH_LIB_BYID），库再大也有得推 */
+  var pool = allMovies().slice(), seen = {};
+  pool.forEach(function(m){ if(m) seen[m.id] = 1; });
+  try{
+    var byid = window.KH_LIB_BYID || {};
+    Object.keys(byid).forEach(function(k){
+      var it = byid[k];
+      if(it && !seen[it.id] && !it.live && !it.custom){ seen[it.id] = 1; pool.push(it); }
+    });
+  }catch(e){}
+  pool = pool.filter(function(m){ return m && !m.live && !m.custom && m.id !== cur.id; });
+  var histAll = getHistory();
+  var hist = histAll.slice(0, 30), catScore = {};
+  hist.forEach(function(id){ var hm = findMovie(id); if(hm && hm.category) catScore[hm.category] = (catScore[hm.category] || 0) + 1; });
+  var curTags = (cur.tags || []).map(function(t){ return String(t).toLowerCase(); });
+  var scored = pool.map(function(m){
+    var s = 0;
+    if(m.category && m.category === cur.category) s += 3;
+    if(m.category && catScore[m.category]) s += Math.min(2, catScore[m.category] * 0.5);
+    if(curTags.length){
+      var mt = (m.tags || []).map(function(t){ return String(t).toLowerCase(); });
+      var shared = 0; curTags.forEach(function(t){ if(mt.indexOf(t) >= 0) shared++; });
+      s += Math.min(2, shared);
+    }
+    if(histAll.indexOf(m.id) >= 0) s += 0.5;
+    s += (Number(m.rating) || 0) * 0.2;
+    return { m: m, s: s };
+  }).filter(function(x){ return x.s > 0.5; }).sort(function(a, b){ return b.s - a.s; });
+  return scored.slice(0, 4).map(function(x){ return x.m; });
+}
+function khEndRecHtml(cur){
+  var recs = [];
+  try{ recs = khEndRecommend(cur); }catch(e){ recs = []; }
+  if(!recs.length) return '';
+  return '<div style="margin-top:8px;font-size:12px;color:#9AA6C4">看完《' + esc(cur.title) + '》的人也看（按你的观看历史 · 同类优先）：</div>' +
+    '<div style="margin-top:4px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap">' +
+    recs.map(function(r){ return '<button class="cbtn" data-act="rec-play" data-id="' + esc(r.id) + '">▶ ' + esc(r.title) + '</button>'; }).join('') + '</div>';
+}
+/* 1.7.90 自动下一部（清单 #29）：只在播完时提示，5 秒后自动播；随时可取消
+   1.7.153 借鉴 #23 待看队列：当前片在「稍后再看」里时，优先接队列里的下一部，并把它从队列里划掉 */
 var khAutoNextTimer = null;
 function khCancelAutoNext(clearMsg){
   if(khAutoNextTimer){ clearInterval(khAutoNextTimer); khAutoNextTimer = null; }
-  state.pendingNext = '';
+  state.pendingNext = ''; state.pendingFromQueue = false;
   if(clearMsg){ try{ els.msg.textContent = ''; }catch(e){} }
+}
+function khConsumeQueueCur(){
+  var cur = state.movie; if(!cur) return;
+  var wl = getWatchLater(); var i = wl.indexOf(cur.id);
+  if(i >= 0){ wl.splice(i, 1); setStore('kh_watchlater', wl); }
 }
 function khAutoNext(cur){
   if(!cur || cur.live) return;
   if(cur.custom && !cur.lib) return;
   var on = 0;
   try{ on = khPref().autoNext; }catch(e){}
-  if(!on) return;
-  var pool = allMovies();
-  var next = null;
-  /* 1.7.111-B 媒体库连播：同目录（剧季）内按文件名顺序取下一集 */
-  if(cur.lib && cur.group){
-    var sib = pool.filter(function(m){ return m.lib && m.group === cur.group; })
-      .sort(function(a,b){ return String(a.title).localeCompare(String(b.title), 'zh'); });
-    for(var i=0;i<sib.length;i++){ if(sib[i].id === cur.id && sib[i+1]){ next = sib[i+1]; break; } }
+  var next = null, fromQueue = false;
+  /* 待看队列优先：当前片在队列里 → 接队列里的下一部（不管自动下一部开没开） */
+  var wlQ = getWatchLater();
+  if(wlQ.length){
+    var qi = wlQ.indexOf(cur.id);
+    if(qi >= 0){
+      for(var q = 1; q < wlQ.length; q++){
+        var cid = wlQ[(qi + q) % wlQ.length];
+        if(cid === cur.id) continue;
+        var cm = findMovie(cid);
+        if(cm){ next = cm; fromQueue = true; break; }
+      }
+    }
   }
-  /* 候选挑选在 KHPREF.pickNext：同系列优先，其次同分类；不碰直播与自定义网址 */
-  if(!next){ try{
-    next = (window.KHPREF && window.KHPREF.pickNext) ? window.KHPREF.pickNext(cur, pool) : null;
-  }catch(eN){} }
+  if(!next){
+    if(!on) return;
+    var pool = allMovies();
+    /* 1.7.111-B 媒体库连播：同目录（剧季）内按文件名顺序取下一集 */
+    if(cur.lib && cur.group){
+      var sib = pool.filter(function(m){ return m.lib && m.group === cur.group; })
+        .sort(function(a,b){ return String(a.title).localeCompare(String(b.title), 'zh'); });
+      for(var i=0;i<sib.length;i++){ if(sib[i].id === cur.id && sib[i+1]){ next = sib[i+1]; break; } }
+    }
+    /* 候选挑选在 KHPREF.pickNext：同系列优先，其次同分类；不碰直播与自定义网址 */
+    if(!next){ try{
+      next = (window.KHPREF && window.KHPREF.pickNext) ? window.KHPREF.pickNext(cur, pool) : null;
+    }catch(eN){} }
+  }
   if(!next) return;
   state.pendingNext = next.id;
+  state.pendingFromQueue = fromQueue;
+  var recHtml = (typeof khEndRecHtml === 'function') ? khEndRecHtml(cur) : '';
   var left = 5;
   var paint = function(){
     try{
-      els.msg.innerHTML = '播放结束 · ' + (left > 0 ? left + ' 秒后播放「' + esc(next.title) + '」' : '正在接「' + esc(next.title) + '」') +
+      els.msg.innerHTML = '播放结束 · ' + (fromQueue ? '待看队列 · ' : '') + (left > 0 ? left + ' 秒后播放「' + esc(next.title) + '」' : '正在接「' + esc(next.title) + '」') +
         ' <button class="cbtn" data-act="autonext-now">▶ 立即播放</button>' +
-        ' <button class="cbtn" data-act="autonext-cancel">取消</button>';
+        ' <button class="cbtn" data-act="autonext-cancel">取消</button>' + recHtml;
     }catch(e){}
   };
   paint();
@@ -1239,7 +1353,8 @@ function khAutoNext(cur){
     if(left <= 0){
       clearInterval(khAutoNextTimer); khAutoNextTimer = null;
       var nm = findMovie(state.pendingNext);
-      state.pendingNext = '';
+      if(fromQueue) khConsumeQueueCur();
+      state.pendingNext = ''; state.pendingFromQueue = false;
       if(nm) openPlayer(nm);
       return;
     }
@@ -1254,7 +1369,7 @@ els.video.addEventListener('ended', function(){
     return;
   }
   var p = getProgress(); delete p[state.movie.id]; setStore('kh_prog', p);
-  els.msg.textContent = '播放结束';
+  els.msg.innerHTML = '播放结束' + khEndRecHtml(state.movie);
   syncPlayBtn();
   try{ khAutoNext(state.movie); }catch(e){}
 });
@@ -1344,7 +1459,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000263;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000269;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1363,7 +1478,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.149')
+  || (window.KH_VERSION_NAME || '1.7.155')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1533,10 +1648,63 @@ function khOpenAdmin() {
     return false;
   }
 }
+/* 1.7.154 开发端一键体检：版本 / 端口 / hdc / 安装包 / 签名 / 缓存 / 磁盘，一屏看完 */
+function khOpenHealthCheck() {
+  try {
+    var old = document.getElementById('khHealthOverlay');
+    if (old) { try { old.remove(); } catch (e) {} }
+    var box = document.createElement('div');
+    box.id = 'khHealthOverlay';
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(6,10,20,.78);display:flex;align-items:center;justify-content:center;padding:16px';
+    box.innerHTML = '<div style="width:min(720px,96vw);max-height:88vh;overflow:auto;background:#101A2E;color:#E8EEF9;border:1px solid rgba(120,160,255,.35);border-radius:16px;padding:16px 18px;box-shadow:0 18px 60px rgba(0,0,0,.5)">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+      '<b style="font-size:17px">🩺 开发端一键体检</b>' +
+      '<span id="khHealthClose" style="cursor:pointer;font-size:20px;color:#9AA6C4;padding:0 6px">✕</span></div>' +
+      '<div id="khHealthBody" style="font-size:13px;line-height:1.7;color:#B9C6DC">正在检查（约 2 秒）…</div></div>';
+    document.body.appendChild(box);
+    var close = function () { try { box.remove(); } catch (e) {} };
+    box.addEventListener('click', function (ev) { if (ev.target === box) close(); });
+    var cb = document.getElementById('khHealthClose'); if (cb) cb.onclick = close;
+    khFetch('/api/health-check', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var body = document.getElementById('khHealthBody');
+      if (!body) return;
+      if (!d || !d.checks) { body.innerHTML = '读取失败：' + esc((d && d.error) || '中枢没有返回体检结果'); return; }
+      var html = '<div style="margin-bottom:10px;color:' + (d.ok ? '#7BE0A6' : '#FF9A8A') + ';font-weight:700">' + esc(d.text || (d.ok ? '全部通过' : '有异常')) + '</div>';
+      (d.checks || []).forEach(function (c) {
+        var icon = c.ok ? (c.warn ? '⚠️' : '✅') : '❌';
+        var color = !c.ok ? '#FF9A8A' : (c.warn ? '#FFD48A' : '#7BE0A6');
+        html += '<div style="display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)">' +
+          '<span style="flex:0 0 22px">' + icon + '</span>' +
+          '<span style="flex:0 0 128px;font-weight:700;color:' + color + '">' + esc(c.name) + '</span>' +
+          '<span style="flex:1;color:#C8D3E6;word-break:break-all">' + esc(c.detail) + '</span></div>';
+      });
+      html += '<div style="margin-top:10px;color:#8A9AB8;font-size:12px">检查时间：' + esc(new Date(d.at || Date.now()).toLocaleString('zh-CN', { hour12: false })) + '　·　缓存偏大时可到运维面板执行日志清理（自动清理每 6 小时也会跑一次）</div>';
+      body.innerHTML = html;
+    }).catch(function (e) {
+      var body = document.getElementById('khHealthBody');
+      if (body) body.innerHTML = '读取失败：' + esc(e && e.message || e);
+    });
+    return true;
+  } catch (e) {
+    toast('打开一键体检失败：' + (e && e.message ? e.message : '未知原因'));
+    return false;
+  }
+}
 /* KH_DEVUI_END */
 
 function khRenderTools() {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不渲染扩展工具面板 */
+  /* 1.7.151：播放页右栏有「播放工具」（缓冲 / 字幕偏移 / 片头片尾），
+     这个 fixed 浮层正好盖在它上面，按钮点不到。播放期间整体收起，
+     退出播放再画回来——这也是为什么检查要放在渲染之前，别被后面的重画顶回来。 */
+  try {
+    var pl = document.getElementById('playerLayer');
+    if (pl && pl.classList.contains('show')) {
+      var px = document.getElementById('khToolsPanel');
+      if (px) px.style.display = 'none';
+      return;
+    }
+  } catch (e) {}
   try {
     var p = document.getElementById('khToolsPanel');
     if (!p) { p = document.createElement('div'); p.id = 'khToolsPanel'; document.body.appendChild(p); }
@@ -1568,8 +1736,10 @@ function khRenderTools() {
       ' · 自动优化修复后同步更新</div>';
     var adminRow = '';
     /* KH_DEVUI_START */
-    adminRow = '<div style="margin:0 0 10px"><button id="khOpenAdminBtn" style="width:100%;border:0;border-radius:10px;' +
-      'padding:9px 12px;background:#2E86C1;color:#fff;font-weight:700;cursor:pointer">🛠 运维面板（审计 / 灰度 / 冒烟 / 告警）</button></div>';
+    adminRow = '<div style="margin:0 0 8px"><button id="khOpenAdminBtn" style="width:100%;border:0;border-radius:10px;' +
+      'padding:9px 12px;background:#2E86C1;color:#fff;font-weight:700;cursor:pointer">🛠 运维面板（审计 / 灰度 / 冒烟 / 告警）</button></div>' +
+      '<div style="margin:0 0 10px"><button id="khHealthBtn" style="width:100%;border:0;border-radius:10px;' +
+      'padding:9px 12px;background:#239B7A;color:#fff;font-weight:700;cursor:pointer">🩺 一键体检（版本 / 端口 / hdc / 签名 / 磁盘）</button></div>';
     /* KH_DEVUI_END */
     p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">🧩 扩展工具（免重装在线新增）</div>' + vTip + dTip + osTip + adminRow + items +
       '<div style="text-align:right;margin-top:6px"><span id="khToolsManage" style="color:#7FA8FF;cursor:pointer;margin-right:10px">功能管理</span><span id="khToolsClose" style="color:#9AA6C4;cursor:pointer">收起</span></div>';
@@ -1584,6 +1754,10 @@ function khRenderTools() {
     }
     var ab = document.getElementById('khOpenAdminBtn');
     if (ab && typeof khOpenAdmin === 'function') ab.onclick = function () { khOpenAdmin(); };
+    /* KH_DEVUI_START */
+    var hb = document.getElementById('khHealthBtn');
+    if (hb && typeof khOpenHealthCheck === 'function') hb.onclick = function () { khOpenHealthCheck(); };
+    /* KH_DEVUI_END */
     var close = document.getElementById('khToolsClose');
     if (close) close.onclick = function () { p.style.display = 'none'; };
     Array.prototype.forEach.call(p.querySelectorAll('button[data-fid]'), function (b) {
@@ -1882,7 +2056,7 @@ function khApplyDisplay(){
 /* 恢复默认设置：只还原设置项；收藏/历史/稍后再看/自添加片源/口令/自建直播不动
    1.7.83：补上代理（此前「恢复默认」不会清掉手动代理，表现为重置了却还是走代理） */
 function khResetSettings(){
-  ['kh_hub_url','khHub','kh_sleep_min','kh_font_scale','kh_rate','kh_vol','kh_mute','kh_quality','kh_auto_update','kh_theme','kh_night','kh_senior','kh_update_tried','khDismissedVer','kh_pinned_version','kh_sub_style','kh_upgrade_attempt','kh_channel','kh_channel_pick','kh_promo','kh_autostart','kh_compat_mode','kh_loudness_eq','kh_fit','kh_proxy'].forEach(function(k){
+  ['kh_hub_url','khHub','kh_sleep_min','kh_font_scale','kh_rate','kh_vol','kh_mute','kh_quality','kh_auto_update','kh_theme','kh_night','kh_senior','kh_update_tried','khDismissedVer','kh_pinned_version','kh_sub_style','kh_upgrade_attempt','kh_channel','kh_channel_pick','kh_promo','kh_autostart','kh_compat_mode','kh_loudness_eq','kh_fit','kh_proxy','kh_buf_sec','kh_sub_offset'].forEach(function(k){
     try{ localStorage.removeItem(k); }catch(e){}
   });
   /* 代理回「跟随系统」：只删偏好不够，主进程里的会话代理还在，必须重新下发 */
@@ -3453,36 +3627,94 @@ function khSuggestPanel(){
   }
   return box;
 }
+/* 1.7.153 借鉴 #16：热词 + 全部片库联想 */
+var KH_SG_HOT = { at: 0, list: [] };
+var KH_SG_REM = { q: '', items: [], timer: null };
+function khSuggestHotLoad(){
+  if(Date.now() - KH_SG_HOT.at < 10 * 60 * 1000) return;
+  var base = '';
+  try{ base = (typeof khVodHubBase === 'function' ? khVodHubBase() : ''); }catch(e){}
+  if(!base) return;
+  KH_SG_HOT.at = Date.now();
+  fetch(base + '/api/search/hot?n=8', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !Array.isArray(d.hot)) return;
+    KH_SG_HOT.list = d.hot.map(function(x){ return typeof x === 'string' ? x : x.kw; }).filter(Boolean).slice(0, 8);
+    if(els.search && document.activeElement === els.search && !String(els.search.value || '').trim()) khSuggestRender();
+  }).catch(function(){ KH_SG_HOT.at = 0; });
+}
+function khSuggestRemote(q){
+  if(typeof khLibAvailable !== 'function' || !khLibAvailable()) return;
+  if(q === KH_SG_REM.q) return;
+  KH_SG_REM.q = q; KH_SG_REM.items = [];
+  KH_SG_REM.timer && clearTimeout(KH_SG_REM.timer);
+  KH_SG_REM.timer = setTimeout(function(){
+    var base = khVodHubBase();
+    khVodPageFetch({ offset: 0, limit: 10, q: q }).then(function(d){
+      if(KH_SG_REM.q !== q) return;
+      if(String(els.search && els.search.value || '').trim().toLowerCase() !== q) return;
+      var arr = Array.isArray(d && d.resources) ? d.resources : [];
+      var out = [];
+      for(var i=0;i<arr.length;i++){
+        var it = khHubResToItem(arr[i], base);
+        if(!it) continue;
+        KH_LIB_BYID[it.id] = it;
+        out.push({ label: it.title, kw: it.title, kind: 'movie', id: it.id,
+          meta: ((it.year ? it.year + ' · ' : '') + (it.category || '') + ' · 全库') });
+      }
+      KH_SG_REM.items = out;
+      if(els.search && document.activeElement === els.search) khSuggestRender();
+    }).catch(function(){});
+  }, 220);
+}
 function khSuggestRender(){
   var box = khSuggestPanel();
-  var q = String(els.search && els.search.value || '').trim().toLowerCase();
+  var raw = String(els.search && els.search.value || '').trim();
+  var q = raw.toLowerCase();
   var items = [];
   if(!q){
     /* 1.7.91 #53：儿童模式下不展示任何历史搜索词（家长记录不出现在小孩手里） */
     if(typeof khKidOn === 'function' && khKidOn()){ box.style.display = 'none'; return; }
     var hist = khSearchHistGet();
-    if(!hist.length){ box.style.display = 'none'; return; }
     items = hist.slice(0, 8).map(function(h){ return { label: h, kw: h, kind: 'hist' }; });
+    khSuggestHotLoad();
+    var hot = KH_SG_HOT.list || [];
+    for(var hi=0; hi<hot.length && items.length<12; hi++){
+      if(hist.indexOf(hot[hi]) >= 0) continue;
+      items.push({ label: hot[hi], kw: hot[hi], kind: 'hot', meta: '热搜' });
+    }
   } else {
     var all = allMovies();
-    var cands = [];
-    for(var i=0;i<all.length && cands.length<8;i++){
+    var cands = [], seen = {};
+    for(var i=0;i<all.length && cands.length<6;i++){
       var m = all[i];
-      var hay = (m.title + ' ' + m.subtitle + ' ' + m.cast + ' ' + m.tags.join(' ')).toLowerCase();
+      var hay = (m.title + ' ' + (m.subtitle || '') + ' ' + (m.cast || '') + ' ' + (m.tags || []).join(' ')).toLowerCase();
       if(hay.indexOf(q) >= 0 || (/^[a-z]{1,}$/.test(q) && pyInitials(m.title).indexOf(q) === 0)){
+        var k0 = String(m.title || '').toLowerCase();
+        if(seen[k0]) continue; seen[k0] = 1;
         cands.push({ label: m.title, kw: m.title, kind: 'movie', id: m.id, meta: m.year + ' · ' + m.category });
       }
     }
+    khSuggestRemote(q);
+    if(KH_SG_REM.q === q && KH_SG_REM.items && KH_SG_REM.items.length){
+      for(var ri=0; ri<KH_SG_REM.items.length && cands.length<10; ri++){
+        var rr = KH_SG_REM.items[ri];
+        var rk = String(rr.label || '').toLowerCase();
+        if(!rk || seen[rk]) continue;
+        seen[rk] = 1; cands.push(rr);
+      }
+    }
+    cands.push({ label: '搜索全部片库「' + raw + '」', kw: raw, kind: 'more', meta: (KH_SG_REM.q === q && KH_SG_REM.items && KH_SG_REM.items.length) ? '' : '搜索' });
     items = cands;
   }
   if(!items.length){ state.sgItems = []; box.style.display = 'none'; return; }
   state.sgItems = items;
   if(state.sgIndex < 0 || state.sgIndex >= items.length) state.sgIndex = 0;
-  var head = (!q && items.length) ? '<div class="sg-clear" data-kh-clearhist>🗑 清空搜索历史</div>' : '';
+  var head = (!q && khSearchHistGet().length) ? '<div class="sg-clear" data-kh-clearhist>🗑 清空搜索历史</div>' : '';
   box.innerHTML = head + items.map(function(it, i){
-    return '<div class="sg-row' + (i === state.sgIndex ? ' sg-on' : '') + '" data-kh-sg="' + esc(it.kw) + '"' + (it.id ? ' data-kh-id="' + esc(it.id) + '"' : '') +
-      '><span>' + (it.kind === 'hist' ? '🕘 ' : '🎬 ') + esc(it.label) + '</span>' +
-      '<span style="color:var(--muted);font-size:12px">' + esc(it.meta || '') + '</span></div>';
+    var ic = it.kind === 'hist' ? '🕘 ' : (it.kind === 'hot' ? '🔥 ' : (it.kind === 'more' ? '🔎 ' : '🎬 '));
+    return '<div class="sg-row' + (i === state.sgIndex ? ' sg-on' : '') + '" data-kh-sg="' + esc(it.kw) + '"' + (it.id ? ' data-kh-id="' + esc(it.id) + '"' : '') + (it.kind === 'more' ? ' data-kh-more="1"' : '') +
+      '><span>' + ic + esc(it.label) + '</span>' +
+      '<span style="color:var(--muted);font-size:12px;margin-left:8px;white-space:nowrap">' + esc(it.meta || '') + '</span></div>';
   }).join('');
   var r = els.search.getBoundingClientRect();
   box.style.left = Math.round(r.left) + 'px';
@@ -3542,7 +3774,11 @@ function khSuggestBind(){
   if(els.search){
     els.search.addEventListener('focus', function(){ setTimeout(khSuggestRender, 60); });
     els.search.addEventListener('blur', function(){ setTimeout(function(){ box.style.display = 'none'; }, 180); });
-    els.search.addEventListener('input', function(){ state.sgIndex = -1; setTimeout(khSuggestRender, 30); });
+    els.search.addEventListener('input', function(){
+      state.sgIndex = -1;
+      if(!String(els.search.value || '').trim()){ KH_SG_REM.q = ''; KH_SG_REM.items = []; }
+      setTimeout(khSuggestRender, 30);
+    });
     els.search.addEventListener('keydown', function(e){
       var visible = box.style.display === 'block' && (state.sgItems || []).length;
       if(e.key === 'ArrowDown' && visible){ e.preventDefault(); khSuggestMove(1); return; }
@@ -3729,6 +3965,23 @@ function khBindSettings(){
     if(!line || !list) return;
     var api = window.khBoot;
     if(!api || typeof api.get !== 'function'){
+      /* 设备端（HAP）没有主进程自检，但有原生解码探测 khDiag.hwdec()。
+         1.7.149 只把这个能力做出来了、没接到任何页面，客户问「我这台能不能硬解」
+         只能靠猜，这里补上结论。 */
+      var hd = window.khDiag;
+      if(hd && typeof hd.hwdec === 'function'){
+        line.textContent = '正在探测解码能力…';
+        Promise.resolve(hd.hwdec()).then(function(r){
+          r = r || {};
+          var v = r.verdict || 'unknown';
+          var label = v === 'hardware' ? '硬件解码可用' : (v === 'system' ? '由系统决定，通常走软解' : '未探明');
+          line.textContent = '解码：' + label + (r.reason ? '（' + r.reason + '）' : '');
+          list.innerHTML = '<div class="platnote">设备端没有本机自检，只给解码结论。画面卡顿时先看这条：走软解会比较吃 CPU。</div>';
+        }, function(){
+          line.textContent = '当前环境没有本机自检，请在 Windows 桌面版查看。';
+        });
+        return;
+      }
       line.textContent = '当前环境（网页 / 鸿蒙端）没有本机自检，请在 Windows 桌面版查看。';
       list.innerHTML = '';
       return;
@@ -3776,6 +4029,53 @@ function khBindSettings(){
     }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
   };
   khBootRender();
+  /* 1.7.150：设备端每天自动回传一次启动诊断。
+     以前只有客户主动点「导出诊断包」或播放中途报障才会有记录，
+     结果 /api/diag/list 一直是空的——客户装了、用了、出了问题，开发者手上什么都没有。
+     现在只要配了中枢，装好当天就会自己上来一条，等于自动获知「谁装了、什么系统、能不能硬解」。
+     每天最多一条；桌面端有主进程自检（khBoot），不重复上报。 */
+  /* 自动回传每一步都写进设备 app.log：以后客户说“没传上来”，看日志就能看到卡在哪一步 */
+  function khDiagLog(msg){
+    try{
+      if(window.khDiag && typeof window.khDiag.append === 'function'){
+        window.khDiag.append('INFO', 'autodiag', String(msg || ''));
+      }
+    }catch(e){}
+  }
+  function khAutoDiagOnce(tryN){
+    try{
+      if(window.khBoot) { khDiagLog('桌面端，交给主进程'); return; }
+      var api = window.khDiag;
+      if(!api || typeof api.report !== 'function') { khDiagLog('没有诊断桥，自动回传跳过'); return; }
+      var hub = String(window.KH_HUB || '');
+      if(!/^https?:\/\//i.test(hub)){
+        /* 冷启动时中枢可能还没探测出来（页面 8 秒就跑了这里），
+           以前直接 return，今天这台设备就再也不会上报。改成最多等 30 秒。 */
+        tryN = Number(tryN) || 0;
+        khDiagLog('还没拿到中枢地址，第 ' + (tryN + 1) + ' 次等待');
+        if(tryN < 6) setTimeout(function(){ khAutoDiagOnce(tryN + 1); }, 5000);
+        return;
+      }
+      var d = new Date();
+      var key = 'kh_autodiag_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+      if(localStorage.getItem(key)) { khDiagLog('今天已回过，跳过'); return; }
+      localStorage.setItem(key, '1');
+      khDiagLog('开始自动回传 ' + hub);
+      Promise.resolve(api.report({ issues: [], state: { view: 'startup', auto: true, appCode: (typeof KH_APP_CODE !== 'undefined') ? KH_APP_CODE : null } }))
+        .then(function(r){
+          khDiagLog('自动回传结果 ' + JSON.stringify(r || {}));
+          /* 没真送出去（入队/失败）就把当天的标记撤掉，下次启动/联网还能重试 */
+          if(!r || !r.ok){ try{ localStorage.removeItem(key); }catch(e){} }
+        }, function(e){
+          khDiagLog('自动回传被拒 ' + ((e && e.message) || String(e)));
+          try{ localStorage.removeItem(key); }catch(e2){}
+        });
+    }catch(e){ khDiagLog('自动回传异常 ' + ((e && e.message) || String(e))); }
+  }
+  /* 以前这行藏在 khBindSettings() 里，只有打开过设置页才会排一次，
+     所以新装/清数据的设备永远等不到自动回传。改到启动阶段调度。 */
+  setTimeout(function(){ khAutoDiagOnce(0); }, 8000);
+  setTimeout(khAutoDiagOnce, 8000);
   var sv = byId('khSetTokenSave');
   if(sv) sv.onclick = function(){
     var el = byId('khSetToken'), v = (el && el.value || '').trim();
@@ -3991,6 +4291,30 @@ function khDevicePayload(){
     appCode: KH_APP_CODE, screenW: window.innerWidth || 0, screenH: window.innerHeight || 0
   };
 }
+/* 1.7.154 设备心跳：每 60 秒自动上报在线/IP/版本/型号，设备面板实时显示在线离线，换 IP 自动更新 */
+function khHeartbeat(){
+  if(!window.fetch) return;
+  try{
+    var d = window.KH_DEVICE || {}, id = '';
+    try{
+      id = localStorage.getItem('khDeviceId') || localStorage.getItem('kh_dev_id') || '';
+      if(!id){ id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+      localStorage.setItem('khDeviceId', id);
+      localStorage.setItem('kh_dev_id', id);
+    }catch(e){}
+    var ua = navigator.userAgent || '';
+    var pf = window.KH_HARMONY ? 'harmony' : (/ArkWeb|OpenHarmony|HarmonyOS|KaihongOS/i.test(ua) ? 'harmony' : 'desktop');
+    var payload = {
+      schema: 1, deviceId: id,
+      name: d.marketName || d.model || (pf === 'harmony' ? '鸿汇影开鸿设备' : '鸿汇影桌面端'),
+      model: d.model || d.marketName || '', platform: pf,
+      osVersion: d.osVersion || '', appVersion: d.appVersion || (typeof KH_APP_VERSION !== 'undefined' ? KH_APP_VERSION : ''),
+      appCode: KH_APP_CODE || 0, ua: ua.slice(0, 160)
+    };
+    khFetch('/api/device/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), cache: 'no-store' }).catch(function(){});
+  }catch(e){}
+}
 function khReportDevice(){
   if(!window.fetch) return;
   var payload = khDevicePayload();
@@ -4041,7 +4365,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.149-desktop', appCode: 1000263
+      densityDPI: 96, appVersion: '1.7.155-desktop', appCode: 1000269
     });
   } catch (e) {}
   function deskUpdate() {
@@ -4118,6 +4442,9 @@ try {
   // OS 版本检测回传：启动 3 秒后自动跑一轮，之后每 10 分钟自动回传并同步优化结果
   setTimeout(khReportDevice, 3000);
   setInterval(khReportDevice, 600000);
+  // 设备心跳（1.7.154）：启动 2.5 秒先报一次，之后每 60 秒报一次，设备面板实时在线
+  setTimeout(khHeartbeat, 2500);
+  setInterval(khHeartbeat, 60000);
   // 开发端下发队列：启动 5 秒后先取一次，之后每 60 秒一次
   setTimeout(khQueuePoller, 5000);
   setInterval(khQueuePoller, 60000);
@@ -4364,7 +4691,7 @@ try {
     try { probeCustomSites(false); } catch(e){}
   }, 20000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { khApplyDeliveryPlan(); khReportDevice(); khQueuePoller(); }
+    if (!document.hidden) { khApplyDeliveryPlan(); khReportDevice(); khHeartbeat(); khQueuePoller(); }
   });
 } catch (e) {}
 
@@ -4764,7 +5091,7 @@ setInterval(function(){
   /* 自动备份（台账 #160）：等首屏稳定后再跑，到期就静默写一份到备份目录；失败不打断使用 */
   setTimeout(function(){ try{ khBakAutoTick(); }catch(e){} }, 4200);
   /* 启动拉取：云端推荐位 / 更新通道 / 本机追剧订阅；失败静默保留本机缓存 */
-  try{ refreshPromo(); refreshChannel(); refreshWatchSubFromServer(); checkWatchSub(); }catch(e){}
+  try{ refreshPromo(); refreshChannel(); refreshWatchSubFromServer(); checkWatchSub(); if(typeof khVodUpdatesCheck === 'function') khVodUpdatesCheck(true); }catch(e){}
   /* 每 5 分钟重判一次：进入/离开儿童时段自动生效，不用重启客户端 */
   setInterval(function(){
     j('/api/config/kid').then(function(d){
@@ -5183,3 +5510,46 @@ function khPlayLogCopy(){
   }catch(e){}
   fallback();
 }
+
+/* ===== 冷启动自动回传（1.7.150 修）：不依赖设置页，装好/清数据后自动上报 =====
+   以前这段逻辑藏在 khBindSettings() 里，只有用户打开过设置页才会调度，
+   新设备因此永远等不到自动回传。这里在最外层重写一份：按天去重，失败可重试。 */
+(function(){
+  function alog(m){
+    try{ if(window.khDiag && typeof window.khDiag.append === 'function'){ window.khDiag.append('INFO', 'autodiag', String(m || '')); } }catch(e){}
+  }
+  function hubReady(){
+    var h = '';
+    try{ h = String(window.KH_HUB || ''); }catch(e){ h = ''; }
+    return /^https?:\/\//i.test(h) ? h.replace(/\/+$/, '') : '';
+  }
+  function once(n){
+    try{
+      if(window.khBoot){ alog('桌面端，交给主进程'); return; }
+      var api = window.khDiag;
+      if(!api || typeof api.report !== 'function'){ alog('没有诊断桥，跳过'); return; }
+      var hub = hubReady();
+      var t = Number(n) || 0;
+      if(!hub){
+        alog('还没拿到中枢地址，第 ' + (t + 1) + ' 次等待');
+        if(t < 6){ setTimeout(function(){ once(t + 1); }, 5000); }
+        return;
+      }
+      var d = new Date();
+      var key = 'kh_autodiag_' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+      if(localStorage.getItem(key)){ alog('今天已回过，跳过'); return; }
+      localStorage.setItem(key, '1');
+      alog('开始自动回传 ' + hub);
+      Promise.resolve(api.report({ issues: [], state: { view: 'startup', auto: true } }))
+        .then(function(r){
+          alog('自动回传结果 ' + JSON.stringify(r || {}));
+          if(!r || !r.ok){ try{ localStorage.removeItem(key); }catch(e){} }
+        }, function(e){
+          alog('自动回传被拒 ' + ((e && e.message) || String(e)));
+          try{ localStorage.removeItem(key); }catch(e2){}
+        });
+    }catch(e){ alog('自动回传异常 ' + ((e && e.message) || String(e))); }
+  }
+  setTimeout(function(){ once(0); }, 8000);
+  window.addEventListener('load', function(){ setTimeout(function(){ once(0); }, 12000); });
+})();

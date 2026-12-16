@@ -55,6 +55,11 @@ if IS_DEV:
     BUNDLE = BUNDLE_DEV
 elif IS_STORE:
     BUNDLE = BUNDLE_STORE
+# 包名显式覆盖（KH_HAP_BUNDLE）：开鸿平台证书/profile 绑的是 com.kaihong.movie，
+# 出「客户侧载验证包」时临时借用该身份，避免污染默认客户 bundle。
+_ov_bundle = (os.environ.get("KH_HAP_BUNDLE") or "").strip()
+if _ov_bundle:
+    BUNDLE = _ov_bundle
 SIGNED = os.path.join(KEYS, "sign", "HongHubMovie" + VAR_SUFFIX + ".hap")
 ENTRY = "resources/rawfile/www/index.html"
 PAGE = os.path.join(ROOT, "harmony", "entry", "src", "main", "resources", "rawfile", "www", "index.html")
@@ -125,7 +130,7 @@ CHAINS = {
         "cert": os.path.join(KAIHONG_DIR, "app.cer"),
         "profile": os.path.join(KAIHONG_DIR, "app.p7b"),
         "pwdEnv": "KH_KAIHONG_PWD",
-        "note": "开鸿平台签发证书，私钥自持（仅限 com.kaihong.movie 调试装机）",
+        "note": "开鸿平台签发证书，私钥自持（仅限 com.kaihong.movie 调试装机）。包名已于 2026-12-15 定稿为 com.honghub.harmony，本 Profile 绑的是旧包名 com.kaihong.movie，对新包无效，需按新包名重新申请后再改这里的 bundle",
     },
     "kaihong-release": {
         "tag": "kaihong-platform-release",
@@ -137,7 +142,7 @@ CHAINS = {
         "cert": os.path.join(KAIHONG_DIR, "app-release.cer"),
         "profile": os.path.join(KAIHONG_DIR, "profile-release.p7b"),
         "pwdEnv": "KH_KAIHONG_PWD",
-        "note": "开鸿平台 release 链（com.kaihong.movie 正式分发）；release 应用证书 app-release.cer 待平台签发，私钥暂复用自持 kaihong.p12，若平台另发 release 私钥需替换",
+        "note": "开鸿平台 release 链（com.kaihong.movie 正式分发）；release 应用证书 app-release.cer 待平台签发，私钥暂复用自持 kaihong.p12，若平台另发 release 私钥需替换。注意：profile-release.p7b 实测绑 com.kaihong.movie，包名定稿 com.honghub.harmony 后此 Profile 失效，须用 com.honghub.harmony-release.csr 重新申请（不是补一个 cer 就能签）",
     },
 }
 

@@ -68,7 +68,46 @@ function customMovie(url){
     sources:[{label:'自定义网址', url:url}]
   };
 }
+/* 1.7.155 入口型资源（网页/网盘/网页嵌/磁力）：不走进播放器，直接打开入口或复制链接 */
+function khHandleEntryResource(m){
+  if(!m) return false;
+  var f = String(m.format || '').toLowerCase();
+  if(f !== 'web' && f !== 'pan' && f !== 'embed' && f !== 'magnet') return false;
+  var u = '';
+  try{ u = String((m.sources && m.sources[0] && m.sources[0].url) || ''); }catch(e){}
+  if(!u){ toast('这个资源没有入口地址'); return true; }
+  if(f === 'magnet'){
+    var copy = function(txt){
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt); return true; }
+      }catch(e){}
+      try{
+        var ta = document.createElement('textarea'); ta.value = txt; ta.style.position='fixed'; ta.style.left='-9999px';
+        document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); ta.remove(); return ok;
+      }catch(e2){ return false; }
+    };
+    var ok = copy(u);
+    toast(ok ? '磁力链接已复制，到下载工具里粘贴打开' : ('磁力链接：' + u.slice(0, 60) + '…'));
+    if(typeof khLog === 'function'){ try{ khLog('INFO', 'magnet', '复制磁力入口 ' + String(m.title || '')); }catch(e){} }
+    return true;
+  }
+  var label = m.formatLabel || (f === 'pan' ? '网盘' : f === 'embed' ? '网页嵌' : '网页入口');
+  try{
+    if((f === 'web' || f === 'pan') && window.KaihongBridge && typeof window.KaihongBridge.openExternal === 'function'){
+      var opened = window.KaihongBridge.openExternal(u);
+      if(opened){ toast('已打开' + label); return true; }
+    }
+    if(typeof openSite === 'function'){ openSite(u, f === 'embed' ? 'pc' : 'wap'); toast('已打开' + label); return true; }
+    if(window.KaihongBridge && typeof window.KaihongBridge.openSiteMode === 'function'){
+      window.KaihongBridge.openSiteMode(u, f === 'embed' ? 'pc' : 'wap'); toast('已打开' + label); return true;
+    }
+    var w = null; try{ w = window.open(u, '_blank'); }catch(e2){}
+    if(w) toast('已打开' + label); else toast('弹窗被拦截，请复制网址到浏览器打开');
+  }catch(e){ toast('打不开入口：' + String((e && e.message) || e).slice(0, 30)); }
+  return true;
+}
 function openPlayer(m, startIndex){
+  if(khHandleEntryResource(m)) return;
   clearWatchdog();
   try{ if(typeof khCancelAutoNext === 'function') khCancelAutoNext(false); }catch(e0){}
   state.movie = m;
@@ -103,6 +142,13 @@ function openPlayer(m, startIndex){
   if(isLive){ try{ if(m.id) setStore('kh_last_live', String(m.id)); }catch(e){} }
   els.player.classList.add('show');
   els.player.classList.toggle('live-mode', isLive);
+  /* 1.7.151：右下角「扩展工具」浮层是 fixed 的，会盖住播放页右栏的播放工具
+     （缓冲 / 字幕偏移 / 片头片尾按钮点不到，实测被它挡住）。播放时先收起，
+     退出播放再放出来。 */
+  try{
+    var tp = document.getElementById('khToolsPanel');
+    if(tp) tp.style.display = 'none';
+  }catch(e){}
   /* 播放器面板强调色跟随影片封面主色（仅本容器局部变量，不改全局主题；非法色值回退默认） */
   try{
     if(m.color && /^#[0-9a-fA-F]{6}$/.test(m.color)){
@@ -180,9 +226,11 @@ function khEpsBlockHtml(m){
   var eps = khEpList(m);
   if(!eps.length) return '';
   var cur = Number(state.epIndex) || 0;
+  /* 1.7.152：选集不再塞进 132px 的小滚动框（旧版只露得出约 12 集，用户以为「集数不全」）。
+     直接把全部集数铺开，由右栏整体滚动查看。 */
   var html = '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
-    '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集）</div>' +
-    '<div style="display:flex;gap:6px;flex-wrap:wrap;max-height:132px;overflow:auto">';
+    '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集' + (eps.length > 24 ? ' · 往下滑看全部' : '') + '）</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px">';
   for(var i=0;i<eps.length;i++){
     html += '<button class="cbtn' + (i===cur ? ' on' : '') + '" data-act="ep" data-i="' + i + '"' +
       (i===cur ? ' style="outline:1px solid #ff6b81"' : '') + '>' + esc(eps[i].name || ('第' + (i+1) + '集')) + '</button>';
@@ -224,12 +272,21 @@ function khSkipKey(m){ return (m && m.lib && m.group) ? ('g:' + m.group) : ('id:
 function khSkipCfg(m){ try{ var all = getStore('kh_skip', {}); return all[khSkipKey(m)] || {}; }catch(e){ return {}; } }
 function khSkipSet(m, patch){ try{ var all = getStore('kh_skip', {}); var k = khSkipKey(m); all[k] = Object.assign(all[k] || {}, patch); setStore('kh_skip', all); }catch(e){} }
 function khSubOffset(){ try{ return Number(getStore('kh_sub_offset', 0)) || 0; }catch(e){ return 0; } }
+/* 缓冲秒数（借鉴 mpv cache-secs / Kodi 的缓冲设置）：0 = 跟内存档位自动。
+   用户手动设了就压过自动档位，作用于 hls.js 的 maxBufferLength 一整套参数——
+   「声音一顿一顿」多数是缓冲太薄，一次调度抖动就断，调厚就顺。 */
+function khBufSec(){ try{ var n = Number(getStore('kh_buf_sec', 0)); return (isFinite(n) && n > 0) ? Math.min(60, Math.max(2, n)) : 0; }catch(e){ return 0; } }
 function khPlayerToolsHtml(m){
   var sk = khSkipCfg(m);
   var intro = sk.intro ? (Math.round(sk.intro) + 's') : '未设';
   var outro = sk.outro ? (Math.round(sk.outro) + 's') : '未设';
   var off = khSubOffset();
+  var buf = khBufSec();
   var info = (m.subtitle || '') + (m.ext ? ' · ' + String(m.ext).toUpperCase() : '');
+  var bufBtns = '';
+  [0, 4, 8, 12, 20].forEach(function(v){
+    bufBtns += '<button class="cbtn' + ((buf === v) ? ' on' : '') + '" data-act="buf-sec" data-v="' + v + '">' + (v ? v + 's' : '自动') + '</button>';
+  });
   return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
     '<div style="font-weight:700;margin-bottom:6px">🛠 播放工具</div>' +
     '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">片头 ' + intro + ' · 片尾 ' + outro + '（按当前进度记录）</div>' +
@@ -238,12 +295,15 @@ function khPlayerToolsHtml(m){
       '<button class="cbtn" data-act="skip-outro-set">设片尾跳过点</button>' +
       '<button class="cbtn" data-act="skip-clear">清除</button>' +
     '</div>' +
+    '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">缓冲 ' + (buf ? buf + 's（手动）' : '自动（按内存档位）') + ' · 卡顿/声音断续就调厚</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + bufBtns + '</div>' +
     '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">字幕偏移 ' + (off >= 0 ? '+' : '') + off.toFixed(1) + 's</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
       '<button class="cbtn" data-act="sub-offset" data-d="-0.5">−0.5s</button>' +
       '<button class="cbtn" data-act="sub-offset" data-d="0.5">+0.5s</button>' +
       '<button class="cbtn" data-act="sub-offset" data-d="0">复位</button>' +
     '</div>' +
+    '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">音画偏移：本播放器音画同一条流解码，无法单独平移音轨；声音对不上画面时用上面「字幕偏移」对齐台词。</div>' +
     (info ? '<div style="font-size:12px;color:#9aa6bd">ℹ ' + esc(info) + '</div>' : '') +
   '</div>';
 }
@@ -562,7 +622,15 @@ function setupHls(url, startPos){
   // 三层策略：1) 原生 HLS（对 resource://rawfile 本地分片最稳）
   //          2) 原生超时未起播 → 随包 hls.js（MSE，覆盖宣称支持但播不了的设备）
   //          3) hls.js 也不可用 → nextSource 回退到下一片源（最终落到本地 MP4）
-  if(v.canPlayType('application/vnd.apple.mpegurl')){
+  /* 2026-12-16：Chromium 系（Chrome / Edge / QQ浏览器 / Electron 桌面端）对
+     application/vnd.apple.mpegurl 一律回 "maybe"，但真放就 MEDIA_ERR_SRC_NOT_SUPPORTED。
+     旧版信了这个 maybe，每次都先拿 <video src=m3u8> 试一遍 → 报 code=4、弹「编码本机不支持
+     （多为 H.265）」的假警报、白烧一次换源机会。原生通道只留给真支持它的内核：
+     开鸿 ArkWeb 与 Safari。 */
+  var _uaS = (navigator.userAgent || '');
+  var _nativeHlsOk = /ArkWeb|OpenHarmony|HarmonyOS/i.test(_uaS) ||
+    (/AppleWebKit/i.test(_uaS) && /Safari/i.test(_uaS) && !/Chrome|Chromium|Edg|QQBrowser|OPR/i.test(_uaS));
+  if(_nativeHlsOk && v.canPlayType('application/vnd.apple.mpegurl')){
     setDiag('hls', 'native');
     /* 原生 HLS 不支持 startPosition，只能在元数据到手后手动 seek 到断点 */
     if(startPos > 0){
@@ -647,7 +715,12 @@ function khPlayerProfile(){
     var small = Math.min(window.innerWidth || 1280, window.innerHeight || 720) < 600;
     var memTier = mem <= 1 ? 'tiny' : (mem <= 2 ? 'low' : (mem <= 4 ? 'medium' : 'high'));
     var tier = (cores <= 2 || mem <= 1 || small) ? 'low' : ((cores <= 4 || mem <= 4 || arm) ? 'medium' : 'high');
-    return { arch: arm ? 'arm64' : (/\bWin64|x64|x86_64|WOW64/i.test(ua) ? 'x64' : 'ia32-or-unknown'),
+    var isWin = /Windows NT/i.test(ua);
+    /* 判不出位数时分开处理：Windows 上落 ia32 是合理的（32 位 UA 本来就不带 Win64），
+       开鸿 ArkWeb / Android 的 UA 里根本没有位数，写 unknown 才对。
+       以前统一写 ia32-or-unknown，服务端把 1366×685 的 x86_64 开鸿 PC 记成了 32 位。 */
+    var arch = arm ? 'arm64' : (/\bWin64|x64|x86_64|WOW64/i.test(ua) ? 'x64' : (isWin ? 'ia32' : 'unknown'));
+    return { arch: arch,
       cores: cores, mem: mem, memTier: memTier, tier: tier, weak: memTier !== 'high', os: ua };
   }catch(e){ return { arch:'unknown', cores:4, mem:4, memTier:'medium', tier:'medium', weak:true, os:'' }; }
 }
@@ -687,6 +760,18 @@ function khHlsConfig(p){
   if(KH_PLAYER_OVERRIDE){
     for(var k in KH_PLAYER_OVERRIDE) if(Object.prototype.hasOwnProperty.call(KH_PLAYER_OVERRIDE,k) && KH_PLAYER_OVERRIDE[k] !== null) c[k] = KH_PLAYER_OVERRIDE[k];
   }
+  /* 播放工具里的「缓冲秒数」优先级最高（用户手调 > 下发改写 > 内存档位）：
+     调厚缓冲是「声音一顿一顿」的根治手段，不能被自动档位或远端覆盖盖掉。 */
+  try{
+    var bs = khBufSec();
+    if(bs){
+      c.maxBufferLength = bs;
+      c.maxMaxBufferLength = bs * 2;
+      c.maxBufferSize = Math.max(8, bs * 2) * 1000 * 1000;
+      c.backBufferLength = Math.min(bs, 30);
+      c.maxLoadingDelay = Math.max(2, Math.round(bs / 2));
+    }
+  }catch(e){}
   /* 直播默认清晰度（台账 #161 / 清单 34）：只对直播生效，点播仍按内存档位自动；
      「优先高清」放开档位上限，「优先流畅」从最低档起步并收紧升档，省流量也稳。 */
   try{
@@ -827,11 +912,28 @@ function startHls(url, startPos){
     }
     destroyHls(); nextSource();
   });
-  // 卡顿自适应：降一级码率；累计 3 次仍卡则自动切下一路片源
+  /* 卡顿自适应：降一级码率；累计 N 次「真卡」才切下一路片源。
+     2026-12-16 修复（双端「缓存播放失败」根因）：旧版每收到一次 waiting/stalled 就
+     算一次卡顿，起播阶段源站首个分片常要 6–10s、缓冲一段一段地长，短时间内凑满 3 次
+     就把唯一一路片源判死 → 直接跳「全部线路失败 E-UNKNOWN」，而此时画面其实正在播。
+     新版只在「缓冲末尾与 currentTime 连续 4 秒都不前进」时记一次卡顿，
+     起播阶段（尚未出第一帧）一律不计。 */
+  var _stBuf = -1, _stCt = 0, _stProgAt = Date.now();
   var onStall = function(){
     if(state.hls !== hls) return;
-    state.stalls++;
+    var vv = els.video;
     khShowBuffering('缓冲中…');
+    if(!vv) return;
+    var bufEnd = 0;
+    try{ if(vv.buffered && vv.buffered.length) bufEnd = vv.buffered.end(vv.buffered.length - 1); }catch(e){}
+    var ct = vv.currentTime || 0;
+    /* 缓冲或进度还在动 = 没卡死，只是慢，重置计时 */
+    if(bufEnd > _stBuf + 0.05 || ct > _stCt + 0.2){ _stBuf = bufEnd; _stCt = ct; _stProgAt = Date.now(); return; }
+    var started = (vv.readyState >= 3) || ct > 0.5 || vv.videoWidth > 0;
+    if(!started) return;
+    if(Date.now() - _stProgAt < 4000) return;
+    _stProgAt = Date.now();
+    state.stalls++;
     try {
       var lv = hls.levels || [];
       if(lv.length > 1){
@@ -1144,6 +1246,8 @@ function failReasonText(){
   else if(state.lastHlsErr === 'networkError') r = 'E-HLS-NET · 直播分片拉取失败：源站不稳定，点重试或换台';
   else if(state.lastHlsErr === 'mediaError') r = 'E-HLS-MEDIA · 分片解码异常：点重试自动降档恢复';
   else if(state.watchdogFired > 0) r = 'E-TIMEOUT · 全部线路加载超时：网络慢或源站限速，点重试，或稍后再看';
+  /* 2026-12-16：明确「慢」而不是「坏」——这类源点重试往往就能播，别再让人以为片子废了 */
+  else if(state.stalls > 0) r = 'E-SLOW · 片源太慢（缓冲一直供不上）：点重试，通常能接着播；反复这样的话就换台';
   else if(offline && !isLocalSrc) r = 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试';
   else r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台，中枢会自动收到失败上报并换源';
   try{ khPlayLog(code, r, v); }catch(e){}
@@ -1217,10 +1321,13 @@ function showAllFailed(){
     }
   }catch(e){}
   els.msg.innerHTML = esc(failReasonText()) +
+    ' <button class="cbtn" id="khFbSwitch" style="margin-left:8px">🔁 换源</button>' +
     ' <button class="cbtn" data-retry="1" id="khFbRetry" style="margin-left:8px">↻ 重试全部线路</button>' +
     ' <button class="cbtn" id="khFbBack">← 返回片单</button>' +
     ' <button class="cbtn" id="khFbReport">⚠ 报障</button>';
   try{
+    var _b0 = document.getElementById('khFbSwitch');
+    if(_b0) _b0.onclick = function(ev){ try{ ev.stopPropagation(); }catch(e){} khSwitchAltSource(); };
     var _b1 = document.getElementById('khFbRetry');
     if(_b1) _b1.onclick = function(ev){ try{ ev.stopPropagation(); }catch(e){} retryAllSources(); };
     var _b2 = document.getElementById('khFbBack');
@@ -1293,6 +1400,22 @@ function khFailReport(){
   }catch(e){}
   toast('报障已记录，可在设置页导出诊断包发给开发者');
 }
+/* 借鉴 Plezy 的失败弹窗三按钮：换一个源（手动跳到另一条线路，重置失败计数后重试） */
+function khSwitchAltSource(){
+  if(!state.movie) return;
+  var srcs = currentSources(state.movie);
+  if(!srcs || srcs.length < 2){ toast('这部片只有一个源，没法换源；可点「重试全部线路」或返回换台'); return; }
+  var next = (state.srcIndex + 1) % srcs.length;
+  state.failedSrc[next] = false;
+  state.failKey = '';
+  state.totalSwitch = 0;
+  state.stalls = 0;
+  state.lastHlsErr = '';
+  state.lastVideoErr = 0;
+  state.watchdogFired = 0;
+  toast('切换到另一个源：' + srcs[next].label);
+  loadSource(next);
+}
 function retryAllSources(){
   if(!state.movie) return;
   state.failedSrc = {};
@@ -1352,6 +1475,8 @@ function closePlayer(){
   try{ els.player.style.setProperty('--brand', ''); els.player.style.setProperty('--brand2', ''); }catch(e){}
   els.liveBar.classList.remove('show');
   els.tap.classList.remove('show');
+  /* 退出播放把「扩展工具」浮层放回去（进播放时收起的） */
+  try{ if(typeof khRenderTools === 'function') khRenderTools(); }catch(e){}
   khHideBuffering();
   try{ if(document.fullscreenElement) document.exitFullscreen(); }catch(e){}
   state.movie = null;
@@ -1778,8 +1903,9 @@ function toggleWatchSub(){
     toast('已取消追剧订阅');
   } else {
     list.unshift(id); list = list.slice(0, 200); setStore('kh_watchlist', list); syncWatchSub('add', m);
-    var meta2 = watchSubMeta(); meta2[id] = { updated: false, title: m.title }; setStore('kh_watchlist_meta', meta2);
-    toast('已加入追剧订阅（本机记录）');
+    var meta2 = watchSubMeta(); meta2[id] = { updated: false, title: m.title, at: Date.now() }; setStore('kh_watchlist_meta', meta2);
+    toast('已加入追剧订阅（片库有新集会在首页提醒）');
+    try{ if(typeof khVodUpdatesCheck === 'function') khVodUpdatesCheck(true); }catch(e){}
   }
   var b = document.getElementById('btnWatchSub');
   if(b) b.textContent = (list.indexOf(id) >= 0 ? '⭐ 已订阅' : '⭐ 追剧');
@@ -1811,6 +1937,72 @@ function checkWatchSub(){
       d.items.forEach(function(x){ if(x && x.id) meta[x.id] = { updated: !!x.updated, title: x.title || '' }; });
       setStore('kh_watchlist_meta', meta);
     }).catch(function(){});
+}
+
+/* ---------------- 1.7.153 借鉴 #18 新集上线提醒 ----------------
+   中枢片库每次采集/导入到已订阅的剧（集数变多或「更新至」标记变化）会记一条更新事件；
+   这里按订阅标题向中枢查最近更新，比订阅时间新且没点过「知道了」的，在首页弹出提醒。
+   口径：来自中枢片库条目变化，不是官方公告；订阅时间之前的旧更新不提醒。 */
+var KH_VOD_UPD = { lastAt: 0, busy: false, items: [] };
+function khVodUpdatesCheck(force){
+  if(KH_VOD_UPD.busy) return;
+  if(!force && Date.now() - KH_VOD_UPD.lastAt < 60000) return;
+  var ids = getWatchSub();
+  if(!ids.length){ KH_VOD_UPD.items = []; return; }
+  var meta0 = watchSubMeta();
+  var titles = [];
+  ids.forEach(function(id){
+    var t = (meta0[id] && meta0[id].title) || '';
+    if(!t){ var mm = findMovie(id); if(mm) t = mm.title; }
+    if(t && titles.indexOf(t) < 0) titles.push(t);
+  });
+  if(!titles.length) return;
+  var base = '';
+  try{ base = (typeof khVodHubBase === 'function' ? khVodHubBase() : ''); }catch(e){}
+  if(!base) return;
+  KH_VOD_UPD.busy = true;
+  KH_VOD_UPD.lastAt = Date.now();
+  fetch(base + '/api/vod/updates?titles=' + encodeURIComponent(titles.join('\n')), { cache: 'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      KH_VOD_UPD.busy = false;
+      var ups = (d && d.updates) || {};
+      var out = [], meta = watchSubMeta(), changed = false;
+      ids.forEach(function(id){
+        var mm = meta[id];
+        if(!mm) return;
+        var t = mm.title || '';
+        if(!t){ var fm = findMovie(id); if(fm) t = fm.title; }
+        var u = ups[t];
+        /* 老订阅没有 at（升级前加的）：用 30 天内为界，避免把很久以前的旧更新一次性弹出来 */
+        var sinceAt = Number(mm.at) || (Date.now() - 30 * 24 * 3600 * 1000);
+        if(u && Number(u.at) > sinceAt && Number(u.at) > Number(mm.seenAt || 0)){
+          out.push({ id: id, title: t, label: u.label || '有新集', at: Number(u.at) || 0 });
+          if(mm.updLabel !== (u.label || '有新集')){ mm.updLabel = u.label || '有新集'; changed = true; }
+        } else if(mm.updLabel){
+          delete mm.updLabel; changed = true;
+        }
+      });
+      if(changed) setStore('kh_watchlist_meta', meta);
+      var sig = JSON.stringify(out);
+      if(sig !== JSON.stringify(KH_VOD_UPD.items) || changed){
+        KH_VOD_UPD.items = out;
+        try{ if(typeof render === 'function') render(); }catch(e){}
+      }
+    }).catch(function(){ KH_VOD_UPD.busy = false; });
+}
+function khVodUpdatesDismiss(id, open){
+  var meta = watchSubMeta();
+  var title = (meta[id] && meta[id].title) || '';
+  if(meta[id]){ meta[id].seenAt = Date.now(); delete meta[id].updLabel; setStore('kh_watchlist_meta', meta); }
+  KH_VOD_UPD.items = (KH_VOD_UPD.items || []).filter(function(x){ return x.id !== id; });
+  if(open && title){
+    if(els.search) els.search.value = title;
+    state.keyword = title; state.view = 'search';
+    render();
+  } else {
+    render();
+  }
 }
 
 /* ---------------- 更新通道（稳定 / 内测；内测未配版本时如实回退稳定） ---------------- */

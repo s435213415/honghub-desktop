@@ -32,6 +32,11 @@
   button:hover { background: #27456A; }
   input { background: #0F1E30; color: #DCE9FF; border: 1px solid #1E3450; border-radius: 8px; padding: 7px 10px; font: 13px ui-monospace, monospace; width: 210px; }
   .warn { color: #FFD48A; font-size: 12px; }
+  select { background: #0F1E30; color: #DCE9FF; border: 1px solid #1E3450; border-radius: 8px; padding: 7px 10px; font: 13px system-ui; }
+  .logbox { background: #0F1E30; border: 1px solid #1E3450; border-radius: 8px; padding: 10px 12px; font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto; color: #B8CBE8; margin: 6px 0 10px; }
+  .diagimg { max-width: 100%; border-radius: 8px; border: 1px solid #1E3450; margin: 8px 0; display: block; }
+  details { margin: 6px 0; }
+  summary { cursor: pointer; color: #9FB3D0; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -62,10 +67,70 @@
 <div class="bar">
   <input id="qNote" placeholder="备注（可留空）" style="width:260px">
   <button onclick="enqueue()">把选中设备入队</button>
+  <button onclick="winUpdateAll()">🪟 一键让所有 Windows 客户端立即升级</button>
   <button onclick="clearQueue()">清空队列</button>
   <span id="qState" class="empty">队列读取中…</span>
 </div>
 <div id="qList" class="empty">加载中…</div>
+
+<h2>开鸿设备 · 在线状态（自动心跳上报）</h2>
+<div class="sub" style="margin:0 0 8px">客户端每 60 秒自动上报一次：IP / 版本 / 型号 / 最后在线。150 秒内收到心跳 = 在线；设备换 IP 会自动更新，无需手动填写。一台都没上报过时，点推送会自动扫描局域网常见 hdc 端口找设备。</div>
+<div class="bar">
+  <button onclick="hpLoadInfo(true)">⟳ 刷新在线设备</button>
+  <span id="liveState" class="empty">读取中…</span>
+</div>
+<div id="liveList" class="empty">加载中…</div>
+
+<h2>开鸿设备 · 配对码（免手填口令）</h2>
+<div class="sub" style="margin:0 0 8px">新装 / 重装的开鸿设备在引导第②步点「🔢 用配对码接入」后，这里会出现 6 位配对码；核对设备名后点「允许接入」，设备自动拿到口令并继续下一步（3 分钟内有效，只能用一次）。</div>
+<div class="bar">
+  <button onclick="pcLoad()">⟳ 刷新配对码</button>
+  <span id="pcState" class="empty">读取中…</span>
+</div>
+<div id="pcList" class="empty">加载中…</div>
+
+<h2>开鸿设备 · 一键推送升级</h2>
+<div class="sub" style="margin:0 0 8px">由这台电脑用 hdc 把 dist 里的 HAP 覆盖安装到开鸿设备（不清数据）。自动找调试口（设备重启后端口会变时会扫端口）；正式版与调试版可同机共存，按需选“两个都推”。</div>
+<div class="bar">
+  <input id="hpIp" placeholder="设备 IP（留空自动，如 192.168.1.9）">
+  <select id="hpMode">
+    <option value="customer">推正式版 · com.honghub.harmony</option>
+    <option value="dev">推调试版 · com.honghub.harmony.dev</option>
+    <option value="both">两个都推（正式 + 调试）</option>
+  </select>
+  <button onclick="pushHap()">🚀 推送到开鸿设备</button>
+  <span id="hpState" class="empty">读取中…</span>
+</div>
+<div id="hpPkgs" class="sub" style="margin:0 0 8px"></div>
+<div id="hpLog" class="logbox" style="display:none"></div>
+
+<h2>开鸿设备 · 远程排障（截图 + 日志）</h2>
+<div class="sub" style="margin:0 0 8px">一键对设备截屏，并把 App 最近 120 行运行日志抓回来，直接在这里看（截图同时存一份在 server/data/device-diag/）。</div>
+<div class="bar">
+  <input id="dgIp" placeholder="设备 IP（留空自动）">
+  <button onclick="captureDiag()">📸 截图 + 抓日志</button>
+  <button onclick="diagPack()">📦 一键诊断包</button>
+  <span id="dgState" class="empty">点按钮开始</span>
+</div>
+<div id="dgOut"></div>
+
+<h2>片库资源类型（1.7.155）</h2>
+<div class="sub" style="margin:0 0 8px">支持 m3u8（HLS 直链）、mp4（MP4 直链）、web（网页入口）、pan（网盘）、magnet（磁力，复制链接）、embed（网页嵌）。点「刷新类型统计」看当前分布；下面可直接添加一条资源，马上进片库并同步到设备。</div>
+<div class="bar">
+  <button onclick="vodLoad()">⟳ 刷新类型统计</button>
+  <span id="vodState" class="empty">还没读取</span>
+</div>
+<div id="vodStats" class="sub" style="margin:0 0 10px"></div>
+<div class="bar">
+  <input id="vodTitle" placeholder="片名（必填）">
+  <select id="vodCat"><option>电影</option><option>剧集</option><option>动画</option><option>短剧</option><option>综艺</option><option>纪录片</option></select>
+  <select id="vodFmt"><option value="m3u8">m3u8 · HLS 直链</option><option value="mp4">mp4 · MP4 直链</option><option value="web">web · 网页入口</option><option value="pan">pan · 网盘</option><option value="magnet">magnet · 磁力</option><option value="embed">embed · 网页嵌</option></select>
+</div>
+<div class="bar">
+  <input id="vodUrls" placeholder="地址（最多 3 条，用空格或换行分隔；磁力填 magnet:?xt=…）" style="min-width:420px;flex:1">
+  <button onclick="vodAdd()">➕ 添加到片库</button>
+  <span id="vodAddState" class="empty"></span>
+</div>
 
 <h2>能力表说明</h2>
 <div class="sub" style="margin:0">
@@ -76,6 +141,16 @@
 
 <script>
 var KEY = 'khAdminToken';
+try { var _qt = new URLSearchParams(location.search).get('token'); if (_qt) localStorage.setItem(KEY, _qt); } catch (e) {}
+function tok(){ try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+/* 统一带口令的请求：远程（公网）访问面板时，/api 与运维接口必须带 X-KH-Access-Token */
+function api(url, opt){
+  opt = opt || {};
+  var h = Object.assign({}, opt.headers || {});
+  if (tok()) h['X-KH-Access-Token'] = tok();
+  opt.headers = h;
+  return fetch(url, opt);
+}
 function el(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 function fmt(iso){ if(!iso) return '—'; var d = new Date(iso); if (isNaN(d.getTime())) return String(iso); return d.toLocaleString('zh-CN', { hour12: false }); }
@@ -136,7 +211,7 @@ function load(){
 
 var QACTIONS = ['update', 'reload', 'report', 'diagnose'];
 function loadQueue(){
-  fetch('/api/devices/queue', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+  api('/api/devices/queue', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
     if(!d || !d.ok){ el('qState').textContent = '队列读取失败'; return; }
     el('qState').textContent = '队列 ' + d.total + ' 条';
     if(!d.items.length){ el('qList').className = 'empty'; el('qList').innerHTML = '队列为空'; return; }
@@ -167,7 +242,7 @@ function enqueue(){
   var percent = Number(String(pctRaw).trim());
   if(!isFinite(percent) || percent <= 0 || percent > 100){ el('qState').textContent = '灰度比例需在 1–100 之间'; return; }
   var body = { ids: ids, action: action, note: el('qNote').value.trim(), percent: percent };
-  fetch('/api/devices/queue/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+  api('/api/devices/queue/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
     .then(function(r){ return r.json(); }).then(function(d){
       el('qState').textContent = d && d.ok ? ('已入队：' + d.queued + ' 台设备 · ' + action + ' · 灰度 ' + (d.percent || 100) + '%（新版客户端 60 秒内取走）') : ('入队失败：' + ((d && d.error) || ''));
       loadQueue();
@@ -175,12 +250,218 @@ function enqueue(){
 }
 function clearQueue(){
   if(!confirm('清空整个下发队列？已入队但未消费的动作都会丢。')) return;
-  fetch('/api/devices/queue/clear', {method:'POST'}).then(function(r){ return r.json(); }).then(function(){ loadQueue(); })
+  api('/api/devices/queue/clear', {method:'POST'}).then(function(r){ return r.json(); }).then(function(){ loadQueue(); })
     .catch(function(e){ el('qState').textContent = '清空失败：' + e.message; });
 }
+function winUpdateAll(){
+  api('/api/devices/queue/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ids:['all'], action:'update', note:'一键推送升级：立即检查更新', percent:100 })})
+    .then(function(r){ return r.json(); }).then(function(d){
+      el('qState').textContent = d && d.ok ? '已入队：所有 Windows 客户端 60 秒内检查更新并升级' : ('入队失败：' + ((d && d.error) || ''));
+      loadQueue();
+    }).catch(function(e){ el('qState').textContent = '入队失败：' + e.message; });
+}
+
+/* ---------- 配对码（免手填口令接入） ---------- */
+function pcLoad(){
+  api('/api/pair/list', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ el('pcState').textContent = '读取失败（只有开发端可用）'; return; }
+    var items = d.items || [];
+    el('pcState').textContent = items.length ? ('待确认 ' + items.length + ' 个') : '暂无待确认的配对码';
+    if(!d.tokenRequired){ el('pcState').textContent += ' · 中枢没设口令，设备直接点验证即可，无需配对'; }
+    if(!items.length){ el('pcList').className = 'empty'; el('pcList').innerHTML = '还没有待确认的配对码'; return; }
+    el('pcList').className = '';
+    el('pcList').innerHTML = items.map(function(x){
+      return '<div class="dev"><div class="top">' +
+        '<span class="id" style="font-size:22px;letter-spacing:4px;color:#FFD166">' + esc(x.code) + '</span>' +
+        '<span class="meta">' + esc(x.name || '鸿汇影设备') + (x.ip ? ' · ' + esc(x.ip) : '') + ' · 剩余 ' + esc(x.expiresIn) + ' 秒</span>' +
+        '<button onclick="pcApprove(\'' + esc(x.code) + '\')" style="background:#1E6F4A">✔ 允许接入</button>' +
+        '</div></div>';
+    }).join('');
+  }).catch(function(){ el('pcState').textContent = '读取失败'; });
+}
+function pcApprove(code){
+  api('/api/pair/approve', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({code: code})})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(!d || !d.ok){ el('pcState').textContent = '允许失败：' + ((d && d.error) || ''); return; }
+      el('pcState').textContent = '已允许接入：' + code + '（设备几秒内自动完成配对）';
+      pcLoad();
+    }).catch(function(e){ el('pcState').textContent = '允许失败：' + e.message; });
+}
+
+/* ---------- 开鸿一键推送（正式/调试/两个都推） ---------- */
+function fmtSize(n){ return n == null ? '—' : (n >= 1048576 ? (n/1048576).toFixed(2) + ' MB' : Math.round(n/1024) + ' KB'); }
+function liveAgo(ts){ if(!ts) return '—'; var s = Math.max(0, Math.round((Date.now() - ts) / 1000)); if(s < 60) return s + ' 秒前'; if(s < 3600) return Math.round(s / 60) + ' 分钟前'; if(s < 86400) return Math.round(s / 3600) + ' 小时前'; return Math.round(s / 86400) + ' 天前'; }
+function liveRender(d){
+  var devs = (d && d.devices) || [];
+  var online = devs.filter(function(x){ return x.online; }).length;
+  var scan = d && d.lastLanScan;
+  el('liveState').textContent = '共记录 ' + devs.length + ' 台 · 在线 ' + online + ' 台' + (scan ? (' · 上次局域网扫描 ' + liveAgo(scan.at) + '，发现 ' + ((scan.found || []).length) + ' 台') : '');
+  if(!devs.length){ el('liveList').className = 'empty'; el('liveList').innerHTML = '还没有设备上报过心跳。装 1.7.154 客户端后 1 分钟内会自动出现；也可以直接往下点「推送到开鸿设备」，会自动扫描局域网发现设备。'; return; }
+  el('liveList').className = '';
+  el('liveList').innerHTML = devs.map(function(x){
+    var dot = x.online ? '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#38D97A;margin-right:7px;box-shadow:0 0 8px #38D97A"></span>' : '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#66788F;margin-right:7px"></span>';
+    var st = x.online ? '<span style="color:#7BE0A6;font-weight:700">在线</span>' : '<span style="color:#9FB3D0">离线</span>';
+    var nm = x.name || x.model || '开鸿设备';
+    var ver = x.appVersion ? ('v' + x.appVersion + (x.appCode ? '（#' + x.appCode + '）' : '')) : '版本未上报';
+    var srcMap = { heartbeat: '心跳', lan: '局域网扫描', ua: '请求UA' };
+    var meta = [
+      'IP ' + x.ip + (x.port ? ':' + x.port : ''),
+      ver,
+      x.osVersion ? ('系统 ' + x.osVersion) : '',
+      x.deviceId ? ('设备码 ' + String(x.deviceId).slice(0, 16)) : '',
+      '最后在线 ' + (x.lastSeen ? liveAgo(x.lastSeen) : '—') + '（' + fmt(x.lastSeen) + '）',
+      srcMap[x.source] || x.source || ''
+    ].filter(Boolean).join(' · ');
+    return '<div class="dev"><div class="top">' + dot + '<span class="id">' + esc(nm) + '</span>' + st +
+      '<span class="meta">' + esc(meta) + '</span></div></div>';
+  }).join('');
+}
+function hpLoadInfo(manual){
+  api('/api/devices/hap-push/info', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ el('hpPkgs').textContent = '推送信息读取失败'; el('liveState').textContent = '读取失败'; return; }
+    var ps = d.packages || {};
+    var parts = ['customer','dev'].map(function(k){
+      var p = ps[k];
+      if(!p) return (k==='dev'?'调试版':'正式版') + '：dist 里没有包';
+      return p.label + ' ' + p.name + '（' + fmtSize(p.size) + ' · ' + fmt(p.mtime) + '）';
+    });
+    el('hpPkgs').innerHTML = parts.map(esc).join('　·　') + '<br>hdc：' + esc(d.hdc || d.hdcPath || '没找到') + (d.devices && d.devices.length ? '　·　候选设备：' + esc(d.devices.map(function(x){ return x.ip + (x.online ? '（在线）' : '（离线）'); }).join('、')) : '');
+    if(!el('hpIp').value && d.devices && d.devices.length) el('hpIp').placeholder = '设备 IP（留空自动：' + d.devices[0].ip + '）';
+    liveRender(d);
+    if(d.lastJob && d.lastJob.steps && d.lastJob.steps.length && !HP.busy){ hpRender(d.lastJob); }
+  }).catch(function(){ el('hpPkgs').textContent = '推送信息读取失败（只有开发端可用）'; el('liveState').textContent = '读取失败（只有开发端可用）'; });
+}
+var HP = { jobId:'', busy:false };
+function hpRender(job){
+  if(!job) return;
+  var box = el('hpLog'); box.style.display = 'block';
+  box.textContent = (job.steps || []).map(function(s){
+    var t = new Date(s.at); var ts = ('0'+t.getHours()).slice(-2) + ':' + ('0'+t.getMinutes()).slice(-2) + ':' + ('0'+t.getSeconds()).slice(-2);
+    return '[' + ts + '] ' + s.text;
+  }).join('\n');
+  box.scrollTop = box.scrollHeight;
+}
+function hpPoll(){
+  api('/api/devices/hap-push/status?id=' + encodeURIComponent(HP.jobId), {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.job) return;
+    hpRender(d.job);
+    if(d.job.state === 'running'){ el('hpState').textContent = '推送中…'; setTimeout(hpPoll, 800); }
+    else { HP.busy = false; el('hpState').textContent = d.job.state === 'done' ? '✅ 推送完成' : '❌ 推送未完全成功（看下面日志）'; hpLoadInfo(); }
+  }).catch(function(){ HP.busy = false; el('hpState').textContent = '查询推送进度失败'; });
+}
+function pushHap(){
+  if(HP.busy) return;
+  if(HP.jobId && !confirm('上次推送记录会被新任务顶掉，继续？')) return;
+  var mode = el('hpMode').value;
+  var label = mode === 'both' ? '两个都推（正式版 + 调试版）' : (mode === 'dev' ? '调试版' : '正式版');
+  if(!confirm('把 ' + label + ' HAP 覆盖安装到开鸿设备（不清数据），确定？')) return;
+  HP.busy = true; el('hpState').textContent = '启动推送…';
+  api('/api/devices/hap-push', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ip: el('hpIp').value.trim(), mode: mode })})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(!d || !d.ok){ HP.busy = false; el('hpState').textContent = '启动失败：' + ((d && d.error) || ''); return; }
+      HP.jobId = d.jobId; el('hpState').textContent = '推送中…'; hpPoll();
+    }).catch(function(e){ HP.busy = false; el('hpState').textContent = '启动失败：' + e.message; });
+}
+
+/* ---------- 开鸿远程排障：截图 + 日志 ---------- */
+var DG = { jobId:'', busy:false };
+function dgEsc(s){ return esc(s); }
+function dgPoll(){
+  api('/api/devices/diag-capture/status?id=' + encodeURIComponent(DG.jobId), {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.job) return;
+    var job = d.job;
+    if(job.state === 'running'){ el('dgState').textContent = '采集中…'; setTimeout(dgPoll, 800); return; }
+    DG.busy = false;
+    el('dgState').textContent = job.state === 'done' ? '✅ 采集完成' : '❌ 采集未成功（看日志）';
+    var out = '';
+    var steps = (job.steps || []).map(function(s){ return '· ' + s.text; }).join('\n');
+    var r = job.result;
+    if(r){
+      var vs = ['customer','dev'].map(function(k){
+        var v = (r.versions || {})[k];
+        return v ? (v.label + '：' + (v.v ? v.v + '（#' + v.c + '）' : '未安装')) : '';
+      }).filter(Boolean).join('　·　');
+      out += '<div class="sub" style="margin:6px 0">设备 ' + esc(r.ip) + '（' + esc(r.target) + '）　·　' + esc(vs) + '　·　' + esc(fmt(r.at)) + '</div>';
+      if(r.shot && r.shot.dataUrl) out += '<img class="diagimg" src="' + r.shot.dataUrl + '" alt="设备截图">';
+      (r.logs || []).forEach(function(l){
+        out += '<details open><summary>' + esc(l.label) + '日志（最近 ' + l.text.split('\n').length + ' 行）· ' + esc(l.path) + '</summary><div class="logbox">' + esc(l.text) + '</div></details>';
+      });
+    }
+    out += '<details' + (r ? '' : ' open') + '><summary>采集步骤</summary><div class="logbox">' + esc(steps) + '</div></details>';
+    el('dgOut').innerHTML = out;
+  }).catch(function(){ DG.busy = false; el('dgState').textContent = '查询采集进度失败'; });
+}
+function captureDiag(){
+  if(DG.busy) return;
+  DG.busy = true; el('dgState').textContent = '启动采集…'; el('dgOut').innerHTML = '';
+  api('/api/devices/diag-capture', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ip: el('dgIp').value.trim() })})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(!d || !d.ok){ DG.busy = false; el('dgState').textContent = '启动失败：' + ((d && d.error) || ''); return; }
+      DG.jobId = d.jobId; el('dgState').textContent = '采集中…'; dgPoll();
+    }).catch(function(e){ DG.busy = false; el('dgState').textContent = '启动失败：' + e.message; });
+}
+/* 一键诊断包：中枢打包截图 + 两包日志 + 版本信息，浏览器自动下载 zip */
+var PK = { busy: false };
+function diagPack(){
+  if(PK.busy) return;
+  PK.busy = true; el('dgState').textContent = '正在生成诊断包（截图 + 日志，约 10–25 秒）…';
+  api('/api/devices/diag-pack', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ip: el('dgIp').value.trim() })})
+    .then(function(r){ return r.json(); }).then(function(d){
+      PK.busy = false;
+      if(!d || !d.ok){ el('dgState').textContent = '生成失败：' + ((d && d.error) || ''); return; }
+      el('dgState').textContent = '✅ 诊断包已生成：' + d.name + '（' + fmtSize(d.size) + '），开始下载…';
+      api(d.downloadUrl, {cache:'no-store'}).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.blob();
+      }).then(function(b){
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b); a.download = d.name;
+        document.body.appendChild(a); a.click();
+        setTimeout(function(){ try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 2500);
+        el('dgState').textContent = '✅ 已下载 ' + d.name + '（' + fmtSize(d.size) + '），发给开发者即可定位问题';
+      }).catch(function(e){ el('dgState').textContent = '生成成功但下载失败：' + e.message; });
+    }).catch(function(e){ PK.busy = false; el('dgState').textContent = '生成失败：' + e.message; });
+}
+
 try { el('tok').value = tok(); } catch (e) {}
 load();
+hpLoadInfo();
+pcLoad();
 setInterval(load, 60000);
+setInterval(pcLoad, 4000);
+/* 1.7.154：设备在线状态/候选设备每 5 秒自动刷新（上下线、换 IP 几秒内看到） */
+setInterval(function(){ if(!HP.busy && !DG.busy && !PK.busy) hpLoadInfo(); }, 5000);
+
+/* 1.7.155 片库类型统计 + 快速添加（m3u8 / mp4 / web / pan / magnet / embed） */
+function vodLoad(){
+  el('vodState').textContent = '读取中…';
+  api('/api/vod', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ el('vodState').textContent = '读取失败'; return; }
+    var fc = d.formats || {};
+    var labels = d.formatLabels || {};
+    var ks = Object.keys(fc).sort(function(a,b){ return fc[b]-fc[a]; });
+    el('vodState').textContent = '共 ' + (d.count || 0) + ' 条 · v=' + (d.v || '—');
+    el('vodStats').innerHTML = ks.map(function(k){ return '<span class="chip on">' + esc(labels[k] || k) + ' ' + fc[k] + '</span>'; }).join(' ');
+  }).catch(function(e){ el('vodState').textContent = '读取失败：' + e.message; });
+}
+function vodAdd(){
+  var title = el('vodTitle').value.trim();
+  var raw = el('vodUrls').value.trim();
+  if(!title){ el('vodAddState').textContent = '先填片名'; return; }
+  if(!raw){ el('vodAddState').textContent = '先填地址'; return; }
+  var urls = raw.split(/[\s,，;；]+/).map(function(x){ return x.trim(); }).filter(Boolean).slice(0,3);
+  var body = { items: [{ title: title, category: el('vodCat').value, format: el('vodFmt').value, urls: urls, note: '运维面板手动添加' }] };
+  el('vodAddState').textContent = '提交中…';
+  api('/api/vod/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d || !d.ok){ el('vodAddState').textContent = '失败：' + ((d && d.error) || '未知错误'); return; }
+      el('vodAddState').textContent = '✅ 已入库：新增 ' + d.added + ' / 更新 ' + d.updated + ' / 拒绝 ' + d.rejected + '，库内 ' + d.count + ' 条';
+      el('vodTitle').value = ''; el('vodUrls').value = '';
+      vodLoad();
+    }).catch(function(e){ el('vodAddState').textContent = '失败：' + e.message; });
+}
+vodLoad();
 </script>
 </body>
 </html>

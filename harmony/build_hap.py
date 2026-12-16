@@ -184,6 +184,9 @@ def inject(html, hub):
     # 只属于开发端，整段不进客户包；dev 变体（KH_DEVUI=1）原样保留。
     if os.environ.get('KH_DEVUI') != '1':
         block = drop_dev_block(block)
+        # 客户版禁局域网扫描：客户网络里没有开发机中枢，扫 192.168.x 只会白等，
+        # 还可能误连到别人同端口服务、把固定公网地址顶掉（1.7.150 实测踩到）。
+        block = 'window.KH_NO_LANSCAN = true;\n' + block
     html = html.replace(anchor, anchor + "\n" + block, 1)
     # 5) 窗口管理桥的网页侧（原生 EntryAbility 推安全区 / 返回键，网页回报"还能不能退一层"）
     #    诊断面板在 BRIDGE_BLOCK 里，正式包同样整块剔除

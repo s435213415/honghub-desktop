@@ -141,15 +141,19 @@ const Q = LOCAL_MODE ? '' : FORMAL_SHARE;       // 本机镜像不需要 shareco
 if (!BASE) { log('  [中止] 无可用下发地址：public-endpoint.json 缺 baseUrl，且未设 KH_BASE_URL'); process.exit(1); }
 M.baseUrl = BASE;
 M.shareQuery = LOCAL_MODE ? null : (FORMAL_SHARE || null);
-M.desktopUrl = BASE + '/honghub/v' + VER + '/desktop-setup.exe' + Q;
-M.hapUrl = BASE + '/honghub/v' + VER + '/HongHubMovie.hap' + Q;
+/* 自有隧道直连（distribution: direct-*）：成品由本机中枢直接从 dist 对外，路径是 /download/，
+   不再走第三方站点的 /honghub/v<版本>/ 目录结构。 */
+const DIRECT = /^direct/.test(String(ep.distribution || ''));
+const DLB = BASE + '/download/';
+M.desktopUrl = DIRECT ? DLB + 'desktop-setup.exe' : BASE + '/honghub/v' + VER + '/desktop-setup.exe' + Q;
+M.hapUrl = DIRECT ? DLB + 'HongHubMovie.hap' : BASE + '/honghub/v' + VER + '/HongHubMovie.hap' + Q;
 M.desktopSha256 = bytes.exeSha;
 M.hapSha256 = bytes.hapSha;
 M.desktopSize = bytes.exe;
 M.hapSize = bytes.hap;
 /* 1.7.147：免安装包单独一路下发字段。没有代码签名证书，Setup.exe 会被 SmartScreen 拦，
    免安装 zip 由程序自己下载解压（不带 MOTW、不触发拦截），是客户版自动更新的主通道。 */
-M.portableUrl = BASE + '/honghub/v' + VER + '/honghub-desktop-' + VER + '-win.bin' + Q;
+M.portableUrl = DIRECT ? DLB + encodeURIComponent('鸿汇影免安装 ' + VER + '.zip') : BASE + '/honghub/v' + VER + '/honghub-desktop-' + VER + '-win.bin' + Q;
 M.portableSha256 = bytes.binSha;
 M.portableSize = bytes.bin;
 M.mirrorUrl = BASE;
@@ -504,6 +508,28 @@ if (!NO_DESKTOP) {
   try {
     require(path.join(__dirname, 'desktop-docs.js')).refresh({ desktop: DESKTOP, dist: DIST, version: VER, versionCode: M.versionCode, dry: DRY });
   } catch (e) { log('  ⚠ 桌面资料刷新失败：' + e.message); }
+}
+
+/* 3.2) 免安装 zip 别名对齐：6/8 取消 make-portable-zip 后，dist 根不再产出
+   「鸿汇影桌面版 Setup <ver>.zip」，但产物一致性总检要求它与 client 免安装 zip
+   字节一致。以 client 原件（build-client-exe 净化后直接打包的那份）为准复制别名，
+   避免别名指向开发端包。 */
+if (!DRY) {
+  try {
+    const zSrc = path.join(DIST, 'client', '鸿汇影免安装 ' + VER + '.zip');
+    const zAlias = path.join(DIST, '鸿汇影桌面版 Setup ' + VER + '.zip');
+    if (fs.existsSync(zSrc)) {
+      const same = fs.existsSync(zAlias) && fs.statSync(zAlias).size === fs.statSync(zSrc).size && sha256(zAlias) === sha256(zSrc);
+      if (!same) {
+        fs.copyFileSync(zSrc, zAlias);
+        log('  免安装别名已对齐：' + path.basename(zAlias) + ' ← ' + path.basename(zSrc));
+      } else {
+        log('  免安装别名已是最新：' + path.basename(zAlias));
+      }
+    } else {
+      log('  ⚠ 缺少 client 免安装 zip，别名无法对齐：' + path.basename(zSrc));
+    }
+  } catch (e) { log('  ⚠ 免安装别名同步失败：' + (e && e.message || e)); }
 }
 
 /* 4.1) 终版归档刷新：流水线后段（签名/重出包/交付）可能改写 exe 字节，

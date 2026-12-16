@@ -13,7 +13,8 @@ function khAbuseLine(){
 /* ---------------- 影视资源配置：自建片源 CRUD + 备份 ---------------- */
 function normalizeResUrl(raw){
   var u = String(raw || '').trim();
-  if(!u || !/^https?:\/\//i.test(u)) return '';
+  /* 1.7.155：除 http(s) 外，磁力入口收 magnet:? */
+  if(!u || !(/^https?:\/\//i.test(u) || /^magnet:\?/i.test(u))) return '';
   return u;
 }
 function makeRes(title, sub, cat, urls, id, eps){
@@ -1352,6 +1353,8 @@ var KH_BAK_SETTINGS = [
   'kh_plat_pref', 'kh_stall_limit', 'kh_watchdog_ms',
   /* 1.7.91 补：高级与本地能力（#30 #31 #40 #48 #52 #53）—— 音轨/字幕/通知/置顶/儿童/快捷键/外部播放器，换机跟着走 */
   'kh_audio_lang', 'kh_sub_auto', 'kh_sub_dir', 'kh_notify', 'kh_top', 'kh_kid', 'kh_kid_pin',
+  /* 1.7.151 补：播放工具里的缓冲秒数与字幕偏移（换机跟着走） */
+  'kh_buf_sec', 'kh_sub_offset',
   'kh_hotkeys', 'kh_player_exe', 'kh_player_args', 'kh_notify_sound', 'kh_kid_min',
   /* 1.7.93 补：关闭窗口行为（#54）+ 字幕上下位置（#32，落在 kh_p2.subPos 里，随 kh_p2 一起走） */
   'kh_close_act',

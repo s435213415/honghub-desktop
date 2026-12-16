@@ -91,6 +91,14 @@ function assertBundledEndpoint(epPath) {
     throw new Error('随包端点仍是失效地址，拒绝打包: ' + base);
   }
   log('[校验] 随包端点 OK: ' + base + ' ' + (d.shareQuery || ''));
+  /* 诊断回传地址：留空表示回客户机本机；一旦填了就必须是 https 正式域名。
+     隧道地址（trycloudflare）重启即失效，回环地址客户机发出去等于发给自己，两种都会让远程排查静默失效。 */
+  const dh = String(d.diagHub || '').trim();
+  const dhOk = /^https:\/\//i.test(dh) || /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(dh);
+  if (dh && (!dhOk || /127\.0\.0\.1|localhost|trycloudflare/i.test(dh))) {
+    throw new Error('diagHub 必须是 https 正式域名或 http 私有网段（192.168/10./172.16-31），拒绝打包: ' + dh);
+  }
+  if (dh) log('[校验] 诊断回传地址: ' + dh);
 }
 
 if (!fs.existsSync(UNPACKED)) { console.error('缺少 dist/win-unpacked'); process.exit(1); }

@@ -11,6 +11,7 @@ import util from '@ohos.util';
 import http from '@ohos.net.http';
 import { KhBridgeStore } from '../common/KhBridgeStore';
 import { DlnaNative } from '../common/DlnaNative';
+import { HubDiscover } from '../common/HubDiscover';
 import { UploadNative } from '../common/UploadNative';
 import { KhDiag } from '../common/KhDiag';
 import { KhHwDec } from '../common/KhHwDec';
@@ -267,6 +268,7 @@ class HapBridge {
   private fileSeq: number = 0;
   private dirCache: string = '';
   private dlna: DlnaNative;
+  private hubDisc: HubDiscover;
   private upload: UploadNative;
 
   constructor(controller: webview.WebviewController, ctx: common.UIAbilityContext | null) {
@@ -280,6 +282,7 @@ class HapBridge {
     } catch (e) {
     }
     this.dlna = new DlnaNative((evtJson: string) => { this.pushCast(evtJson); });
+    this.hubDisc = new HubDiscover((evtJson: string) => { this.pushHub(evtJson); });
     this.upload = new UploadNative(ctx ? ctx.filesDir : '', (evtJson: string) => { this.pushUpload(evtJson); });
   }
 
@@ -290,6 +293,11 @@ class HapBridge {
 
   castDiscover(timeoutMs: string): string {
     return this.dlna.discover(timeoutMs);
+  }
+
+  /* ===== 局域网自动发现桥：hubScan 同步受理，结果经 __KH_HUB_EVT 回推 ===== */
+  hubScan(timeoutMs: string): string {
+    return this.hubDisc.scan(timeoutMs);
   }
 
   castCast(argJson: string): string {
@@ -309,6 +317,15 @@ class HapBridge {
     try {
       this.controller.runJavaScript(
         'try{if(window.__KH_CAST_EVT)window.__KH_CAST_EVT(' + evtJson + ');}catch(e){}'
+      );
+    } catch (e) {
+    }
+  }
+
+  private pushHub(evtJson: string): void {
+    try {
+      this.controller.runJavaScript(
+        'try{if(window.__KH_HUB_EVT)window.__KH_HUB_EVT(' + evtJson + ');}catch(e){}'
       );
     } catch (e) {
     }
@@ -925,7 +942,7 @@ struct Index {
       if (this.hapBridge) {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
-            'castDetect', 'castDiscover', 'castCast', 'uploadStart', 'uploadStop',
+            'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
             'diagAppend', 'diagRead', 'diagInfo', 'hwDec']);
       }
       this.proxiesReady = true;

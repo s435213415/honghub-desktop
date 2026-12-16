@@ -245,6 +245,120 @@
     }
   };
 
+  /* 局域网自动发现：原生侧往 UDP 18787 广播 'HONGHUB?'，中枢单播回地址清单，
+     结果经 __KH_HUB_EVT 按事件收口。用途：设备端换网 / 首装不用手填 IP。 */
+  var hubWait = null;
+  window.__KH_HUB_EVT = function (evt) {
+    try {
+      if (!evt) { return; }
+      var cb = hubWait;
+      hubWait = null;
+      if (cb) { cb(evt); }
+    } catch (e) { /* 单个回调异常不影响其它 */ }
+  };
+  window.khHubScan = {
+    supported: has('hubScan'),
+    scan: function (timeoutMs) {
+      return new Promise(function (resolve) {
+        if (!has('hubScan')) { resolve({ ok: false, reason: '当前设备没有发现桥' }); return; }
+        var t = Math.max(800, Math.min(5000, Number(timeoutMs) || 2000));
+        var r = null;
+        try {
+          r = parse(window.KHHap.hubScan(String(t)), null);
+        } catch (e) {
+          resolve({ ok: false, reason: (e && e.message) || String(e) });
+          return;
+        }
+        if (!r || !r.ok) { resolve({ ok: false, reason: (r && r.reason) || '发现桥调用失败' }); return; }
+        hubWait = function (evt) { resolve(evt); };
+        setTimeout(function () {
+          if (hubWait) { hubWait = null; resolve({ ok: false, reason: '发现超时（设备未回包）' }); }
+        }, t + 2000);
+      });
+    }
+  };
+
+  /* 中枢广播会带一串地址（局域网 192.168.x、Tailscale 100.x、虚拟网卡 172.x 都在里面），
+     以前直接取 urls[0]，设备常常拿到自己根本连不上的 Tailscale 地址→首装报 Failed to fetch。
+     现在把候选地址逐个探 /health，谁真通就用谁；同网段的 192.168/10/172.16-31 优先。 */
+  function khHubUrlLooksLan(u) {
+    try {
+      var h = new URL(u).hostname;
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) { return false; }
+      var p = h.split('.').map(Number);
+      if (p[0] === 192 && p[1] === 168) { return true; }
+      if (p[0] === 10) { return true; }
+      if (p[0] === 172 && p[1] >= 16 && p[1] <= 31 && !(p[1] === 17 && p[2] === 0)) { return true; }
+      return false;
+    } catch (e) { return false; }
+  }
+  window.khPickHubUrl = function (urls, timeoutMs) {
+    return new Promise(function (resolve) {
+      var list = [];
+      (urls || []).forEach(function (u) {
+        u = String(u || '').replace(/\/+$/, '');
+        if (/^https?:\/\//i.test(u) && list.indexOf(u) < 0) { list.push(u); }
+      });
+      if (!list.length) { resolve(''); return; }
+      var t = Math.max(700, Math.min(4000, Number(timeoutMs) || 1800));
+      var done = false, pending = list.length, best = '';
+      /* 探测全失败时的兜底：优先同网段地址，其次第一个 */
+      function fallback() {
+        for (var i = 0; i < list.length; i++) { if (khHubUrlLooksLan(list[i])) { return list[i]; } }
+        return list[0];
+      }
+      function finish(u) { if (done) { return; } done = true; resolve(u || fallback()); }
+      list.forEach(function (u) {
+        var ctl = null;
+        try { ctl = new AbortController(); } catch (e) { ctl = null; }
+        var timer = setTimeout(function () { try { if (ctl) { ctl.abort(); } } catch (e) {} }, t);
+        var p;
+        try {
+          p = fetch(u + '/health', { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+        } catch (e) {
+          clearTimeout(timer);
+          if (--pending <= 0) { finish(best); }
+          return;
+        }
+        p.then(function (r) { return (r && r.ok) ? r.json() : null; }).then(function (d) {
+          clearTimeout(timer);
+          if (d && d.ok) {
+            var lan = khHubUrlLooksLan(u);
+            if (!best || (lan && !khHubUrlLooksLan(best))) { best = u; }
+            if (lan) { finish(u); return; }
+          }
+          if (--pending <= 0) { finish(best); }
+        }).catch(function () {
+          clearTimeout(timer);
+          if (--pending <= 0) { finish(best); }
+        });
+      });
+    });
+  };
+  window._khHubUrlLooksLan = khHubUrlLooksLan;
+
+  /* 首启没人填过地址时自动找一次：找到就写 khHub（设备端读这个键）并重载。
+     找不到保持静默——不能因为没开中枢就弹一堆红字。 */
+  setTimeout(function () {
+    try {
+      var known = '';
+      try { known = String(window.KH_HUB || localStorage.getItem('khHub') || ''); } catch (e) {}
+      if (known || !has('hubScan')) { return; }
+      window.khHubScan.scan(2000).then(function (r) {
+        if (!r || !r.ok || !r.hubs || !r.hubs.length) { return; }
+        var cand = [];
+        r.hubs.forEach(function (h) { (h && h.urls || []).forEach(function (x) { cand.push(x); }); });
+        return window.khPickHubUrl(cand, 1800).then(function (u) {
+          if (!u) { return; }
+          try { localStorage.setItem('khHub', u); } catch (e) {}
+          try { if (typeof khLog === 'function') { khLog('INFO', 'discover', '自动发现中枢 ' + u); } } catch (e) {}
+          try { if (typeof toast === 'function') { toast('已自动找到中枢：' + u); } } catch (e) {}
+          setTimeout(function () { try { location.reload(); } catch (e) {} }, 1200);
+        });
+      }).catch(function () {});
+    } catch (e) {}
+  }, 3000);
+
   /* F12 局域网收文件：原生起本机 HTTP 上传页；start 返回访问地址，收到文件经订阅回调推送。 */
   var uploadReady = null;
   var uploadSubs = [];
@@ -419,14 +533,27 @@
     try { var a = JSON.parse(localStorage.getItem(HAP_DIAG_QUEUE) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
   }
   function hapQueueWrite(a) { try { localStorage.setItem(HAP_DIAG_QUEUE, JSON.stringify((a || []).slice(-3))); } catch (e) {} }
+  /* 只读诊断令牌：设备清数据/新装后没有主口令，靠它把诊断送出去（中枢只放行「写诊断」） */
+  function hapDiagKey(hub, force) {
+    var k = '';
+    try { k = window.KH_DIAG_KEY || localStorage.getItem('kh_diag_key') || ''; } catch (e) {}
+    if (k && !force) { return Promise.resolve(k); }
+    return window.fetch(hub + '/health', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (d) {
+        var kk = (d && d.diagKey) || '';
+        if (kk) { try { localStorage.setItem('kh_diag_key', kk); } catch (e) {} }
+        return kk;
+      }).catch(function () { return ''; });
+  }
   function hapPostDiag(hub, body) {
     if (!window.fetch) { return Promise.reject(new Error('当前环境没有网络能力')); }
-    return window.fetch(hub + '/api/diag/text', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+    return hapDiagKey(hub).then(function (key) {
+      var h = { 'Content-Type': 'application/json' };
+      if (key) { h['x-kh-diag-key'] = key; }
+      return window.fetch(hub + '/api/diag/text', { method: 'POST', headers: h, body: JSON.stringify(body) });
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.ok) { return { ok: true, file: j.file, bytes: j.bytes }; }
+      if (j && /口令|token|401/i.test(String(j.error || ''))) { try { localStorage.removeItem('kh_diag_key'); } catch (e) {} }
       throw new Error((j && (j.error || j.reason)) || '中枢拒收');
     });
   }

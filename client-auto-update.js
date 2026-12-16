@@ -24,23 +24,65 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const DEFAULT_MANIFEST = 'https://wbapp-j8tm07cirj5x0krfyivhfz.app.workbuddy.host/remote-manifest.json?sharecode=E4RJGYDYNW';
+/* 兜底地址：老站点（wbapp）已弃用，这里换成现在真正在用的公网中枢。
+   正常情况下根本用不到——下面 resolveEndpoint 会读包内自带的端点文件。 */
+const DEFAULT_MANIFEST = 'https://desktop-cc04793.tailfd4f80.ts.net/remote-manifest.json';
 const BACKOFF_MS = [0, 60 * 60 * 1000, 6 * 60 * 60 * 1000, 24 * 60 * 60 * 1000];
+
+/* 包内自带的分发端点（resources/app/server/public-endpoint.json，asar 关闭，随包一起发）。
+   2026-12-16 修：以前这里只认写死的老站点，老站点下线后客户机检查更新会静默 404，
+   表现为「永远提示已是最新」，日志也不说原因。改成按端点文件派生，端点缺失才退回兜底地址。 */
+function readEndpoint() {
+  const cands = [
+    path.join(__dirname, 'server', 'public-endpoint.json'),
+    path.join(__dirname, '..', 'server', 'public-endpoint.json'),
+    path.join(__dirname, 'public-endpoint.json')
+  ];
+  for (const p of cands) {
+    try {
+      const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (o && String(o.baseUrl || '').trim()) return o;
+    } catch (e) { /* 下一个 */ }
+  }
+  return null;
+}
 
 /* 1.7.117 P1-04：私发独立更新通道。edition.json 由 build-client-exe.js 写进包根（与本文件同目录）；
    channel=private → 只认 honghub/private/remote-manifest.json，失败不回退公共通道——
    回退会让公共 A 包把 B/C 水印包静默覆盖掉，宁可检查失败退避重试。
    开发端 / 老包没有 edition.json → 维持原公共清单，行为不变。 */
 function channelManifestUrl() {
+  const ep = readEndpoint();
+  const base = String((ep && ep.baseUrl) || '').replace(/\/+$/, '');
+  const q = String((ep && ep.shareQuery) || '');
+  const ch = localChannel();
+  if (ch === 'dev') {
+    /* 1.7.151 双通道：开发版只认 dev 清单，绝不落回客户版清单 */
+    if (base) return base + '/remote-manifest-dev.json' + q;
+    const u = new URL(DEFAULT_MANIFEST);
+    u.pathname = '/remote-manifest-dev.json';
+    return u.toString();
+  }
+  const priv = ch === 'private' || ch === 'store';
+  if (base) return base + (priv ? '/honghub/private/remote-manifest.json' : '/remote-manifest.json') + q;
+  if (priv) {
+    const u = new URL(DEFAULT_MANIFEST);
+    u.pathname = '/honghub/private/remote-manifest.json';
+    return u.toString();
+  }
+  return DEFAULT_MANIFEST;
+}
+
+/* 本机通道（1.7.151）：edition.json 的 channel 字段说了算。
+   客户包 = private / store / 缺省 stable；开发端包 = dev。
+   没 edition.json 的老包/旧开发端一律当 stable，行为与以前一致。 */
+function localChannel() {
   try {
     const ed = JSON.parse(fs.readFileSync(path.join(__dirname, 'edition.json'), 'utf8'));
-    if (String(ed.channel || '') === 'private') {
-      const u = new URL(DEFAULT_MANIFEST);
-      u.pathname = '/honghub/private/remote-manifest.json';
-      return u.toString();
-    }
-  } catch (e) { /* 无 edition.json = 老包/开发端，走公共通道 */ }
-  return DEFAULT_MANIFEST;
+    const c = String(ed.channel || '');
+    if (c === 'dev' || c === 'private' || c === 'store') return c;
+  } catch (e) { /* 无 edition.json：老包 / 老开发端 */ }
+  return 'stable';
 }
 
 let ctx = null;   // { app, spawn, notify } 由 start() 注入，便于纯 node 单测
@@ -90,6 +132,13 @@ function sha256File(fp) {
 function plan(manifest, state) {
   const cur = String((state && state.current) || '');
   const news = String((manifest && manifest.versionName) || '');
+  /* 1.7.151 双通道硬闸：dev 清单不许装到客户机，stable 清单也不许装到开发机。
+     清单没写 channel 的老清单按 stable 处理，不影响存量发布。 */
+  const mine = String((state && state.channel) || localChannel());
+  const mch = String((manifest && manifest.channel) || 'stable');
+  if (mch !== mine) {
+    return { action: 'idle', current: cur, reason: '通道不匹配（本机 ' + mine + ' / 清单 ' + mch + '），不装' };
+  }
   /* 1.7.147：发布方可显式压住某个通道（hold=true）。私发通道在没出 B/C 包时会这样标记，
      这里做一道硬拦——即便清单里的版本号被误写高，也不许动。 */
   if (manifest && manifest.hold === true) {
@@ -412,6 +461,7 @@ function checkOnce(opts) {
   /* 形态决定下载与安装方式：有 Uninstall*.exe 是 Setup 装出来的，否则按免安装处理 */
   const appDir0 = String(o.appDir || '');
   st.form = String(o.form || (appDir0 ? (isSetupDir(appDir0) ? 'setup' : 'portable') : (st.form || 'setup')));
+  st.channel = String(o.channel || st.channel || localChannel());
   const manifestUrl = String(o.manifestUrl || st.manifestUrl || channelManifestUrl());
   return new Promise((resolve) => {
     fetchJson(manifestUrl, (err, m) => {

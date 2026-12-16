@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鸿汇影 · 本机控制台</title>
+<style>
+  :root{--bg:#0e1218;--card:#161d26;--line:#243040;--tx:#e6ecf5;--dim:#8b9bb3;--ok:#35c07f;--bad:#e2564d;--warn:#e0a53c;--acc:#4a8cf7}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 "Microsoft YaHei","Segoe UI",system-ui,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:26px 20px 60px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+  h1{font-size:20px;margin:0;font-weight:600;letter-spacing:.5px}
+  .badge{font-size:12px;padding:3px 9px;border-radius:20px;background:#1e2a3a;color:var(--dim);border:1px solid var(--line)}
+  .badge.v{color:#9ecbff;border-color:#2b4a72}
+  .grow{flex:1}
+  button{cursor:pointer;font:inherit;font-size:13px;padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:#1b2431;color:var(--tx);transition:.15s}
+  button:hover:not(:disabled){border-color:#3a5474;background:#1f2a39}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.pri{background:#1d3a63;border-color:#2c558b;color:#cfe4ff}
+  button.pri:hover:not(:disabled){background:#234a7d}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:500;letter-spacing:.6px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:13px}
+  .kv span:first-child{color:var(--dim)}
+  .kv b{font-weight:600}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #1d2735}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  code{font-family:Consolas,Menlo,monospace;font-size:12px;color:#a9c1e0}
+  .ops{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:320px;overflow:auto;font-size:12px;line-height:1.55;color:#c3d2e5;margin:0}
+  .hint{font-size:12px;color:var(--dim);margin:8px 0 0}
+  .err{color:var(--bad)}
+  .muted{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>鸿汇影 · 本机控制台</h1>
+    <span class="badge v" id="ver">—</span>
+    <span class="badge" id="bid">—</span>
+    <div class="grow"></div>
+    <button id="refresh">刷新</button>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>运行状态</h2>
+      <div class="kv"><span>已运行</span><b id="uptime">—</b></div>
+      <div class="kv"><span>内存占用</span><b id="mem">—</b></div>
+      <div class="kv"><span>分发方式</span><b id="dist">—</b></div>
+      <div class="kv"><span>公网地址</span><b id="base" style="font-size:12px">—</b></div>
+    </div>
+    <div class="card">
+      <h2>公网自检（客户能不能下到）</h2>
+      <div id="checks"><div class="muted">检测中…</div></div>
+    </div>
+    <div class="card">
+      <h2>设备版本分布</h2>
+      <div id="devs"><div class="muted">—</div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h2>客户三件套</h2>
+    <table>
+      <thead><tr><th>文件</th><th class="num">体积</th><th>SHA256</th><th>状态</th></tr></thead>
+      <tbody id="arts"><tr><td colspan="4" class="muted">读取中…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h2>一键操作</h2>
+    <div class="ops">
+      <button class="pri" data-t="client">出客户三件套</button>
+      <button class="pri" data-t="dev">出开发端包</button>
+      <button data-t="check">出包前体检</button>
+      <button data-t="device">装到开鸿设备</button>
+      <button data-t="vercheck">版本号一致性</button>
+    </div>
+    <p class="hint" id="opHint">出客户包约 3-4 分钟，出开发端包约 1-2 分钟。跑的时候别关这个页面。</p>
+    <p class="hint">要发新版：双击桌面「鸿汇影·升版本并出包.cmd」。版本号必须和出包一起改 —— 只升号不重新打包，客户端会下到旧包却以为是新版。</p>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h2>历史版本（要回退就用这里）</h2>
+    <p class="hint" style="margin:0 0 10px">客户端只会往上升，装不回旧版。真要退，点一下把那个版本的安装包拷到桌面，发给客户重装。</p>
+    <div id="arch"><span class="muted">读取中…</span></div>
+  </div>
+
+  <div class="card">
+    <h2>构建日志 <span class="muted" id="logName"></span></h2>
+    <pre id="log">（暂无任务）</pre>
+  </div>
+</div>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var state = { running: null, logFile: '', timer: null, poll: null };
+
+  function fmtSize(n){
+    n = Number(n||0);
+    if (!n) return '—';
+    if (n > 1048576) return (n/1048576).toFixed(1) + ' MB';
+    if (n > 1024) return (n/1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+  function fmtUp(s){
+    s = Number(s||0);
+    var h = Math.floor(s/3600), m = Math.floor(s%3600/60);
+    return h ? h + ' 小时 ' + m + ' 分' : m + ' 分钟';
+  }
+
+  function loadStatus(){
+    fetch('/api/console/status', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+      if (!d || !d.ok) throw new Error('bad');
+      $('ver').textContent = 'v' + (d.version.name || '?') + ' · #' + (d.version.code || '?');
+      $('bid').textContent = d.version.buildId || '';
+      $('uptime').textContent = fmtUp(d.uptimeSec);
+      $('mem').textContent = (d.memMB || 0) + ' MB';
+      $('dist').textContent = d.endpoint.distribution || '—';
+      $('base').textContent = d.endpoint.baseUrl || '—';
+
+      var ch = (d.public && d.public.checks) || [];
+      if (!ch.length) { $('checks').innerHTML = '<div class="muted">未配置公网地址</div>'; }
+      else {
+        $('checks').innerHTML = ch.map(function(c){
+          var cls = c.ok ? 'ok' : 'bad';
+          var tail = c.ok
+            ? ('<span class="muted">' + (c.detail || (c.ms + ' ms')) + '</span>')
+            : ('<span class="err">' + (c.detail || c.note || ('HTTP ' + (c.code || 0))) + '</span>');
+          return '<div class="kv"><span><i class="dot ' + cls + '"></i>' + c.label + '</span>' + tail + '</div>';
+        }).join('');
+      }
+
+      var dv = d.devices || { total: 0, byVersion: {}, byPlatform: {} };
+      var curV = 'v' + ((d.version && d.version.name) || '');
+      var keys = Object.keys(dv.byVersion || {}).sort(function(a, b){
+        if (a === curV) return -1;
+        if (b === curV) return 1;
+        return String(b).localeCompare(String(a));
+      });
+      var rows = keys.map(function(k){
+        var cur = (k === curV) ? ' <span class="muted">当前版</span>' : '';
+        return '<div class="kv"><span>' + k + cur + '</span><b>' + dv.byVersion[k] + ' 台</b></div>';
+      }).join('');
+      $('devs').innerHTML = '<div class="kv"><span>设备总数</span><b>' + (dv.total || 0) + '</b></div>' + (rows || '<div class="muted">暂无回传</div>');
+
+      var a = d.artifacts || {};
+      var list = [
+        ['桌面安装包', a.desktop],
+        ['免安装包', a.portable],
+        ['开鸿包', a.hap]
+      ];
+      $('arts').innerHTML = list.map(function(x){
+        var o = x[1] || {};
+        var sha = String(o.sha256 || o.shaFile || '');
+        var st = o.exists ? '<span class="dot ok"></span>就绪' : '<span class="dot bad"></span>缺失';
+        return '<tr><td>' + x[0] + '<br><code>' + (o.file || '') + '</code></td>' +
+          '<td class="num">' + fmtSize(o.size) + '</td>' +
+          '<td><code>' + (sha ? sha.slice(0, 16) + '…' : '—') + '</code></td>' +
+          '<td>' + st + '</td></tr>';
+      }).join('') + (function(){
+        /* 开发端自用包单独报一行：只给自己用，公网 404，别和客户三件混在一起 */
+        var z = d.devZip || {};
+        if (!z.exists) return '';
+        return '<tr><td>开发端自用包 <span class="muted">（仅本机，公网不放出）</span><br><code>' + z.file + '</code></td>' +
+          '<td class="num">' + fmtSize(z.size) + '</td><td class="muted">—</td><td><span class="dot ok"></span>就绪</td></tr>';
+      })();
+
+      var ar = d.archives || [];
+      if (!ar.length) { $('arch').innerHTML = '<span class="muted">没有历史归档</span>'; }
+      else {
+        $('arch').innerHTML = '<table><thead><tr><th>版本</th><th>安装包</th><th></th></tr></thead><tbody>' +
+          ar.map(function(x){
+            return '<tr><td>v' + x.version + '</td><td class="muted">' + (x.hasSetup ? '有' : '缺失') + '</td>' +
+              '<td style="text-align:right"><button data-ver="' + x.version + '"' + (x.hasSetup ? '' : ' disabled') + '>拷到桌面</button></td></tr>';
+          }).join('') + '</tbody></table>';
+        Array.prototype.forEach.call($('arch').querySelectorAll('button[data-ver]'), function(b){
+          b.addEventListener('click', function(){
+            b.disabled = true;
+            fetch('/api/console/stage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: b.getAttribute('data-ver') }) })
+              .then(function(r){ return r.json(); })
+              .then(function(o){
+                b.textContent = o.ok ? '已拷到桌面' : '失败';
+                b.disabled = false;
+                if (o.ok) b.insertAdjacentHTML('afterend', ' <span class="muted">' + o.dir + '</span>');
+              }).catch(function(){ b.textContent = '失败'; b.disabled = false; });
+          });
+        });
+      }
+
+      state.running = d.running;
+      if (d.running) {
+        startPolling(d.running.file, d.running.target);
+        setBusy(true);
+      } else if (state.poll) {
+        // 任务刚结束：再读一次尾部就停
+        fetchLog(state.logFile);
+        clearInterval(state.poll); state.poll = null;
+        setBusy(false);
+        setTimeout(loadStatus, 1200);
+      }
+    }).catch(function(){
+      $('ver').textContent = '读不到状态';
+    });
+  }
+
+  function setBusy(b){
+    var btns = document.querySelectorAll('.ops button');
+    for (var i=0;i<btns.length;i++) btns[i].disabled = b;
+    $('opHint').textContent = b ? '任务进行中…完成后按钮会自动恢复。' : '出客户包约 3-4 分钟，出开发端包约 1-2 分钟。跑的时候别关这个页面。';
+  }
+
+  function fetchLog(name){
+    if (!name) return;
+    state.logFile = name;
+    $('logName').textContent = '· ' + name;
+    fetch('/api/console/log?name=' + encodeURIComponent(name) + '&tail=300', { cache: 'no-store' })
+      .then(function(r){ return r.text(); })
+      .then(function(t){
+        var el = $('log');
+        el.textContent = t || '（空）';
+        el.scrollTop = el.scrollHeight;
+      }).catch(function(){});
+  }
+  function startPolling(name, target){
+    if (state.poll) return;
+    fetchLog(name);
+    state.poll = setInterval(function(){ fetchLog(name); }, 2000);
+  }
+
+  function doBuild(target){
+    setBusy(true);
+    $('log').textContent = '正在启动任务…';
+    fetch('/api/console/build', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: target }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d.ok) { $('log').textContent = '启动失败：' + (d.error || ''); setBusy(false); return; }
+        $('log').textContent = '已启动：' + (d.note || '') + '\n日志：' + d.file;
+        startPolling(d.file, target);
+        setTimeout(loadStatus, 1500);
+      }).catch(function(e){
+        $('log').textContent = '启动失败：' + e.message;
+        setBusy(false);
+      });
+  }
+
+  document.querySelectorAll('.ops button').forEach(function(b){
+    b.addEventListener('click', function(){ doBuild(b.getAttribute('data-t')); });
+  });
+  $('refresh').addEventListener('click', function(){ loadStatus(); });
+  loadStatus();
+  state.timer = setInterval(loadStatus, 15000);
+})();
+</script>
+</body>
+</html>

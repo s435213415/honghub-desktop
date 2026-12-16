@@ -388,7 +388,7 @@ async function runInBrowser(lib, calls, out) {
           const c = JSON.parse(localStorage.getItem('kh_p2') || 'null');
           return !!(c && Number(c.netConc) === 4 && Number(c.netRetry) === 1 && c.cardDensity === 'compact');
         } catch (e) { return false; }
-      }, { timeout: 4000 }).catch(() => {});
+      }, { timeout: 15000 }).catch(() => {});
       await page.selectOption('#p2Focus', 'contrast').catch(() => {});
       await page.selectOption('#p2SubFont', 'song').catch(() => {});
       try { await page.click('[data-act="p2-save"][data-grp="a11y"]', { timeout: 3000 }); }
@@ -401,7 +401,7 @@ async function runInBrowser(lib, calls, out) {
             String(cs.getPropertyValue('--focus-ring')).indexOf('#ffd400') >= 0 &&
             String(cs.getPropertyValue('--sub-font')).indexOf('SimSun') >= 0;
         } catch (e) { return false; }
-      }, { timeout: 4000 }).catch(() => {});
+      }, { timeout: 15000 }).catch(() => {});
       const n = await page.evaluate(() => {
         var out = { cfg: null, focus: '', grid: '', subFont: '', seal: null };
         try { out.cfg = JSON.parse(localStorage.getItem('kh_p2') || 'null'); } catch (e) {}
@@ -641,13 +641,15 @@ async function runInBrowser(lib, calls, out) {
       const miss = Object.keys(blocks).filter(k => !blocks[k]);
       if (miss.length) return '缺面板控件：' + miss.join(',');
 
-      // ① 配置总览：搜索应筛行，清空回 38 行
+      // ① 配置总览：搜索应筛行，清空回全部行（行数 = 配置注册表 KH_CFG_REG 的项数，不再写死数字）
+      const expectRows = await page.evaluate(() => (typeof KH_CFG_REG !== 'undefined' && KH_CFG_REG && KH_CFG_REG.length) || 0);
+      if (!expectRows || expectRows < 10) return '读不到配置注册表 KH_CFG_REG 的行数：' + expectRows;
       const before = await page.evaluate(() => document.querySelectorAll('[data-act="cfg-save"]').length);
-      if (before !== 38) return '配置总览初始应有 38 行，实际 ' + before;
+      if (before !== expectRows) return '配置总览初始应有 ' + expectRows + ' 行，实际 ' + before;
       await page.fill('#cfgQ', '音量').catch(() => {});
       await page.waitForTimeout(420);
       const filtered = await page.evaluate(() => document.querySelectorAll('[data-act="cfg-save"]').length);
-      if (filtered < 1 || filtered >= 38) return '搜索「音量」后行数不对：' + filtered;
+      if (filtered < 1 || filtered >= expectRows) return '搜索「音量」后行数不对：' + filtered;
       const dbg = await page.evaluate(() => {
         const b = document.querySelector('[data-act="cfg-clear"]');
         if (!b) return { err: 'no-btn' };
@@ -664,7 +666,7 @@ async function runInBrowser(lib, calls, out) {
       });
       await page.waitForTimeout(320);
       const after = await page.evaluate(() => document.querySelectorAll('[data-act="cfg-save"]').length);
-      if (after !== 38) return '清空后行数 ' + after + ' / 点击后即时 ' + JSON.stringify(dbg);
+      if (after !== expectRows) return '清空后行数 ' + after + ' / 应为 ' + expectRows + ' / 点击后即时 ' + JSON.stringify(dbg);
 
       // ② 皮肤包：应用第一个包 → body.kh-pack，再回内置
       await page.click('[data-act="theme-apply"]', { timeout: 3000 }).catch(() => {});

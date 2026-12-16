@@ -1,19 +1,38 @@
 /* 鸿汇影 · 中枢点播库（VOD）
    目的：把「资源 0 部」变成可填的库——中枢维护片单，设备端用现成的「远程配置」通道自动入库。
    数据：server/data/vod.jsonl，一行一部，字段见 normItem()。
-   下发：GET /vod-config.json（公开 + CORS，设备端 remoteFetchAndApply 直接吃）
+   下发：GET /vod-config.json（公开 + CORS，老客户端整包快照，最多 LEGACY_SNAPSHOT_CAP 条）
+        GET /vod-page.json（公开 + CORS，1.7.152 起：按需分页/搜索，库多大都能翻到头）
         GET /api/vod（带口令，给人看统计）
         POST /api/vod/import（带口令，批量导入：{items:[...]} 或直接数组）
-   上限：MAX 条，设备端 RES_MAX 与这里同值（app/kh-config.js）。
-        体积口径：单条均 3.1KB（含分集），1000 条约 3MB，设备端 localStorage 写入实测可行；
-        再加要同步抬 RES_MAX，否则服务端多发、设备端截断。 */
+   上限：1.7.152 起 MAX = 0 表示片库本身不设上限；单次快照/单页仍按条数截，避免设备端存不下。 */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
-const MAX = 3000;   // 1.7.143 起 300 → 1000，1.7.144 起 1000 → 3000（分集改为按需下发后体积可承受）；改这里必须同步改 app/kh-config.js 的 RES_MAX
+const MAX = 0;   /* 0 = 不设上限。老 /vod-config.json 快照另见 LEGACY_SNAPSHOT_CAP，按需分页走 query() */
+const LEGACY_SNAPSHOT_CAP = 3000;  /* 整包快照只给老客户端/离线缓存兜底用；完整片库走 /vod-page.json 分页 */
 const CATS = ['电影', '动画', '短剧', '剧集', '纪录片', '综艺'];
+/* 1.7.155 资源类型：视频直链（m3u8/mp4）+ 入口型（web 网页 / pan 网盘 / magnet 磁力 / embed 网页嵌） */
+const FORMATS = ['m3u8', 'mp4', 'web', 'pan', 'magnet', 'embed'];
+const FORMAT_LABELS = { m3u8: 'HLS 直链', mp4: 'MP4 直链', web: '网页入口', pan: '网盘', magnet: '磁力', embed: '网页嵌' };
+function classifyUrl(u) {
+  const s = String(u || '').trim();
+  if (/^magnet:\?/i.test(s)) return 'magnet';
+  if (/\.m3u8(\?|#|$)/i.test(s)) return 'm3u8';
+  if (/\.(mp4|m4v|webm|mov|flv|mkv|ts)(\?|#|$)/i.test(s)) return 'mp4';
+  let host = '';
+  try { host = new URL(s).hostname.toLowerCase(); } catch (e) {}
+  if (host && (/(^|\.)(pan\.baidu\.com|pan\.quark\.cn|aliyundrive\.com|alipan\.com|115\.com|cloud\.189\.cn|weiyun\.com|lanzou[a-z]?\.com)$/.test(host) || /^(pan|yun|cloud)\./.test(host))) return 'pan';
+  if (/\/share\//i.test(s) || /\.(html?|php|aspx)(\?|#|$)/i.test(s)) return 'web';
+  return 'mp4';
+}
+function normFormat(raw, urls) {
+  let f = String(raw || '').trim().toLowerCase();
+  if (!FORMATS.includes(f)) f = classifyUrl(urls && urls[0]);
+  return f;
+}
 
 function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; }
 
@@ -49,22 +68,25 @@ function normItem(raw) {
   const urls = [];
   for (const u of rawUrls) {
     const s = String(u == null ? '' : u).trim();
-    if (!/^https?:\/\//i.test(s)) continue;
+    /* 1.7.155：除 http(s) 外，磁力入口收 magnet:? */
+    if (!/^https?:\/\//i.test(s) && !/^magnet:\?/i.test(s)) continue;
     if (urls.indexOf(s) < 0) urls.push(s);
     if (urls.length >= 3) break;
   }
   const eps = normEps(raw.eps);
   /* 只给了分集、没给 urls 的导入也能收：拿首集地址当主源 */
   if (!urls.length && eps.length) for (const u of eps[0].urls) { if (urls.length < 3) urls.push(u); }
-  if (!urls.length) throw bad('缺少可用的 http(s) 片源地址');
+  if (!urls.length) throw bad('缺少可用的片源地址（http(s) 或 magnet:）');
   let category = String(raw.category == null ? '' : raw.category).trim();
   if (CATS.indexOf(category) < 0) category = '电影';
+  const format = normFormat(raw.format || raw.kind || raw.fmt, urls);
   const id = String(raw.id || '').trim() ||
     crypto.createHash('sha1').update(title + '|' + urls[0]).digest('hex').slice(0, 12);
   const out = {
     id,
     title,
     category,
+    format,
     subtitle: String(raw.subtitle == null ? '' : raw.subtitle).trim().slice(0, 40),
     urls,
     note: String(raw.note == null ? '' : raw.note).trim().slice(0, 120),
@@ -81,7 +103,13 @@ function normItem(raw) {
   return out;
 }
 
+/* 1.7.152：片库不设上限后每次分页都整文件解析会拖慢设备端翻页，按 mtime+size 缓存解析结果 */
+let _readCache = { key: '', items: [] };
 function readAll() {
+  let st;
+  try { st = fs.statSync(FILE); } catch (e) { return []; }
+  const key = st.mtimeMs + ':' + st.size;
+  if (_readCache.key === key) return _readCache.items;
   let text = '';
   try { text = fs.readFileSync(FILE, 'utf8'); } catch (e) { return []; }
   const out = [];
@@ -90,6 +118,7 @@ function readAll() {
     if (!l) continue;
     try { out.push(normItem(JSON.parse(l))); } catch (e) { /* 坏行跳过，不拖垮整个库 */ }
   }
+  _readCache = { key, items: out };
   return out;
 }
 
@@ -97,39 +126,48 @@ function writeAll(items) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   const body = items.map((x) => JSON.stringify(x)).join('\n') + (items.length ? '\n' : '');
   fs.writeFileSync(FILE, body, 'utf8');
+  _readCache = { key: '', items: [] };  /* 写完清缓存，下一次 readAll 重新读盘 */
 }
 
-/* 设备端吃的形态：和「远程配置」的 resources 段完全一致 → 零客户端改动即可入库
-   1.7.144：片库往三千条走，分集数组（长剧 300 集 ≈ 30KB/条）不能整包下发，
-   否则单份快照就是十几 MB、设备端 localStorage 还写不下。
-   这里只下发 epsN（集数）；设备点开某部时再走 /vod-item.json?id= 取完整分集。 */
-function snapshot() {
-  const items = readAll().filter((x) => x.enabled !== false);
-  const resources = items.slice(0, MAX).map((x) => {
-    const r = {
-      title: x.title,
-      category: x.category,
-      subtitle: x.subtitle || ('中枢点播 · ' + x.category),
-      urls: x.urls,
-      note: x.note || '来自中枢点播库'
-    };
-    const epsN = Array.isArray(x.eps) ? x.eps.length : 0;
-    if (epsN > 1) r.epsN = epsN;
-    /* 1.7.141：封面/评分一起下发，设备端卡片不再全走渐变占位 */
-    if (x.cover) r.cover = x.cover;
-    if (x.rating) r.rating = x.rating;
-    return r;
-  });
-  const v = crypto.createHash('sha1')
-    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.epsN || 0) + '|' + (r.cover ? String(r.cover).slice(-8) : '') + (r.rating || 0)).join('\n'))
+/* 一条库记录 → 设备端吃的 resources 形态（和「远程配置」完全一致） */
+function toResource(x) {
+  const fmt = x.format || classifyUrl(x.urls && x.urls[0]);
+  const r = {
+    title: x.title,
+    category: x.category,
+    format: fmt,
+    formatLabel: FORMAT_LABELS[fmt] || '视频',
+    subtitle: x.subtitle || ('中枢点播 · ' + x.category),
+    urls: x.urls,
+    note: x.note || '来自中枢点播库'
+  };
+  const epsN = Array.isArray(x.eps) ? x.eps.length : 0;
+  if (epsN > 1) r.epsN = epsN;
+  if (x.cover) r.cover = x.cover;
+  if (x.rating) r.rating = x.rating;
+  return r;
+}
+
+function hashOf(resources) {
+  return crypto.createHash('sha1')
+    .update(resources.map((r) => r.title + '|' + r.urls[0] + '|' + (r.format || '') + '|' + (r.epsN || 0) + '|' + (r.cover ? String(r.cover).slice(-8) : '') + (r.rating || 0)).join('\n'))
     .digest('hex').slice(0, 10);
+}
+
+/* 整包快照（老客户端 / 离线缓存兜底）。1.7.152 起只在 MAX > 0 时按 MAX 截，否则按 LEGACY_SNAPSHOT_CAP 截；
+   完整片库请走 query()（/vod-page.json），库多大都能一页页翻完。 */
+function snapshot() {
+  const all = readAll();
+  const items = all.filter((x) => x.enabled !== false);
+  const cap = MAX > 0 ? MAX : LEGACY_SNAPSHOT_CAP;
+  const resources = items.slice(0, cap).map(toResource);
   return {
     schema: 1,
     app: 'HongHubMovie',
     kind: 'vod-library',
-    v,
+    v: hashOf(resources),
     count: resources.length,
-    total: readAll().length,
+    total: items.length,
     max: MAX,
     categories: CATS,
     generatedAt: new Date().toISOString(),
@@ -137,7 +175,196 @@ function snapshot() {
   };
 }
 
-/* 批量导入：按 title + 首源去重（同一条重复导入只更新，不重复计数） */
+/* 从 subtitle 里取年份（采集站格式如「2010 · 韩国 · 更新至…」/「2024 · 大陆 · 全40集」） */
+function yearOf(x) {
+  const s = String((x && x.subtitle) || '');
+  const m = /(?:^|[^0-9])((?:19|20)\d{2})(?![0-9])/.exec(s);
+  return m ? Number(m[1]) : 0;
+}
+function matchYear(y, key) {
+  if (!key || key === '全部') return true;
+  if (key.indexOf('2020') >= 0) return y >= 2020;
+  if (key.indexOf('2010') >= 0) return y >= 2010 && y <= 2019;
+  if (key.indexOf('以前') >= 0) return y > 0 && y < 2010;
+  return true;
+}
+
+/* 拼音首字母（与前端 kh-core.js 的 pyInitials 同口径）：纯字母关键词匹配片名首字母，
+   例如 lj → 亮剑、qyn → 庆余年。按需计算并缓存，无第三方依赖。 */
+const PY_BOUNDS = [['a','阿'],['b','八'],['c','嚓'],['d','哒'],['e','妸'],['f','发'],['g','旮'],['h','哈'],['j','讥'],['k','咔'],['l','垃'],['m','妈'],['n','拿'],['o','噢'],['p','啪'],['q','期'],['r','然'],['s','撒'],['t','塌'],['w','挖'],['x','昔'],['y','压'],['z','匝']];
+let _pyCollator = null;
+const _pyCache = new Map();
+function pyInitials(str) {
+  const s = String(str || '');
+  if (_pyCache.has(s)) return _pyCache.get(s);
+  let out = '';
+  try {
+    if (!_pyCollator) _pyCollator = new Intl.Collator('zh-Hans-CN-u-co-pinyin');
+    for (const ch of s) {
+      if (/[a-z0-9]/i.test(ch)) { out += ch.toLowerCase(); continue; }
+      if (!/[\u4e00-\u9fa5]/.test(ch)) continue;
+      let letter = '';
+      for (let b = PY_BOUNDS.length - 1; b >= 0; b--) {
+        if (_pyCollator.compare(ch, PY_BOUNDS[b][1]) >= 0) { letter = PY_BOUNDS[b][0]; break; }
+      }
+      out += letter;
+    }
+  } catch (e) { out = ''; }
+  if (_pyCache.size > 4000) _pyCache.clear();
+  _pyCache.set(s, out);
+  return out;
+}
+
+/* 1.7.152 按需分页/搜索：筛选 + 排序 + 切片。返回值形态和 snapshot 同构，前端映射逻辑可复用。
+   opt: { offset, limit(默认120，最大500), cat, year, q, sort('hot'|'new'|'') } */
+function query(opt) {
+  const o = opt || {};
+  const offset = Math.max(0, Math.floor(Number(o.offset) || 0));
+  const limit = Math.min(500, Math.max(1, Math.floor(Number(o.limit) || 120)));
+  const all = readAll().filter((x) => x.enabled !== false);
+  const catCounts = {};
+  CATS.forEach((c) => { catCounts[c] = 0; });
+  all.forEach((x) => { if (catCounts[x.category] != null) catCounts[x.category]++; });
+
+  let items = all;
+  const cat = String(o.cat || '').trim();
+  if (cat && cat !== '全部') items = items.filter((x) => x.category === cat);
+  const yr = String(o.year || '').trim();
+  if (yr && yr !== '全部') items = items.filter((x) => matchYear(yearOf(x), yr));
+  const q = String(o.q || '').trim().toLowerCase();
+  if (q) {
+    const qs = q.split(/\s+/).filter(Boolean);
+    items = items.filter((x) => {
+      const hay = ((x.title || '') + ' ' + (x.subtitle || '') + ' ' + (x.category || '') + ' ' + (x.note || '')).toLowerCase();
+      let py = null;
+      for (const w of qs) {
+        if (hay.indexOf(w) >= 0) continue;
+        /* 纯字母词再按拼音首字母匹配片名（Lj / qyn 这种搜索词） */
+        if (/^[a-z]{2,}$/.test(w)) {
+          if (py === null) py = pyInitials(x.title || '');
+          if (py && py.indexOf(w) >= 0) continue;
+        }
+        return false;
+      }
+      return true;
+    });
+  }
+  const sort = String(o.sort || '').trim();
+  if (sort === 'hot') {
+    items = items.slice().sort((a, b) => ((b.rating || 0) - (a.rating || 0)) || ((b.addedAt || 0) - (a.addedAt || 0)));
+  } else if (sort === 'new') {
+    items = items.slice().sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)));
+  }
+  const total = items.length;
+  const page = items.slice(offset, offset + limit).map(toResource);
+  return {
+    schema: 1,
+    app: 'HongHubMovie',
+    kind: 'vod-library-page',
+    v: hashOf(page),
+    ok: true,
+    offset,
+    limit,
+    count: page.length,
+    total,
+    totalAll: all.length,
+    max: MAX,
+    categories: CATS,
+    catCounts,
+    generatedAt: new Date().toISOString(),
+    resources: page
+  };
+}
+
+/* ---------------- 1.7.153 新集上线提醒（借鉴 #18） ----------------
+   采集/导入重复命中同一条目时，比对集数（分集数组长度或 subtitle 里的「更新至第N集/期」）：
+   变多了就记一条更新事件，按片名存最近一次：{ at, label, eps }。设备追剧订阅按片名来查。 */
+const UPDATES_FILE = path.join(__dirname, 'data', 'vod-updates.json');
+function epInfo(x) {
+  const epsN = Array.isArray(x.eps) && x.eps.length > 1 ? x.eps.length : 0;
+  if (epsN > 0) return { n: epsN, unit: '集', src: 'eps' };
+  const s = String((x && x.subtitle) || '');
+  let m = /更新至第?\s*(\d+)\s*集/.exec(s);
+  if (m) return { n: Number(m[1]), unit: '集', src: 'sub' };
+  m = /更新至第?\s*(\d+)\s*期/.exec(s);
+  if (m) return { n: Number(m[1]), unit: '期', src: 'sub' };
+  m = /更新至?\s*(\d{8})/.exec(s);
+  if (m) return { n: Number(m[1]), unit: '期', src: 'sub' };
+  m = /全\s*(\d+)\s*集/.exec(s);
+  if (m) return { n: Number(m[1]), unit: '集', src: 'sub' };
+  return null;
+}
+function diffUpdate(oldX, newX) {
+  const a = epInfo(oldX), b = epInfo(newX);
+  const an = a ? a.n : 0, bn = b ? b.n : 0;
+  const oldSub = String((oldX && oldX.subtitle) || ''), newSub = String((newX && newX.subtitle) || '');
+  if (bn > an && (b.unit === '集')) {
+    const delta = an > 0 ? (bn - an) : 0;
+    return { label: '更新至第 ' + bn + ' 集' + (delta > 0 ? '（新增 ' + delta + ' 集）' : ''), eps: bn, kind: 'eps', from: an, to: bn };
+  }
+  if (bn > an) {
+    const delta = an > 0 ? (bn - an) : 0;
+    return { label: '更新至第 ' + bn + ' 期' + (delta > 0 ? '（新增 ' + delta + ' 期）' : ''), eps: bn, kind: 'eps', from: an, to: bn };
+  }
+  if (newSub !== oldSub && /更新/.test(newSub)) {
+    const tail = newSub.split('·').map((s) => s.trim()).filter(Boolean).pop() || newSub;
+    return { label: '更新：' + tail.slice(0, 30), eps: bn, kind: 'sub', from: an, to: bn };
+  }
+  return null;
+}
+function readUpdates() {
+  try {
+    const o = JSON.parse(fs.readFileSync(UPDATES_FILE, 'utf8'));
+    if (o && o.items && typeof o.items === 'object') return o;
+  } catch (e) { /* 无文件 */ }
+  return { schema: 1, updatedAt: null, items: {} };
+}
+function writeUpdates(o) {
+  try {
+    fs.mkdirSync(path.dirname(UPDATES_FILE), { recursive: true });
+    o.updatedAt = new Date().toISOString();
+    fs.writeFileSync(UPDATES_FILE, JSON.stringify(o) + '\n', 'utf8');
+  } catch (e) { /* 写失败不影响片库 */ }
+}
+function recordUpdates(events) {
+  if (!events || !events.length) return;
+  const o = readUpdates();
+  const at = Date.now();
+  for (const ev of events) {
+    if (!ev || !ev.title) continue;
+    o.items[ev.title] = { title: ev.title, at, label: ev.label, eps: ev.eps || 0, kind: ev.kind || 'eps', from: ev.from || 0, to: ev.to || 0 };
+  }
+  /* 只留最近 90 天 / 最多 500 条 */
+  const cutoff = at - 90 * 24 * 3600 * 1000;
+  const all = Object.values(o.items).filter((x) => x && Number(x.at) >= cutoff);
+  all.sort((a, b) => Number(b.at) - Number(a.at));
+  const kept = {};
+  all.slice(0, 500).forEach((x) => { kept[x.title] = x; });
+  o.items = kept;
+  writeUpdates(o);
+}
+/* 给设备端用：只要 titles 里点名的那些片的最新更新（titles 为空则返回全部最近更新） */
+function updatesFor(titles) {
+  const o = readUpdates();
+  const want = Array.isArray(titles) ? titles.filter(Boolean) : null;
+  const out = {};
+  const src = o.items || {};
+  if (!want || !want.length) {
+    for (const t of Object.keys(src)) out[t] = src[t];
+  } else {
+    for (const t of want) {
+      const key = String(t);
+      if (src[key]) { out[key] = src[key]; continue; }
+      /* 宽容匹配：设备端标题可能带空格/全半角差异 */
+      const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+      const nk = norm(key);
+      for (const k2 of Object.keys(src)) { if (norm(k2) === nk) { out[key] = src[k2]; break; } }
+    }
+  }
+  return { ok: true, now: Date.now(), updates: out, total: Object.keys(src).length };
+}
+
+/* 批量导入：按 title + 首源去重（同一条重复导入只更新，不重复计数）；1.7.152 起不再按 MAX 截断 */
 function addMany(list) {
   if (!Array.isArray(list)) throw bad('items 必须是数组');
   const items = readAll();
@@ -145,6 +372,7 @@ function addMany(list) {
   items.forEach((x, i) => idx.set(x.id, i));
   let added = 0, updated = 0, rejected = 0;
   const errors = [];
+  const updEvents = [];
   for (const raw of list) {
     let it;
     try { it = normItem(raw); } catch (e) {
@@ -153,7 +381,10 @@ function addMany(list) {
       continue;
     }
     if (idx.has(it.id)) {
-      it.addedAt = items[idx.get(it.id)].addedAt;
+      const oldX = items[idx.get(it.id)];
+      it.addedAt = oldX.addedAt;
+      const ev = diffUpdate(oldX, it);
+      if (ev) updEvents.push(Object.assign({ title: it.title }, ev));
       items[idx.get(it.id)] = it;
       updated++;
     } else {
@@ -162,8 +393,9 @@ function addMany(list) {
       added++;
     }
   }
-  writeAll(items.slice(0, MAX));
-  return { ok: true, added, updated, rejected, errors, count: Math.min(items.length, MAX) };
+  writeAll(items);
+  try { recordUpdates(updEvents); } catch (e) { /* 更新提醒失败不影响导入 */ }
+  return { ok: true, added, updated, rejected, errors, count: items.length, epsUpdates: updEvents.length };
 }
 
 function removeIds(ids) {
@@ -175,14 +407,25 @@ function removeIds(ids) {
 }
 
 /* 1.7.144：单条完整记录（含分集），供设备点开某部时按需取，避免整包下发分集 */
+/* 2026-12-16 修复「播放页没有选集」：快照里不下发 id，设备端按 title|urls[0] 现算
+   res_<base36>（见 app/kh-core.js 的 hashId），再拿这个 id 请求 /vod-item.json。
+   服务端原先只认自己那套 sha1 短 id，接口一律 404「没有这条片子」，分集永远拉不到。
+   这里照抄设备端算法，两个 id 都能命中。 */
+function clientId(title, url) {
+  const s = String(title || '') + '|' + String(url || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return 'res_' + (h >>> 0).toString(36);
+}
 function itemById(id) {
   const key = String(id || '');
   if (!key) return null;
   const items = readAll();
-  const it = items.find((x) => x.id === key) || items.find((x) => x.title === key);
+  const it = items.find((x) => x.id === key) ||
+    items.find((x) => x.title === key) ||
+    items.find((x) => clientId(x.title, x.urls && x.urls[0]) === key);
   if (!it || it.enabled === false) return null;
   return it;
 }
 
-module.exports = { snapshot, addMany, removeIds, readAll, itemById, MAX, CATS, FILE };
-
+module.exports = { snapshot, query, addMany, removeIds, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE };

@@ -77,11 +77,16 @@ function getJson(url) {
    3) /dev/dri 目录本身可读（但没细设备）→ hardware
    4) 全不可见 → system（交给系统媒体服务，dt 非空时就是这样） */
 function expectedVerdict(nodeHit) {
-  const hw = ['/dev/rkvdec', '/dev/mpp_service', '/dev/vpu_service'].filter((n) => nodeHit[n]);
+  /* nodeHit 存的是 'yes' / 'no' 字符串，'no' 也是真值：必须显式比较 'yes'，
+     否则三个节点全 no 也会判成 hardware 并打印「RK VPU 节点存在」。 */
+  const hit = (n) => nodeHit[n] === 'yes';
+  const hw = ['/dev/rkvdec', '/dev/mpp_service', '/dev/vpu_service'].filter(hit);
   if (hw.length) return { verdict: 'hardware', why: 'RK VPU 节点存在，走 MPP 硬解通路（' + hw.join(',') + '）' };
-  const gfx = ['/dev/dri/card0', '/dev/dri/renderD128'].filter((n) => nodeHit[n]);
-  if (gfx.length) return { verdict: 'hardware', why: '存在 /dev/dri 图形设备节点（VAAPI/GL 通路）' };
-  if (nodeHit['/dev/dri']) return { verdict: 'hardware', why: '存在 /dev/dri 目录，但没看到 card0/renderD128' };
+  /* 设备号因平台而异：标准是 card0/renderD128，这台开鸿实际是 card1。
+     固定列表会漏判，按目录里真实探测到的节点算。 */
+  const gfx = Object.keys(nodeHit).filter(n => /^\/dev\/dri\/(card\d+|renderD\d+)$/.test(n) && hit(n));
+  if (gfx.length) return { verdict: 'hardware', why: '存在 /dev/dri 图形设备节点（VAAPI/GL 通路）：' + gfx.join(',') };
+  if (hit('/dev/dri')) return { verdict: 'hardware', why: '存在 /dev/dri 目录，但没看到 card0/renderD128' };
   return { verdict: 'system', why: '未暴露硬解节点，由系统在播放时自行决定，通常软解' };
 }
 
@@ -125,6 +130,12 @@ function expectedVerdict(nodeHit) {
     nodeHit[n] = yes ? 'yes' : 'no';
     log('  ' + n.padEnd(24) + (yes ? 'yes' : 'no') + (yes ? '   ' + o.split(/\r?\n/)[0].slice(0, 70) : ''));
   }
+  /* 固定节点列表只覆盖 card0/renderD128，补一次目录枚举，
+     把实际存在的 cardN / renderDN 全部记进来（这台是 card1）。 */
+  const driList = sh(hdc, 'ls /dev/dri 2>/dev/null');
+  const driNodes = (driList || '').split(/\s+/).filter(n => /^(card\d+|renderD\d+)$/.test(n));
+  if (driNodes.length) log('  /dev/dri 目录：' + driNodes.join(' '));
+  for (const n of driNodes) nodeHit['/dev/dri/' + n] = 'yes';
   const exp = expectedVerdict(nodeHit);
   log('  → 预期结论：' + exp.verdict + '（' + exp.why + '）');
 

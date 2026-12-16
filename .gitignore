@@ -92,3 +92,11 @@ desktop.ini
 hls-test.html
 server/data/*.bak*
 server/data/*.bak2
+
+# ---------- 运行期与敏感数据（2026-12-16 补） ----------
+server/data/diag-key.txt
+server/data/vod-files/
+server/data/device-diag/
+server/data/catalog-backups/
+server/data/hotpatch/
+harmony/signing/keys-kaihong/

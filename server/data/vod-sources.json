@@ -1,0 +1,59 @@
+{
+  "note": "只保留实测能返回片单的采集站。2026-12-16 扩容：并入预留第三方清单里实测可用的 360资源、最大资源、光速资源(切)、非凡直连、建安资源，当前 13 站。",
+  "schema": 1,
+  "updatedAt": "2026-12-16T14:46:50Z",
+  "sites": [
+    {
+      "name": "光速资源",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8"
+    },
+    {
+      "name": "虎牙采集",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/from/hym3u8"
+    },
+    {
+      "name": "淘片·采集",
+      "api": "https://taopianapi.com/cjapi/mc/vod/json.html"
+    },
+    {
+      "name": "火狐采集",
+      "api": "https://hhzyapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "百度·采集",
+      "api": "https://api.apibdzy.com/api.php/provide/vod/?ac=list"
+    },
+    {
+      "name": "金鹰采集",
+      "api": "https://jyzyapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "非凡2",
+      "api": "https://api.ffzyapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "无尽资源",
+      "api": "https://api.wujinapi.me/api.php/provide/vod/"
+    },
+    {
+      "name": "360资源",
+      "api": "https://360zy.com/api.php/provide/vod/"
+    },
+    {
+      "name": "最大资源",
+      "api": "https://api.zuidapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "光速资源(切)",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
+    },
+    {
+      "name": "非凡直连",
+      "api": "http://ffzy.tv/api.php/provide/vod/"
+    },
+    {
+      "name": "建安资源",
+      "api": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    }
+  ]
+}

@@ -98,10 +98,17 @@ function playback(tier) {
 }
 
 function archKey(a) {
-  const s = String(a || '').toLowerCase();
+  const s = String(a || '').toLowerCase().trim();
+  /* 认不出来就老实说 unknown，不要猜。
+     客户端在 UA 里读不到位数时会上报 'ia32-or-unknown'（意思是「32 位或未知」），
+     以前被 /ia32|32/ 命中直接判成 ia32，把 x86_64 的开鸿 PC 记成 32 位，
+     连带诊断判定与包选择都跟着错。 */
+  if (!s) return 'unknown';
+  if (/or-unknown/.test(s) || s === 'unknown') return 'unknown';
   if (/arm|aarch64/.test(s)) return 'arm64';
-  if (/ia32|x86[^6]|32/.test(s)) return 'ia32';
-  return 'x64';
+  if (/x64|x86_64|amd64|win64/.test(s)) return 'x64';
+  if (/ia32|i[3-6]86|x86(?!_64)/.test(s)) return 'ia32';
+  return 'unknown';
 }
 
 function json(p, d) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return d; } }

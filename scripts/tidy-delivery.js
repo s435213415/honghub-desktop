@@ -28,6 +28,19 @@ const CARGO_RE = /^(鸿汇影桌面版 开发端|启动开发者端|安装后转
 
 const VER_RE = /^鸿汇影·(开发端|客户成品)_v([\d.]+)$/;
 
+/* 签名材料（私钥 / 口令 / 证书目录）— 交付目录里一律不能留，发现就隔离到 _不进交付。
+   1.7.149 事故：_配套 曾长期收签名密钥 + 明文口令；1.7.151 又因开发端夹整体搬进
+   交付\开发端\vX 把「签名密钥」「密钥与口令清单」带进了交付目录。 */
+const SECRET_DIR_RE = /签名|sign|keys|证书|cert/i;
+const SECRET_FILE_RE = /\.(p12|jks|keystore)$/i;
+function isSecretFile(name) { return SECRET_FILE_RE.test(name) || /^(签名口令|密钥与口令清单).*\.txt$/i.test(name); }
+function quarantineItem(src, name) {
+  const quarantine = path.join(PROJ, '_不进交付', '签名材料_自动隔离');
+  ensure(quarantine);
+  moveInto(src, quarantine);
+  log('[门禁] 「' + name + '」疑似签名材料，已隔离 → _不进交付\\签名材料_自动隔离');
+}
+
 function log(m) { console.log('[交付收拢] ' + m); }
 function curVersion() {
   try {
@@ -105,7 +118,7 @@ function tidyFlat(cur) {
     try { moveTo(path.join(CUR_DIR, it.name), path.join(HIS_DIR, '_散件', it.name)); spread++; }
     catch (e) { log('散件归档失败：' + it.name + ' · ' + e.message); }
   }
-  if (spread) log('客户夹只留 ' + cur + '，历史散件/旧夹 ' + spread + ' 项 → 交付\\历史版本');
+  return spread;
 }
 (function main() {
   guardNoSecrets();
@@ -117,7 +130,7 @@ function tidyFlat(cur) {
     .filter((d) => d.isDirectory() && VER_RE.test(d.name))
     .map((d) => ({ name: d.name, full: path.join(DESK, d.name), m: d.name.match(VER_RE) }));
 
-  if (!dirs.length) { tidyFlat(cur); log('桌面没有版本夹，已整齐'); return; }
+  if (!dirs.length) { const s1 = tidyFlat(cur) || 0; log('桌面没有版本夹，已整齐' + (s1 ? '（客户夹历史散件归档 ' + s1 + ' 项）' : '')); return; }
 
   let curMoved = 0, hisMoved = 0;
   const DEV_DIR = path.join(DEV_ROOT, 'v' + cur);
@@ -128,20 +141,14 @@ function tidyFlat(cur) {
       const items = fs.readdirSync(d.full, { withFileTypes: true });
       for (const it of items) {
         const src = path.join(d.full, it.name);
-        if (kind === '开发端') {
+        /* 签名材料优先拦截：不管来自客户成品夹还是开发端夹，都不能进交付目录 */
+        if ((it.isDirectory() && SECRET_DIR_RE.test(it.name)) || (!it.isDirectory() && isSecretFile(it.name))) {
+          quarantineItem(src, (it.isDirectory() ? '子目录' : '文件') + '「' + it.name + '」');
+        } else if (kind === '开发端') {
           if (/\.hap$/i.test(it.name)) moveTo(src, path.join(DEV_DIR, 'HongHubMovie-dev.hap'));
           else moveInto(src, DEV_DIR);
         } else if (it.isDirectory()) {
-          /* 签名材料绝不进交付（1.7.149 事故：_配套 曾长期收签名密钥 + 明文口令，
-             等于每次发版都把自签 CA 私钥一起发出去）。此类子目录直接隔离，不进 _配套。 */
-          if (/签名|sign|keys|证书|cert/i.test(it.name)) {
-            const quarantine = path.join(PROJ, '_不进交付', '签名材料_自动隔离');
-            ensure(quarantine);
-            moveInto(src, quarantine);
-            log('[门禁] 子目录「' + it.name + '」疑似签名材料，已隔离 → _不进交付\\签名材料_自动隔离');
-          } else {
-            moveInto(src, CUR_EXTRA);
-          }
+          moveInto(src, CUR_EXTRA);
         } else if (CARGO_RE.test(it.name)) {
           /* 客户夹里混进来的开发端件（历史遗留）也一并挪走 */
           moveInto(src, DEV_DIR);
@@ -163,6 +170,7 @@ function tidyFlat(cur) {
   let swept = 0;
   for (const it of fs.existsSync(CUR_DIR) ? fs.readdirSync(CUR_DIR, { withFileTypes: true }) : []) {
     if (it.isDirectory() || !CARGO_RE.test(it.name)) continue;
+    if (isSecretFile(it.name)) { quarantineItem(path.join(CUR_DIR, it.name), '文件「' + it.name + '」'); continue; }
     moveInto(path.join(CUR_DIR, it.name), DEV_DIR);
     swept++;
   }
@@ -173,6 +181,6 @@ function tidyFlat(cur) {
     try { moveTo(devHap, path.join(DEV_DIR, 'HongHubMovie-dev.hap')); log('_配套 里的 HongHubMovie-dev.hap → 交付\\开发端\\v' + cur); } catch (e) {}
   }
   log('完成：当前版本收拢 ' + curMoved + ' 项，历史版本归档 ' + hisMoved + ' 个夹');
-  tidyFlat(cur);
-  if (spread) log('客户夹只留 ' + cur + '，历史散件 ' + spread + ' 个 → 交付\\历史版本\\_散件');
+  const spread = tidyFlat(cur) || 0;
+  if (spread) log('客户夹只留 ' + cur + '，历史散件/旧夹 ' + spread + ' 项 → 交付\\历史版本');
 })();

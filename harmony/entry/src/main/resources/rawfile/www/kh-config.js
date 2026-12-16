@@ -648,7 +648,7 @@ window.KH_HARMONY = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
    口令统一读 kh_access_token，与 kh-core 的 khFetch 同源；本机回环模式为空，不影响使用。 */
-function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || ''; }catch(e){ return ''; } }
+function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
 function issueRemoteCfg(){
   var c = getStore(ISSUE_REMOTE_KEY, null);
   if(!c || typeof c !== 'object') c = {};
@@ -999,6 +999,141 @@ function khLoadItemEps(m, cb){
     .catch(function(e){ khLog('WARN', 'eps', String(m.title || m.id || '') + ' 分集拉取失败 ' + (e && e.message || e)); done(); });
 }
 
+/* ---------------- 1.7.152 片库无上限 · 按需分页/搜索 ----------------
+   片库不再整套塞进 localStorage：分类/搜索/「加载更多」都直接向中枢要一页（/vod-page.json），
+   库多大都能一页页翻到头，设备端只留当前页；拉不到（离线）时页面自动退回本机缓存的老逻辑。 */
+var KH_LIB_LIMIT = 120;
+var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null };
+var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0 };
+var KH_LIB_BYID = {};   /* 当页条目登记表：findMovie 找不到本地缓存时来这里找，播放/选集才拿得到 */
+function khLibAvailable(){ try{ return !!khVodHubBase(); }catch(e){ return false; } }
+function khHubResToItem(r, srcUrl){
+  if(!r || typeof r.title !== 'string' || !r.title.trim()) return null;
+  var urls = [];
+  var raw = (r.urls && Array.isArray(r.urls)) ? r.urls : (r.url ? [r.url] : []);
+  for(var m=0;m<raw.length && m<3;m++){
+    var ru = normalizeResUrl(raw[m]);
+    if(ru && urls.indexOf(ru) < 0) urls.push(ru);
+  }
+  if(!urls.length) return null;
+  var eps = [];
+  if(Array.isArray(r.eps)){
+    for(var ei=0; ei<r.eps.length && eps.length<300; ei++){
+      var ep = r.eps[ei];
+      if(!ep || typeof ep !== 'object') continue;
+      var eus = [];
+      var eraw = Array.isArray(ep.urls) ? ep.urls : [];
+      for(var ej=0; ej<eraw.length && eus.length<3; ej++){
+        var eu = normalizeResUrl(eraw[ej]);
+        if(eu && eus.indexOf(eu) < 0) eus.push(eu);
+      }
+      if(eus.length) eps.push({ name: String(ep.name || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+    }
+  }
+  var epsN = Number(r.epsN) || 0;
+  var item = makeRes(r.title, (typeof r.subtitle === 'string' && r.subtitle) ? r.subtitle : '远程同步资源', r.category, urls, undefined, eps);
+  if(typeof r.format === 'string' && r.format){ item.format = r.format.slice(0, 12); if(typeof r.formatLabel === 'string') item.formatLabel = r.formatLabel.slice(0, 16); }
+  if(eps.length > 1) epsN = eps.length;
+  if(epsN > 1) item.epsN = epsN;
+  item.desc = epsN > 1
+    ? ('中枢片库实时分发的片源，共 ' + epsN + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(srcUrl || ''))
+    : ('中枢片库实时分发的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(srcUrl || ''));
+  item.origin = 'hub';
+  if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
+  var rr = Number(r.rating);
+  if (isFinite(rr) && rr > 0) item.rating = Math.min(10, Math.round(rr * 10) / 10);
+  return item;
+}
+function khVodPageFetch(opt){
+  var base = khVodHubBase();
+  if(!base) return Promise.resolve(null);
+  opt = opt || {};
+  var qs = 'offset=' + Math.max(0, Number(opt.offset) || 0) + '&limit=' + (Number(opt.limit) || KH_LIB_LIMIT);
+  if(opt.cat && opt.cat !== '全部') qs += '&cat=' + encodeURIComponent(opt.cat);
+  if(opt.year && opt.year !== '全部') qs += '&year=' + encodeURIComponent(opt.year);
+  if(opt.q) qs += '&q=' + encodeURIComponent(opt.q);
+  if(opt.sort) qs += '&sort=' + encodeURIComponent(opt.sort);
+  return fetch(base + '/vod-page.json?' + qs, { cache: 'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+}
+function khLibEnsure(key, opt){
+  if(KH_LIB.key === key) return;
+  KH_LIB.key = key; KH_LIB.loading = true; KH_LIB.loaded = false; KH_LIB.err = '';
+  KH_LIB.items = []; KH_LIB.total = 0; KH_LIB.next = 0; KH_LIB.opt = opt || {};
+  khLibFetch(false, key);
+}
+function khLibFetch(append, keyAt){
+  var opt = {}; for(var k in KH_LIB.opt) opt[k] = KH_LIB.opt[k];
+  opt.offset = append ? (KH_LIB.next || KH_LIB.items.length) : 0;
+  opt.limit = KH_LIB_LIMIT;
+  var base = khVodHubBase();
+  khVodPageFetch(opt).then(function(d){
+    if(KH_LIB.key !== keyAt) return;
+    var arr = Array.isArray(d && d.resources) ? d.resources : [];
+    var items = [];
+    for(var i=0;i<arr.length;i++){ var it = khHubResToItem(arr[i], base); if(it){ KH_LIB_BYID[it.id] = it; items.push(it); } }
+    var src = append ? KH_LIB.items.concat(items) : items;
+    var seen = {}, merged = [];
+    for(var j=0;j<src.length;j++){ if(seen[src[j].id]) continue; seen[src[j].id] = 1; merged.push(src[j]); }
+    KH_LIB.items = merged;
+    KH_LIB.total = Number(d && d.total) || merged.length;
+    KH_LIB.next = opt.offset + arr.length;
+    KH_LIB.loaded = true; KH_LIB.loading = false; KH_LIB.err = '';
+    try{ if(typeof render === 'function') render(); }catch(e){}
+  }).catch(function(e){
+    if(KH_LIB.key !== keyAt) return;
+    KH_LIB.loading = false;
+    if(!append) KH_LIB.err = String((e && e.message) || e);
+    try{ if(typeof render === 'function') render(); }catch(e2){}
+  });
+}
+function khLibMore(){
+  if(!KH_LIB.opt || !KH_LIB.loaded || KH_LIB.loading) return false;
+  if(KH_LIB.items.length >= KH_LIB.total) return false;
+  KH_LIB.loading = true;
+  var keyAt = KH_LIB.key;
+  khLibFetch(true, keyAt);
+  return true;
+}
+function khSearchEnsure(kw){
+  var key = String(kw || '').trim();
+  if(!key){ KH_SRCH.key = ''; KH_SRCH.loaded = false; KH_SRCH.items = []; KH_SRCH.total = 0; return; }
+  if(KH_SRCH.key === key) return;
+  KH_SRCH.key = key; KH_SRCH.loading = true; KH_SRCH.loaded = false; KH_SRCH.err = '';
+  KH_SRCH.items = []; KH_SRCH.total = 0; KH_SRCH.next = 0;
+  khSearchFetch(false, key);
+}
+function khSearchFetch(append, keyAt){
+  var offset = append ? (KH_SRCH.next || KH_SRCH.items.length) : 0;
+  var base = khVodHubBase();
+  khVodPageFetch({ offset: offset, limit: KH_LIB_LIMIT, q: keyAt }).then(function(d){
+    if(KH_SRCH.key !== keyAt) return;
+    var arr = Array.isArray(d && d.resources) ? d.resources : [];
+    var items = [];
+    for(var i=0;i<arr.length;i++){ var it = khHubResToItem(arr[i], base); if(it){ KH_LIB_BYID[it.id] = it; items.push(it); } }
+    var src = append ? KH_SRCH.items.concat(items) : items;
+    var seen = {}, merged = [];
+    for(var j=0;j<src.length;j++){ if(seen[src[j].id]) continue; seen[src[j].id] = 1; merged.push(src[j]); }
+    KH_SRCH.items = merged;
+    KH_SRCH.total = Number(d && d.total) || merged.length;
+    KH_SRCH.next = offset + arr.length;
+    KH_SRCH.loaded = true; KH_SRCH.loading = false;
+    try{ if(typeof render === 'function') render(); }catch(e){}
+  }).catch(function(e){
+    if(KH_SRCH.key !== keyAt) return;
+    KH_SRCH.loading = false; KH_SRCH.err = String((e && e.message) || e);
+    try{ if(typeof render === 'function') render(); }catch(e2){}
+  });
+}
+function khSearchMore(){
+  if(!KH_SRCH.key || !KH_SRCH.loaded || KH_SRCH.loading) return false;
+  if(KH_SRCH.items.length >= KH_SRCH.total) return false;
+  KH_SRCH.loading = true;
+  var keyAt = KH_SRCH.key;
+  khSearchFetch(true, keyAt);
+  return true;
+}
+
 function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'){ c.err = '配置格式错误：根节点应为 JSON 对象'; saveRemoteCfg(c); toast(c.err); return; }
   var added = 0;
   /* 1. 网站 */
@@ -1052,6 +1187,7 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
     /* 1.7.144：快照只带 epsN（集数），分集数组在点开时按需取 */
     var epsN = Number(r.epsN) || 0;
     var item = makeRes(r.title, (typeof r.subtitle === 'string' && r.subtitle) ? r.subtitle : '远程同步资源', r.category, urls, undefined, eps);
+    if(typeof r.format === 'string' && r.format){ item.format = r.format.slice(0, 12); if(typeof r.formatLabel === 'string') item.formatLabel = r.formatLabel.slice(0, 16); }
     if(eps.length > 1) epsN = eps.length;
     if(epsN > 1) item.epsN = epsN;
     item.desc = epsN > 1
@@ -2734,6 +2870,79 @@ function switchLive(delta){
   openPlayer(liveMovieObj(list[i]), startLiveIndex(list[i]));
   toast('CH ' + String(list[i].no).padStart(2,'0') + ' · ' + list[i].name);
 }
+/* 1.7.153 借鉴 #44 快速切台：按频道号直接跳 / 面板输入频道号或名称 */
+var KH_LIVE_TUNE = { buf: '', timer: null };
+function liveJumpMatch(v){
+  var list = state.liveList && state.liveList.length ? state.liveList : allLiveChannels();
+  var s = String(v == null ? '' : v).trim();
+  if(!s) return -1;
+  var want = parseInt(s, 10);
+  if(/^\d+$/.test(s) && want > 0){
+    for(var i=0;i<list.length;i++){ if(Number(list[i].no) === want) return i; }
+    return -1;
+  }
+  var kw = s.toLowerCase();
+  for(var j=0;j<list.length;j++){ if(String(list[j].name || '').toLowerCase().indexOf(kw) >= 0) return j; }
+  return -1;
+}
+function jumpLiveByNo(v){
+  if(!state.movie || !state.movie.live) return false;
+  var hit = liveJumpMatch(v);
+  if(hit < 0) return false;
+  var list = state.liveList && state.liveList.length ? state.liveList : allLiveChannels();
+  state.liveIndex = hit;
+  openPlayer(liveMovieObj(list[hit]), startLiveIndex(list[hit]));
+  toast('CH ' + String(list[hit].no).padStart(2,'0') + ' · ' + list[hit].name);
+  return true;
+}
+/* 直播中直接按数字键：累积最多 3 位，停手 0.9 秒后切到该频道号 */
+function khLiveTuneDigit(d){
+  if(!state.movie || !state.movie.live) return;
+  clearTimeout(KH_LIVE_TUNE.timer);
+  KH_LIVE_TUNE.buf = (KH_LIVE_TUNE.buf + String(d)).slice(-3);
+  toast('🔢 输入频道号：' + KH_LIVE_TUNE.buf + '（稍停自动切台）');
+  KH_LIVE_TUNE.timer = setTimeout(function(){
+    var no = KH_LIVE_TUNE.buf; KH_LIVE_TUNE.buf = '';
+    if(!jumpLiveByNo(no)) toast('没有 CH ' + no + ' 这个频道号');
+  }, 900);
+}
+function khLiveJumpPanel(){
+  if(!state.movie || !state.movie.live) return;
+  var old = document.getElementById('khLiveJump');
+  if(old) old.remove();
+  var list = state.liveList && state.liveList.length ? state.liveList : allLiveChannels();
+  var favIds = getLiveFav();
+  var favs = list.filter(function(c){ return favIds.indexOf(c.id) >= 0; }).slice(0, 12);
+  var d = document.createElement('div');
+  d.id = 'khLiveJump';
+  d.setAttribute('style', 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center');
+  d.innerHTML = '<div style="background:#1E2230;border:1px solid #2E3448;border-radius:14px;padding:18px;width:min(420px,92vw);color:#E6E9F2">' +
+    '<div style="font-size:15px;font-weight:600;margin-bottom:10px">🔢 快速切台</div>' +
+    '<input id="khLjNo" type="text" inputmode="numeric" placeholder="输入频道号（如 5 / 12）或频道名，回车切台" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #39415A;background:#141824;color:#fff;font-size:15px">' +
+    (favs.length ? '<div style="margin-top:12px;font-size:12px;color:#9AA6C4">收藏频道</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' +
+      favs.map(function(c){ return '<button class="qbtn" data-kh-lj="' + esc(String(c.no)) + '">CH ' + String(c.no).padStart(2,'0') + ' ' + esc(c.name) + '</button>'; }).join('') + '</div>' : '') +
+    '<div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button class="qbtn" id="khLjClose">关闭</button></div></div>';
+  document.body.appendChild(d);
+  var inp = document.getElementById('khLjNo');
+  setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 50);
+  function close(){ if(d.parentNode) d.parentNode.removeChild(d); }
+  function go(v){
+    v = String(v == null ? '' : v).trim();
+    if(!v){ close(); return; }
+    close();
+    if(!jumpLiveByNo(v)) toast('没有找到频道：' + v);
+  }
+  inp.addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter'){ ev.preventDefault(); ev.stopPropagation(); go(inp.value); }
+    else if(ev.key === 'Escape'){ ev.stopPropagation(); close(); }
+  });
+  d.addEventListener('click', function(ev){
+    if(ev.target === d){ close(); return; }
+    var b = ev.target.closest && ev.target.closest('[data-kh-lj]');
+    if(b){ go(b.getAttribute('data-kh-lj')); return; }
+    if(ev.target && ev.target.id === 'khLjClose') close();
+  });
+}
 function updateLiveBar(ch){
   if(!ch) return;
   var e = epgFor(ch, new Date());
@@ -2999,3 +3208,102 @@ try{
 }catch(e){}
 
 
+
+/* ---------------- 1.7.153 Web 层定向热补丁 ----------------
+   启动后带设备指纹（平台 / 架构 / 版本 / 内存档）向中枢 /api/hotpatch/check 查询；
+   完全匹配才下载 JS/CSS 小文件，逐个校验 SHA-256（安全上下文下）后应用。
+   匹配不上 / 校验失败 / 网络失败：静默跳过，不影响正常启动。 */
+var KH_HOTPATCH = { applied: '', files: [], err: '' };
+function khHotPlatform(){
+  try{
+    var d = window.KH_DEVICE || {};
+    var mark = String(d.osFullName || '') + ' ' + String(d.deviceType || '') + ' ' + String(d.bundle || '');
+    if(/harmony|kaihong|openharmony/i.test(mark)) return 'harmony';
+    var ua = String(navigator.userAgent || '');
+    if(/OpenHarmony|ArkWeb/i.test(ua)) return 'harmony';
+    if(/Windows/i.test(ua)) return 'windows';
+    if(/Mac OS X|Macintosh/i.test(ua)) return 'macos';
+    if(/Linux/i.test(ua)) return 'linux';
+    if(/Android/i.test(ua)) return 'android';
+  }catch(e){}
+  return 'web';
+}
+function khHotFingerprint(){
+  var d = window.KH_DEVICE || {};
+  var ver = '';
+  try{ ver = String(window.KH_APP_VERSION || d.appVersion || (window.KH_STORE_META && KH_STORE_META.ver) || ''); }catch(e){}
+  var arch = String(d.abi || '').toLowerCase();
+  /* 桌面版壳层把 abi 写成 web，这里从 UA 补一个真实架构，便于按 x64 / arm64 定向 */
+  if(!arch || arch === 'web'){
+    var ua = String(navigator.userAgent || '');
+    if(/Windows/i.test(ua)) arch = /ARM64|aarch64/i.test(ua) ? 'arm64' : (/WOW64|Win64|x64|x86_64/i.test(ua) ? 'x64' : 'ia32');
+    else if(/Mac OS X|Macintosh/i.test(ua)) arch = /ARM|arm64/i.test(ua) ? 'arm64' : 'x64';
+    else if(/aarch64|arm64/i.test(ua)) arch = 'arm64';
+  }
+  return {
+    platform: khHotPlatform(),
+    arch: arch,
+    tier: String(d.tier || '').toLowerCase(),
+    version: ver.replace(/^v/i, ''),
+    appCode: Number(d.appCode) || 0
+  };
+}
+function khHotDecode(buf){
+  try{ return new TextDecoder('utf-8').decode(buf); }
+  catch(e){
+    var u8 = new Uint8Array(buf), s = '';
+    for(var i=0;i<u8.length;i++) s += String.fromCharCode(u8[i]);
+    try{ return decodeURIComponent(escape(s)); }catch(e2){ return s; }
+  }
+}
+function khHotpacthApplyList(p, list){
+  list.forEach(function(f){
+    if(/\.css$/i.test(f.path)){
+      var st = document.createElement('style');
+      st.setAttribute('data-kh-hotpatch', p.id);
+      st.textContent = f.text;
+      document.head.appendChild(st);
+    } else if(/\.js$/i.test(f.path)){
+      var ok = false;
+      try{ (new Function(f.text + '\n//# sourceURL=kh_hotpatch_' + p.id + '_' + f.path))(); ok = true; }catch(e){ ok = false; }
+      if(!ok){
+        try{ var sc = document.createElement('script'); sc.setAttribute('data-kh-hotpatch', p.id); sc.textContent = f.text; document.head.appendChild(sc); }catch(e2){}
+      }
+    }
+  });
+  KH_HOTPATCH.applied = p.id;
+  KH_HOTPATCH.files = list.map(function(f){ return f.path; });
+  try{ console.log('[热补丁] 已应用 ' + p.id + '：' + KH_HOTPATCH.files.join(', ')); }catch(e){}
+}
+function khHotpatchBoot(){
+  if(!window.fetch) return;
+  var base = '';
+  try{ base = khVodHubBase(); }catch(e){}
+  if(!base) return;
+  var fp = khHotFingerprint();
+  var qs = 'platform=' + encodeURIComponent(fp.platform) + '&arch=' + encodeURIComponent(fp.arch) +
+    '&version=' + encodeURIComponent(fp.version) + '&appCode=' + fp.appCode + '&tier=' + encodeURIComponent(fp.tier);
+  fetch(base + '/api/hotpatch/check?' + qs, { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+    if(!d || !d.ok || !d.patch || !Array.isArray(d.patch.files) || !d.patch.files.length) return;
+    var p = d.patch;
+    if(KH_HOTPATCH.applied === p.id) return;
+    return Promise.all(p.files.map(function(f){
+      var url = /^https?:\/\//i.test(f.url) ? f.url : (base + f.url);
+      return fetch(url, { cache: 'no-store' }).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then(function(buf){
+          var verify = Promise.resolve('');
+          try{
+            if(window.crypto && crypto.subtle && crypto.subtle.digest){
+              verify = crypto.subtle.digest('SHA-256', buf).then(function(h){
+                var hex = Array.prototype.map.call(new Uint8Array(h), function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
+                if(f.sha256 && hex !== f.sha256) throw new Error('校验不一致：' + f.path);
+                return hex;
+              });
+            }
+          }catch(e0){}
+          return verify.then(function(){ return { path: f.path, text: khHotDecode(buf) }; });
+        });
+    })).then(function(list){ khHotpacthApplyList(p, list); });
+  }).catch(function(e){ KH_HOTPATCH.err = String((e && e.message) || e); });
+}
+try{ setTimeout(function(){ try{ khHotpatchBoot(); }catch(e){} }, 1500); }catch(e){}

@@ -268,6 +268,9 @@ async function dispatchOnce() {
   const dig = jread(DIGEST_FILE, {}) || {};
   const active = (dig.active && typeof dig.active === 'object') ? dig.active : {};
   const queue = (dig.queue && typeof dig.queue === 'object') ? dig.queue : {};
+  /* 1.7.151 告警去重记账：每类 warn 已经推到哪个次数（notified[code].n）。
+     只有「新出现」或「次数真的增加」才重新入队，持续存在的老告警不再每轮重复推。 */
+  const notified = (dig.notified && typeof dig.notified === 'object') ? dig.notified : {};
   let lastDigestAt = Number(dig.lastDigestAt) || 0;
 
   const all = (graded.deduped || []).filter(function (a) { return a && a.code && !isDrill(a); });
@@ -294,12 +297,20 @@ async function dispatchOnce() {
         if (!last || now - last >= dedupeMs) critDue.push(a);
       }
     } else if (a.level === 'warn') {
-      /* 摘要用告警自带累计次数（push 里已累加），不每轮 +1，避免把次数虚报 */
-      const q = queue[code] || { n: 0, firstAt: at, lastAt: at };
-      q.n = Math.max(Number(q.n) || 0, Number(a.n) || 1, Number(injCount[code]) || 1);
-      q.lastAt = Math.max(Number(q.lastAt) || 0, at);
-      q.firstAt = Math.min(Number(q.firstAt) || at, at);
-      queue[code] = q;
+      /* 1.7.151 止「告警乱发」：以前每轮都把还在持续的老 warn 重新塞回队列，摘要发出、队列清空后
+         下一轮又塞回来 → 同一条 mem-high 每 30 分钟推一次飞书，没完没了。
+         现在看累计次数 curN：只有没推过（新出现）或 curN 比上次推过的次数大，才按增量入队；
+         没增量的持续告警只在面板显示，不再外发。恢复后清账，下次再犯重新通知。 */
+      const curN = Math.max(Number(a.count) || 0, Number(injCount[code]) || 0, Number(a.n) || 1);
+      const seen = notified[code] ? (Number(notified[code].n) || 0) : 0;
+      if (curN > seen) {
+        const q = queue[code] || { n: 0, firstAt: at, lastAt: at, total: curN };
+        q.n = Math.max(Number(q.n) || 0, curN - seen);
+        q.total = Math.max(Number(q.total) || 0, curN);
+        q.lastAt = Math.max(Number(q.lastAt) || 0, at);
+        q.firstAt = Math.min(Number(q.firstAt) || at, at);
+        queue[code] = q;
+      }
     }
   });
 
@@ -310,6 +321,7 @@ async function dispatchOnce() {
     if (cfg.recoverNotify) recovered.push({ code: code, firstAt: active[code].firstAt });
     delete active[code];
     delete queue[code];
+    delete notified[code];
   });
 
   let sent = 0;
@@ -351,7 +363,16 @@ async function dispatchOnce() {
       lines.join('\n') + (items.length > 8 ? '\n…另有 ' + (items.length - 8) + ' 类' : '') +
       '\n（单条不单独推送，详情看运维面板）\n时间：' + new Date(now).toLocaleString('zh-CN', { hour12: false }) + '\n主机：' + host;
     const ok = await pushOut(txt, { kind: 'digest', code: 'digest', level: 'warn' });
-    if (ok) { lastDigestAt = now; Object.keys(queue).forEach(function (k) { delete queue[k]; }); }
+    if (ok) {
+      lastDigestAt = now;
+      /* 已推次数记账：下次只有比这个数更大才再推 */
+      Object.keys(queue).forEach(function (k) {
+        const q = queue[k];
+        const prev = notified[k] ? (Number(notified[k].n) || 0) : 0;
+        notified[k] = { n: Math.max(prev + (Number(q.n) || 1), Number(q.total) || 0), at: now };
+        delete queue[k];
+      });
+    }
   }
 
   if (!lastDigestAt) lastDigestAt = now;
@@ -359,10 +380,11 @@ async function dispatchOnce() {
   /* 只留最近 7 天，避免状态文件无限长 */
   const keepAfter = now - 7 * 24 * 3600 * 1000;
   Object.keys(sentAt).forEach(function (k) { if (Number(sentAt[k] || 0) < keepAfter) delete sentAt[k]; });
+  Object.keys(notified).forEach(function (k) { if ((Number(notified[k] && notified[k].at) || 0) < keepAfter) delete notified[k]; });
   const maxAt = Math.max(lastSeenAt, ...(graded.deduped || []).map(function (a) { return Number(a.lastAt || 0); }), now - 1000);
   lastSeenAt = maxAt;
   jwrite(STATE_FILE, { lastSeenAt: lastSeenAt, at: Date.now(), sentAt: sentAt });
-  jwrite(DIGEST_FILE, { active: active, queue: queue, lastDigestAt: lastDigestAt, at: now });
+  jwrite(DIGEST_FILE, { active: active, queue: queue, notified: notified, lastDigestAt: lastDigestAt, at: now });
   return { sent: sent, due: critDue.length, recovered: recovered.length, queued: Object.keys(queue).length };
 }
 

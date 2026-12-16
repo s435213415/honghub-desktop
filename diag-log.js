@@ -399,7 +399,7 @@ function renderLog(level, msg, meta) {
    那边已经做了收敛（严重才逐条推、警告走 30 分钟汇总），不会因为回传把群刷屏。 */
 const REPORT_MIN_GAP = 10 * 60 * 1000;   // 同一原因 10 分钟内只报一次
 const PENDING_KEEP = 5;                  // 补传队列最多留 5 个，避免占盘
-const reporter = { hub: '', deviceId: 'unknown', timer: null, flushing: false, lastAt: {} };
+const reporter = { hub: '', fallbackHub: '', deviceId: 'unknown', timer: null, flushing: false, lastAt: {} };
 
 function pendingDir() { return path.join(diagDir(), 'pending'); }
 
@@ -504,20 +504,55 @@ async function autoReport(reason, extra) {
     writeLine('I', ['[diag] 已回传诊断包：' + key + ' · ' + built.buf.length + ' B · HTTP ' + r.status]);
     return { ok: true, reason: key, bytes: built.buf.length, status: r.status };
   }
+  /* 主地址（公网）不通时试备用（本机回环）：客户在弱网/域名挂掉时，本机至少留一份，
+     本机中枢起了就能在运维面板翻到，不至于什么都查不到。 */
+  let r2 = null;
+  if (reporter.fallbackHub && reporter.fallbackHub !== reporter.hub) {
+    r2 = await uploadPack(built.buf, built.si, reporter.fallbackHub, reporter.deviceId);
+    if (r2.ok) {
+      writeLine('W', ['[diag] 主地址失败（' + (r.error || ('HTTP ' + r.status)) + '），已回落本机：' + key + ' · ' + built.buf.length + ' B']);
+      return { ok: true, reason: key, bytes: built.buf.length, status: r2.status, fallback: true };
+    }
+  }
   const queued = queuePending(built.buf, built.si, key);
   writeLine('W', ['[diag] 回传失败（' + (r.error || ('HTTP ' + r.status)) + '），' + (queued ? '已排队等补传' : '排队也失败') + '：' + key]);
   return { ok: false, reason: key, bytes: built.buf.length, error: r.error || ('HTTP ' + r.status), queued: queued };
+}
+
+/* 每天自报一条（桌面端补齐）：此前只有客户点「导出诊断包」或播放报错才留记录，
+   中枢里只有开鸿端有日志，Windows 客户机长期是空的。这里让桌面端也每天上来一条，
+   装好就知道「谁装了、什么系统、能不能硬解、有没有报错」。按日期落标记，跨重启不重复；
+   传不出去走 pending 队列等补传。 */
+async function maybeDailyReport() {
+  try {
+    if (!reporter.hub) return { ok: false, error: '无中枢地址' };
+    const today = new Date().toISOString().slice(0, 10);
+    const flag = path.join(diagDir(), 'last-daily.txt');
+    let last = '';
+    try { last = String(fs.readFileSync(flag, 'utf8') || '').trim(); } catch (e) {}
+    if (last === today) return { ok: true, skipped: '今日已报' };
+    const r = await autoReport('auto-daily', { platform: 'desktop' });
+    if (r && (r.ok || r.queued)) { try { ensureDir(diagDir()); fs.writeFileSync(flag, today, 'utf8'); } catch (e) {} }
+    return r;
+  } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
 }
 
 /* 主进程启动后调一次：登记中枢地址与设备号，20 秒后补传一次，之后每 10 分钟补传 */
 function startAutoReport(o) {
   const opt = o || {};
   reporter.hub = String(opt.hub || reporter.hub || '').replace(/\/+$/, '');
+  reporter.fallbackHub = String(opt.fallbackHub || reporter.fallbackHub || '').replace(/\/+$/, '');
   reporter.deviceId = String(opt.deviceId || reporter.deviceId || 'unknown');
   if (!reporter.hub) return false;
   if (reporter.timer) return true;
-  setTimeout(function () { flushPending().catch(function () {}); }, 20000);
-  reporter.timer = setInterval(function () { flushPending().catch(function () {}); }, 10 * 60 * 1000);
+  setTimeout(function () {
+    maybeDailyReport().catch(function () {});
+    flushPending().catch(function () {});
+  }, 20000);
+  reporter.timer = setInterval(function () {
+    maybeDailyReport().catch(function () {});
+    flushPending().catch(function () {});
+  }, 10 * 60 * 1000);
   try { reporter.timer.unref && reporter.timer.unref(); } catch (e) {}
   writeLine('I', ['[diag] 自动回传已启用 → ' + reporter.hub + '（设备 ' + reporter.deviceId + '）']);
   return true;
@@ -526,12 +561,12 @@ function startAutoReport(o) {
 function reportStatus() {
   let n = 0;
   try { n = fs.readdirSync(pendingDir()).filter(function (f) { return /\.zip$/.test(f); }).length; } catch (e) { n = 0; }
-  return { hub: reporter.hub, deviceId: reporter.deviceId, pending: n, lastAt: reporter.lastAt };
+  return { hub: reporter.hub, fallbackHub: reporter.fallbackHub, deviceId: reporter.deviceId, pending: n, lastAt: reporter.lastAt };
 }
 
 module.exports = {
   setUserData, installConsoleHook, installCrashHooks, onRendererGone,
   renderLog, exportPack, scrub, scrubUrl, buildZip, logDir, writeCrash,
   /* 1.7.148 自动回传 */
-  buildPackBuffer, uploadPack, autoReport, startAutoReport, flushPending, reportStatus, pendingDir
+  buildPackBuffer, uploadPack, autoReport, startAutoReport, flushPending, reportStatus, pendingDir, maybeDailyReport
 };

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鸿汇影 · 下载</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--line:#263041;--fg:#e6edf3;--mut:#8b949e;--acc:#f78166;--ok:#3fb950}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1b2431 0%,var(--bg) 55%);color:var(--fg);
+       font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       min-height:100vh;padding:48px 20px 64px}
+  .wrap{max-width:960px;margin:0 auto}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+  .logo{width:40px;height:40px;border-radius:10px;background:linear-gradient(135deg,#f78166,#d1573a);
+        display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;color:#fff}
+  h1{font-size:26px;margin:0;letter-spacing:.5px}
+  .sub{color:var(--mut);margin:2px 0 34px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column}
+  .card h2{font-size:17px;margin:0 0 4px}
+  .card .note{color:var(--mut);font-size:13px;min-height:38px;margin:0 0 14px}
+  .btn{display:block;text-align:center;padding:11px 16px;border-radius:9px;text-decoration:none;font-weight:600;
+       background:var(--acc);color:#fff;transition:.15s}
+  .btn:hover{filter:brightness(1.1)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)}
+  .meta{margin-top:12px;font-size:12px;color:var(--mut);word-break:break-all}
+  .meta code{color:#c9d1d9;font-size:11px}
+  h3{font-size:15px;margin:38px 0 10px;color:#c9d1d9}
+  ol,ul{color:#c9d1d9;padding-left:22px;margin:0}
+  li{margin:6px 0}
+  .tip{margin-top:26px;padding:14px 16px;border-left:3px solid var(--ok);background:#111a14;border-radius:0 8px 8px 0;
+       color:#c9d1d9;font-size:13.5px}
+  footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:var(--mut);font-size:12.5px;
+         display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  .empty{opacity:.45}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><div class="logo">鸿</div><h1>鸿汇影</h1></div>
+  <p class="sub">桌面端自带完整片库，装好即用；开鸿设备端联网后自动同步。</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Windows 安装版</h2>
+      <p class="note">推荐大多数人。双击安装，装完在桌面直接打开。</p>
+      <a class="btn" id="b-setup" href="#">下载安装包</a>
+      <div class="meta" id="m-setup"></div>
+    </div>
+    <div class="card">
+      <h2>Windows 免安装版</h2>
+      <p class="note">解压到一个文件夹就能用，不写注册表，适合临时机器。</p>
+      <a class="btn ghost" id="b-zip" href="#">下载压缩包</a>
+      <div class="meta" id="m-zip"></div>
+    </div>
+    <div class="card">
+      <h2>开鸿 / OpenHarmony 设备</h2>
+      <p class="note">KaihongOS、OpenHarmony 平板与一体机安装包（.hap）。</p>
+      <a class="btn ghost" id="b-hap" href="#">下载 HAP</a>
+      <div class="meta" id="m-hap"></div>
+    </div>
+  </div>
+
+  <h3>装完怎么用</h3>
+  <ol>
+    <li>安装或解压后打开「鸿汇影」，首次启动会自动建库，等它读一会儿。</li>
+    <li>桌面版自带片库，不需要联网也能看；联网时会自动拉到最新片源。</li>
+    <li>开鸿设备端第一次启动要同步一千多部片，约半分钟，别急着关。</li>
+  </ol>
+
+  <h3>常见问题</h3>
+  <ul>
+    <li><b>提示“Windows 已保护你的电脑”</b>：点「更多信息」→「仍要运行」。安装包没有购买代码签名证书，属于正常提示。</li>
+    <li><b>首屏显示 0 部</b>：还在同步，等十几秒到半分钟，数字会自己跳上来。</li>
+    <li><b>想反馈问题</b>：打开「设置 → 版本与服务状态 → 导出诊断包」，把生成的文件发回来即可，日志里的用户名和路径已打码。</li>
+  </ul>
+
+  <div class="tip" id="verline">正在读取版本信息…</div>
+
+  <footer>
+    <span id="foot-left">鸿汇影</span>
+    <span>下载慢或失败时，请换网络重试；安装包较大，建议用有线或 Wi-Fi。</span>
+  </footer>
+</div>
+
+<script>
+/*__DL__*/
+(function(){
+  var d = window.DL || {};
+  function fill(btnId, metaId, item, label){
+    var b = document.getElementById(btnId), m = document.getElementById(metaId);
+    if(!b || !m) return;
+    if(!item || !item.url){ b.classList.add('empty'); b.textContent = '暂未提供'; b.removeAttribute('href'); m.textContent = ''; return; }
+    b.href = item.url;
+    b.setAttribute('download', item.name || '');
+    b.textContent = label;
+    var t = [];
+    if(item.size) t.push(item.size);
+    if(item.name) t.push(item.name);
+    m.innerHTML = t.join(' · ') + (item.sha ? '<br><code>SHA-256 ' + item.sha.slice(0,32) + '…</code>' : '');
+  }
+  fill('b-setup','m-setup', d.setup, '下载安装包');
+  fill('b-zip','m-zip', d.zip, '下载压缩包');
+  fill('b-hap','m-hap', d.hap, '下载 HAP');
+  var v = document.getElementById('verline');
+  if(v) v.textContent = d.version ? ('当前版本 ' + d.version + '，可直接下载安装；有问题请联系提供给你这个链接的人。')
+                                  : '可直接下载安装；有问题请联系提供给你这个链接的人。';
+  var f = document.getElementById('foot-left');
+  if(f && d.version) f.textContent = '鸿汇影 ' + d.version;
+})();
+</script>
+</body>
+</html>

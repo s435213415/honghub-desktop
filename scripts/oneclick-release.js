@@ -135,7 +135,32 @@ if (!NO_CLIENT) {
 }
 /* 6/8 去掉了 make-portable-zip：它从开发端 win-unpacked 打包，会把开发端页面下发成客户免安装包。
    客户免安装 zip 由 build-client-exe.js 在净化后直接从 win-unpacked 打，才是正确来源。 */
-if (!NO_RELEASE) {
+/* 发版铁律（2026-12-16 定）：设备端没验证通过，一律不外发。
+   判定依据 dist/.device-verified.json（只由 scripts/device-verify.js 写）：
+   版本号必须等于本版、24 小时内、ok=true。缺任何一条就跳过 7/8 与 7.1/8，成品只留本地。 */
+function deviceVerifyState() {
+  const f = path.join(ROOT, 'dist', '.device-verified.json');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const v = String(pkg.version || '');
+  if (!fs.existsSync(f)) return { ok: false, why: '没有设备验证记录（dist/.device-verified.json）' };
+  let s = null;
+  try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return { ok: false, why: '验证记录读不出来：' + e.message }; }
+  if (s.ok !== true) return { ok: false, why: '最近一次设备验证没通过' };
+  if (String(s.version || '') !== v) return { ok: false, why: '验证的是 v' + (s.version || '?') + '，本版是 v' + v };
+  const age = Date.now() - Date.parse(s.at || 0);
+  if (!(age >= 0 && age < 24 * 3600 * 1000)) return { ok: false, why: '验证记录超过 24 小时，需重新验' };
+  return { ok: true, why: '设备已验 v' + v + '（' + (s.mode || 'hdc') + ' · ' + String(s.at).replace('T', ' ').slice(0, 16) + '）' };
+}
+const DEVICE_STATE = deviceVerifyState();
+if (NO_RELEASE) {
+  /* 只打包不外发，不受设备验证约束 */
+} else if (DEVICE_STATE.ok) {
+  say('[设备门禁] 放行：' + DEVICE_STATE.why);
+} else {
+  say('[设备门禁] 拦住外发：' + DEVICE_STATE.why);
+  say('[设备门禁] 7/8 与 7.1/8 已跳过。真机验完再跑：node scripts\\device-verify.js');
+}
+if (!NO_RELEASE && DEVICE_STATE.ok) {
   step('7/8 下发（镜像站 + 桌面夹 + 清单）', process.execPath, [path.join(__dirname, 'auto-release.js')]);
   // 8/8 零积分公网下发：把签发好的成品同步到本机镜像站 8099，经 Cloudflare 隧道
   //      回下验证三件直链并输出公网下载链接。走本机文件+隧道流量，不消耗平台积分。
@@ -167,6 +192,12 @@ if (!KH_PROJECT) {
     console.log('  [SKIP] 8.2/8 开鸿设备端版本跟进：未找到 ' + SYNC_DEV + '，跳过');
   }
 }
+
+/* 8.3/8 交付收拢：build-exe / auto-release 习惯把成品写到桌面
+   「鸿汇影·开发端_vX」「鸿汇影·客户成品_vX」，每出一版桌面就多两个夹。
+   这里统一收进 鸿汇影项目\交付\（当前版本平铺 / 旧版本进历史版本 / 开发端单独归拢），
+   桌面只留入口。失败只告警，不影响已发出去的包。 */
+step('8.3/8 交付收拢（桌面不再堆版本夹）', process.execPath, [path.join(__dirname, 'tidy-delivery.js')], false, true);
 
 say('=== 鸿汇影一键流水线 ' + new Date().toLocaleString('zh-CN') + ' ===');
 say('工程：' + ROOT);

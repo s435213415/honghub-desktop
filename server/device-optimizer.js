@@ -124,6 +124,30 @@ function autoFix(rec, ctx) {
   }
   return fixes;
 }
+/* 物理机指纹：deviceId 会随重装/换版本变化，同一台机器因此在中枢里留下多个 ID
+   （开鸿那台就留下 4 个，291 条记录看着像几百台设备）。
+   只有设备端能用指纹归并：它的屏幕尺寸是硬件固定的。
+   桌面端不行——窗口能被拖动，尺寸天天变，拿尺寸当指纹会把同一台电脑算成十几台。 */
+function fingerprintOf(x) {
+  if (x.family === 'kaihongos') return 'k:' + x.osVersion + ':' + (x.screenW || '') + 'x' + (x.screenH || '');
+  return 'id:' + x.deviceId;
+}
+/* 设备形态：caps 里报的优先，其次看屏幕尺寸，最后才信 UA。
+   深开鸿 ArkWeb 的 UA 固定是 "(Phone; OpenHarmony x.y)"，连 1366×685 的 PC 也这么报，
+   直接采信会把 PC 当成手机套手机布局，所以屏幕能判就先按屏幕判。 */
+function deviceTypeOf(rec) {
+  const caps = (rec.caps && typeof rec.caps === 'object') ? rec.caps : null;
+  if (caps && caps.deviceType) return caps.deviceType;
+  if (rec.deviceType) return rec.deviceType;
+  const w = Number(rec.screenW) || 0;
+  const h = Number(rec.screenH) || 0;
+  const ua = String(rec.ua || rec.userAgent || '');
+  if (w >= 1024) return 'pc';
+  if (w > 0 && h > 0 && Math.max(w, h) >= 900) return 'pc';
+  if (/ipad|tablet/i.test(ua)) return 'tablet';
+  if (/phone|mobile/i.test(ua)) return 'phone';
+  return null;
+}
 function optimize(rec) {
   const family = familyOf(rec);
   const version = detectVersion(rec, family);
@@ -136,19 +160,35 @@ function optimize(rec) {
   };
   const plan = delivery.plan(q);
   const compat = compatFor(family, version, tier);
+  /* 内存识别失败时把兜底写进 notes：客户端设置页会展示 compat.notes，
+     否则客户只觉得「卡」，不知道自己在 4 GB 保守档上，开发者也无从解释。 */
+  if (!plan.memoryKnown) {
+    compat.notes.push('内存识别失败：已按 4 GB 常规档兜底，播放缓冲未放开（不代表设备真的只有 4 GB）');
+  }
+  const deviceType = deviceTypeOf(rec);
+  if (deviceType === 'pc' && /phone/i.test(String(rec.ua || ''))) {
+    compat.notes.push('UA 自报 Phone，但屏幕与窗口能力是 PC：已按 PC 处理，不套手机布局');
+  }
   const ctx = { family, osVersion: version, tier, plan, compat };
   const fixes = autoFix(rec, ctx);
   return {
     deviceId: rec.deviceId || rec.id || (family + '-' + version + '-' + tier),
+    baseline: rec.baseline === true,
     family, familyLabel: (FAMILIES.find(f => f.key === family) || {}).label || family,
     osVersion: version, apiVersion: rec.apiVersion || null,
     /* 设备端原样上报的画像字段：开发端要能看到系统名 / 形态 / 窗口能力表 */
     osName: rec.osName || rec.osFullName || null,
-    deviceType: rec.deviceType || null,
+    deviceType,
     caps: (rec.caps && typeof rec.caps === 'object') ? rec.caps : null,
+    screenW: rec.screenW || null, screenH: rec.screenH || null,
     at: rec.at || null,
     arch: delivery.archKey(rec.arch), memTier: tier,
-    channel: plan.channel, playback: plan.playback, compat,
+    channel: plan.channel,
+    /* playback.enableWorker 以前固定为内存档的值，和 compat.worker（按 OS 家族定）互相打脸：
+      /api/devices 里同一个设备同时出现 enableWorker:true 和 worker:false。
+      运行时以 compat 为准（kh-app.js 读 c.worker），这里让接口如实反映最终生效值。 */
+    playback: Object.assign({}, plan.playback, { enableWorker: !!compat.worker }),
+    compat,
     fixes, auto: true, noReview: true,
     update: plan.update, guarantee: plan.guarantee
   };
@@ -196,22 +236,68 @@ function run(opts) {
     }
   }
   const optimized = recs.map(optimize);
-  const profiles = {}, families = {};
+  /* 设备数必须按 deviceId 去重。
+     旧实现是 devices +1（= 上报条数）：同一个 deviceId 报 129 次就算 129 台；
+     再加上每个 OS 家族的 baseline-* 兜底模板也塞进同一份 recs，
+     面板于是显示 500 多台，而实际只有两台在用。
+     baseline-* 的含义是「这个系统版本即使没有设备也提前给一套策略」，
+     单独记 baselines，永远不进设备数。 */
+  const profiles = {}, families = {}, devSets = {}, famSets = {}, lastReal = {};
+  const activeIds = new Set(), activeFp = new Set();
+  const DAY = 86400000, now = Date.now();
+  let baselineCount = 0, reportCount = 0;
   optimized.forEach(x => {
     const key = x.family + '-' + x.osVersion;
-    profiles[key] = Object.assign({}, x, { devices: (profiles[key] && profiles[key].devices || 0) + 1 });
-    if (!families[x.family]) families[x.family] = { label: x.familyLabel, versions: [], devices: 0, baseline: true };
+    const isBase = x.baseline === true;
+    if (!profiles[key]) profiles[key] = Object.assign({}, x, { devices: 0, reports: 0 });
+    profiles[key].reports += 1;
+    if (!families[x.family]) families[x.family] = { label: x.familyLabel, versions: [], devices: 0, reports: 0, baseline: false };
     const ff = families[x.family];
     if (ff.versions.indexOf(x.osVersion) < 0) ff.versions.push(x.osVersion);
-    ff.devices++;
+    ff.reports += 1;
+    if (isBase) { baselineCount += 1; profiles[key].baselineOnly = true; return; }
+    reportCount += 1;
+    lastReal[key] = x;
+    (devSets[key] || (devSets[key] = new Set())).add(x.deviceId);
+    (famSets[x.family] || (famSets[x.family] = new Set())).add(x.deviceId);
+    if (x.at && (now - x.at) < DAY) {
+      activeIds.add(x.deviceId);
+      /* 自动化与探活不算「在用」：无头浏览器、脚本跑一次就留一个 ID，
+         混进台数里会让「有多少人在用」永远偏高。 */
+      if (!/HeadlessChrome|PhantomJS|Puppeteer|Playwright|jsdom/i.test(String(x.osName || ''))) {
+        activeFp.add(fingerprintOf(x));
+      }
+    }
   });
+  /* 详情以真实设备为准：baseline 排在 recs 末尾，旧实现会让模板详情盖掉真机画像
+     （面板上 windows-6.1 显示的 deviceId 一直是 baseline-windows-6.1 就是这个原因）。 */
+  Object.keys(profiles).forEach(k => {
+    const base = profiles[k];
+    const real = lastReal[k];
+    profiles[k] = Object.assign({}, real || base, {
+      devices: devSets[k] ? devSets[k].size : 0,
+      reports: base.reports,
+      baselineOnly: !real
+    });
+  });
+  Object.keys(families).forEach(k => { families[k].devices = famSets[k] ? famSets[k].size : 0; });
   const fixCount = optimized.reduce((n, x) => n + x.fixes.length, 0);
   const result = {
     ok: true, mode: 'auto-no-review', auto: true, noReview: true, verified: true,
     startedAt, finishedAt: Date.now(),
     followAllOSVersions: true,
     summary: {
-      devices: optimized.length, realReports: recs.filter(r => !r.baseline).length,
+      /* devices       = 出现过的不同 deviceId 数（重装/换会变，只能当上限看）
+         activeDevices = 近 24 小时按「系统+屏幕+机型」指纹归并后的物理台数（最接近真实台数）
+         activeDeviceIds = 近 24 小时的 deviceId 数（同一台重装几次就算几个）
+         reports       = 上报条数（realReports 是旧字段名，保留兼容）
+         baselines     = 兜底模板条数，不是设备 */
+      devices: new Set(optimized.filter(x => !x.baseline).map(x => x.deviceId)).size,
+      activeDevices: activeFp.size,
+      activeDeviceIds: activeIds.size,
+      reports: reportCount,
+      baselines: baselineCount,
+      realReports: reportCount,
       families: Object.keys(families).length, osVersions: Object.keys(profiles).length,
       fixesApplied: fixCount, manual: 0, unresolved: 0
     },

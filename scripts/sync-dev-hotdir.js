@@ -26,12 +26,22 @@ function log(m) { console.log('[开发端热同步] ' + m); }
 function writeState(o) {
   try { fs.writeFileSync(STATE, JSON.stringify(Object.assign({ at: new Date().toISOString() }, o), null, 2)); } catch (e) {}
 }
+function verNum(v) {
+  const m = String(v || '').match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+}
+function cmpVer(a, b) {
+  const x = verNum(a), y = verNum(b);
+  for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] - y[i]; }
+  return 0;
+}
 function latestZip() {
   if (!fs.existsSync(DIST)) return '';
   const list = fs.readdirSync(DIST)
     .filter((n) => /^鸿汇影免安装 .*（开发端）\.zip$/.test(n))
-    .map((n) => ({ n, t: fs.statSync(path.join(DIST, n)).mtimeMs }))
-    .sort((a, b) => b.t - a.t);
+    .map((n) => ({ n, t: fs.statSync(path.join(DIST, n)).mtimeMs, v: verNum(n) }))
+    /* 按版本号从高到低（不再按修改时间：旧开发端包解压/复制后 mtime 可能更新，会把源码/热目录降级） */
+    .sort((a, b) => (b.v[0] - a.v[0]) || (b.v[1] - a.v[1]) || (b.v[2] - a.v[2]));
   return list.length ? path.join(DIST, list[0].n) : '';
 }
 function readVer(dir) {
@@ -72,6 +82,16 @@ function copyTree(src, dst, rel) {
 
   const zip = latestZip();
   if (!zip) { log('dist 里没有开发端免安装包，跳过'); writeState({ ok: false, reason: 'no-zip' }); return; }
+
+  /* 安全闸：包里版本低于当前源码版本时绝不覆盖热目录（热目录与源码有硬链接，覆盖会反向把源码降级） */
+  const zipName0 = path.basename(zip);
+  let rootVer = '';
+  try { rootVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || ''; } catch (e) {}
+  if (rootVer && cmpVer(zipName0, rootVer) < 0) {
+    log('跳过：dist 最新开发端包 ' + zipName0 + ' 低于当前源码版本 ' + rootVer + '（不降级热目录）');
+    writeState({ ok: false, reason: 'stale-zip', zip: zipName0, rootVersion: rootVer, hotdir: HOT });
+    return;
+  }
 
   const cur = readVer(APP);
   const zipName = path.basename(zip);

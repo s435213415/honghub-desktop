@@ -5,6 +5,36 @@ const fs = require('fs');
 const path = require('path');
 
 const CANDIDATES = [
+  // 2026-12-16 扩容候选（来自公开资源站目录，逐一实测后才进 vod-sources.json）
+  ['新浪', 'https://api.xinlangapi.com/xinlangapi.php/provide/vod/'],
+  ['豆瓣5', 'https://caiji.dbzy5.com/api.php/provide/vod'],
+  ['天涯', 'https://tyyszy.com/api.php/provide/vod'],
+  ['量子', 'https://cj.lziapi.com/api.php/provide/vod'],
+  ['索尼', 'https://suoniapi.com/api.php/provide/vod'],
+  ['暴风', 'https://bfzyapi.com/api.php/provide/vod'],
+  ['闪电', 'https://sdzyapi.com/api.php/provide/vod'],
+  ['奶香香', 'https://naixxzy.com/api.php/provide/vod/'],
+  ['奥斯卡', 'https://aosikazy.com/api.php/provide/vod/'],
+  ['玉兔', 'https://apiyutu.com/api.php/provide/vod/'],
+  ['西瓜', 'https://caiji.xgzyapi.com/api.php/provide/vod'],
+  ['黑木耳', 'https://json.heimuer.xyz/api.php/provide/vod/'],
+  ['360', 'https://360zy.com/api.php/provide/vod/'],
+  ['红牛', 'https://www.hongniuzy2.com/api.php/provide/vod/'],
+  ['MD', 'https://91md.me/api.php/provide/vod/'],
+  ['海外看', 'https://haiwaikan.com/api.php/provide/vod/'],
+  ['快云', 'https://kuaiyun-api.com/api.php/provide/vod'],
+  ['飞速', 'https://www.feisuzy.com/api.php/provide/vod'],
+  ['1080库', 'https://api.1080zyku.com/inc/api_mac10_all.php'],
+  ['卧龙', 'https://collect.wolongzyw.com/api.php/provide/vod/'],
+  ['快看', 'https://kkzy.me/api.php/provide/vod/'],
+  ['天空', 'https://api.tiankongapi.com/api.php/provide/vod/'],
+  ['最大', 'https://api.zuidapi.com/api.php/provide/vod/'],
+  ['极速', 'https://jszyapi.com/api.php/provide/vod/'],
+  ['魔都', 'https://www.mdzyapi.com/api.php/provide/vod/'],
+  ['樱花', 'https://api.yhzyapi.com/api.php/provide/vod/'],
+  ['乐播', 'https://api.lebodz.com/api.php/provide/vod/'],
+  ['好快', 'https://haokuaiapi.com/api.php/provide/vod/'],
+  // 旧候选保留
   ['wwzy', 'https://api.wwzy.tv/api.php/provide/vod/'],
   ['19tv', 'https://cj.19tv.cc/api.php/provide/vod/'],
   ['豆逼', 'https://api.douubi.com/api.php/provide/vod/'],
@@ -36,7 +66,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) HongHub-Collector/1.0';
 
 async function probe(name, api) {
   const sep = api.indexOf('?') >= 0 ? '&' : '?';
-  const url = api + sep + 'ac=videolist&pg=1';
+  const url = api + sep + 'ac=detail&pg=1&pagesize=5';
   const t0 = Date.now();
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json,*/*' }, signal: AbortSignal.timeout(9000), redirect: 'follow' });

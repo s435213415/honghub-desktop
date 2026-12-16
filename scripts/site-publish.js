@@ -113,14 +113,25 @@ function head(url, timeout) {
       String(online.desktopSha256 || '').slice(0, 16) === exeSha &&
       String(online.hapSha256 || '').slice(0, 16) === hapSha;
     const links = {};
-    for (const [k, rel] of Object.entries({
-      manifest: '/remote-manifest.json',
-      exe: '/honghub/v' + VER + '/desktop-setup.exe',
-      hap: '/honghub/v' + VER + '/HongHubMovie.hap',
-      bin: '/honghub/v' + VER + '/honghub-desktop-' + VER + '-win.bin',
-      index: '/index.html'
-    })) {
-      const hr = await head(base + rel + q);
+    /* 分发形态决定直链路径：workbuddy-sites 用 /honghub/vX/... 旧布局；
+       direct-funnel（自有 Tailscale 漏斗）直接由中枢从 dist 发 /download/...，清单里已给绝对 URL。 */
+    const direct = /^https?:\/\//.test(String(man.desktopUrl || ''));
+    const urls = direct ? {
+      manifest: base + '/remote-manifest.json' + q,
+      exe: man.desktopUrl,
+      hap: man.hapUrl,
+      bin: man.portableUrl,
+      index: base + '/get'
+    } : {
+      manifest: base + '/remote-manifest.json' + q,
+      exe: base + '/honghub/v' + VER + '/desktop-setup.exe' + q,
+      hap: base + '/honghub/v' + VER + '/HongHubMovie.hap' + q,
+      bin: base + '/honghub/v' + VER + '/honghub-desktop-' + VER + '-win.bin' + q,
+      index: base + '/index.html' + q
+    };
+    for (const [k, url] of Object.entries(urls)) {
+      if (!url) { links[k] = 0; continue; }
+      const hr = await head(url);
       links[k] = hr.code; // 200 或 206 都算可达
     }
     const linksOk = Object.values(links).every((c) => c === 200 || c === 206);
