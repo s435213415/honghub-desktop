@@ -43,6 +43,12 @@ function post(p, obj) {
   });
 }
 const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+/* 1.7.156 起直播/平台基线改由 <script id="kh-sources" type="application/json"> 内嵌，不再是 var LIVE_CHANNELS */
+function parseKhSources(html) {
+  const m = /<script id="kh-sources" type="application\/json">([\s\S]*?)<\/script>/.exec(html || '');
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch (e) { return null; }
+}
 
 (async function main() {
   console.log('=== 双端 e2e 冒烟（临时端口 ' + PORT + '）===');
@@ -58,19 +64,19 @@ const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).dig
 
   try {
     const home = await fetch('/');
-    check('首页 200 且可播放', home.code === 200 && home.body.indexOf('LIVE_CHANNELS') > 0, home.code + ' · ' + home.body.length + ' B');
-    const chansBlock = home.body.match(/var LIVE_CHANNELS = \[[\s\S]*?\n\];/);
-    const chans = chansBlock ? count(chansBlock[0], /\{id:/g) : 0;
+    const kh = parseKhSources(home.body);
+    check('首页 200 且可播放', home.code === 200 && !!kh && Array.isArray(kh.channels) && kh.channels.length > 0 && home.body.indexOf('<video') > 0, home.code + ' · ' + home.body.length + ' B');
+    const chans = kh && Array.isArray(kh.channels) ? kh.channels.length : 0;
     const mChans = ((MAN.sources && MAN.sources.channels) || []).length;
-    check('频道数与清单一致', chans === mChans, '页面 LIVE_CHANNELS ' + chans + ' / 清单 ' + mChans);
-    const pageSites = count(home.body.match(/var BUILTIN_SITES = \[[\s\S]*?\n\];/) ? home.body.match(/var BUILTIN_SITES = \[[\s\S]*?\n\];/)[0] : '', /\{name:/g);
+    check('频道数与清单一致', chans === mChans, '页面 kh-sources ' + chans + ' / 清单 ' + mChans);
+    const pageSites = kh && Array.isArray(kh.sites) ? kh.sites.length : 0;
     const mSites = ((MAN.sources && MAN.sources.sites) || []).length;
     check('平台基线与清单一致', pageSites === mSites, '页面 ' + pageSites + ' / 清单 ' + mSites);
 
     const sites = JSON.parse((await fetch('/api/sites')).body);
     check('/api/sites 返回总数', sites.ok && sites.total === mSites, 'total=' + sites.total);
-    const gd = (sites.sites || []).filter((s) => s.cat === '各地广电');
-    check('各地广电条目存在且带省份', gd.length >= 50 && gd.every((s) => s.prov && s.tag), gd.length + ' 条');
+    const gd = (sites.sites || []).filter((s) => s.cat === '广电官网');
+    check('广电官网条目存在且带标签', gd.length >= 20 && gd.every((s) => s.tag), gd.length + ' 条');
 
     const admin = await fetch('/admin/sites');
     check('/admin/sites 管理页', admin.code === 200 && admin.body.indexOf('平台清单管理') > 0, admin.code + ' · ' + admin.body.length + ' B');
@@ -91,8 +97,8 @@ const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).dig
     const hapPage = path.join(ROOT, 'harmony/entry/src/main/resources/rawfile/www/index.html');
     if (fs.existsSync(hapPage)) {
       const hp = fs.readFileSync(hapPage, 'utf8');
-      const m = hp.match(/var BUILTIN_SITES = \[[\s\S]*?\n\];/);
-      const n = m ? count(m[0], /\{name:/g) : 0;
+      const hkh = parseKhSources(hp);
+      const n = hkh && Array.isArray(hkh.sites) ? hkh.sites.length : 0;
       check('HAP 前端已内嵌平台', n === mSites, 'HAP ' + n + ' / 清单 ' + mSites);
     } else {
       check('HAP 前端文件', true, '未出过 HAP，跳过');

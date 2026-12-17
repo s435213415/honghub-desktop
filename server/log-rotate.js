@@ -8,6 +8,11 @@ const zlib = require('zlib');
 const DATA = path.join(__dirname, 'data');
 const MAX_BYTES = Math.max(1024 * 256, Number(process.env.KH_LOG_MAX_BYTES || 5 * 1024 * 1024));
 const MAX_FILES = Math.max(1, Number(process.env.KH_LOG_KEEP || 3));
+/* 业务状态文件不是日志：体积再大也不能轮转清空（片库/设备/反馈/队列被清过 = 数据事故） */
+const STATE_FILES = new Set([
+  'vod.jsonl', 'devices.jsonl', 'feedback.jsonl', 'reports.jsonl',
+  'device-queue.jsonl', 'bugfix_queue.jsonl', 'ua-seen.jsonl'
+]);
 
 function rotateOne(file) {
   const size = fs.statSync(file).size;
@@ -33,6 +38,7 @@ function rotate(dir) {
   const rotated = [];
   for (const name of fs.readdirSync(target)) {
     if (!name.endsWith('.jsonl')) continue;
+    if (STATE_FILES.has(name.toLowerCase())) continue;
     try {
       const r = rotateOne(path.join(target, name));
       if (r) rotated.push(r);

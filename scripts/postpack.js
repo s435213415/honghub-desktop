@@ -135,7 +135,12 @@ let hapSha = '';
 {
   const buf = fs.readFileSync(hap);
   for (const name of ['honghub-harmony.hap', 'HongHubMovie.hap']) {
-    if (path.resolve(hap) !== path.resolve(path.join(DIST, name))) fs.writeFileSync(path.join(DIST, name), buf);
+    const dst = path.join(DIST, name);
+    if (path.resolve(hap) !== path.resolve(dst)) {
+      /* 先删后写：dst 若与别的名字共 inode（硬链接），writeFileSync 会连带改写对方 */
+      try { if (fs.existsSync(dst)) fs.unlinkSync(dst); } catch (e) {}
+      fs.writeFileSync(dst, buf);
+    }
   }
   hapSha = crypto.createHash('sha256').update(buf).digest('hex');
   writeSha('HongHubMovie.hap', hapSha);

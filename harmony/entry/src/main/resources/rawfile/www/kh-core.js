@@ -911,7 +911,8 @@ function khB8Watch(){
 var khHubBase = '';
 (function(){
   /* 设备端（HAP）运维条写的是 khHub，桌面设置页写 kh_hub_url，两个都认，避免“地址填了不生效” */
-  try { khHubBase = String(getStore('kh_hub_url', '') || (function(){ try { return localStorage.getItem('khHub') || ''; } catch (e) { return ''; } })() || '').replace(/\/$/, ''); } catch(e) { khHubBase = ''; }
+  try { khHubBase = String(getStore('kh_hub_url', '') || (function(){ try { return localStorage.getItem('khHub') || ''; } catch (e) { return ''; } })() || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, ''); } catch(e) { khHubBase = ''; }
+  try { if (window.KH_HUB) window.KH_HUB = String(window.KH_HUB).trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, ''); } catch (e) {}
   if(!window.fetch) return;
   var orig = window.fetch.bind(window);
   window.fetch = function(u, o){
@@ -945,7 +946,7 @@ window.khAutoFindHub = function (done) {
   var tried = {}, cands = [];
   function add(u) {
     if (!u) return;
-    u = String(u).replace(/\/+$/, '');
+    u = String(u).trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(u) || tried[u]) return;
     /* 回环一律留到最后一段再试：开发机有 hdc 反向转发时它也能通，
        但真实用户机器上不成立，优先用局域网地址，免得地址被写成 127.0.0.1。 */
@@ -1334,7 +1335,7 @@ function poster(m, kw){
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
     '<div class="card-meta">' + (coverSrc ? '<div class="t">' + highlight(esc(m.title), kw) + '</div>' : '') +
-    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
+    '<div class="s">' + m.year + ' · ' + esc(m.category) + ((m.tags && m.tags.length) ? ' · ' + esc(m.tags.join(' / ')) : '') + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
   return html;
@@ -1826,7 +1827,7 @@ function render(){
       '</div></div>' +
       '<div class="section-head"><h2>第一次用？按这个顺序</h2><span>不连中枢也能做完</span></div>' +
       '<div class="sitebox"><p>' +
-      '<b>1. 有接口站</b>：到「网站」页 → 影视仓，粘贴或导入站点配置（形如 https://…/api.php/provide/vod/），保存后片名能直接搜到。<br>' +
+      '<b>1. 有接口站</b>：到「网站」页 → 影视仓，粘贴或导入站点配置（形如 https://…/（接口示例已移除）/），保存后片名能直接搜到。<br>' +
       '<b>2. 有直链</b>：到「资源」页填一条 mp4 / m3u8，保存后立刻出现在首页、分类、搜索与收藏。<br>' +
       '<b>3. 什么都没有</b>：先看直播（' + LIVE_CHANNELS.length + ' 个频道实测可播），桌面端点「打开本机视频」选本地文件。' +
       '</p></div>';
@@ -2272,7 +2273,7 @@ function render(){
         '<button class="qbtn" data-act="wh-pick-file">📂 选择本机配置文件</button>' +
       '</div>' +
       '<p style="margin:8px 0 6px;font-size:13px;line-height:1.5">或<strong>粘贴仓配置内容直接导入</strong>（免跨域，立即可用；支持明文 JSON 与 base64 串）：</p>' +
-      '<textarea id="whPaste" style="width:100%;min-height:90px;box-sizing:border-box;background:#0f1422;color:#e7ecf5;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font:13px/1.5 monospace" placeholder="在此粘贴仓内容，例如：{&quot;sites&quot;:[{&quot;key&quot;:&quot;demo&quot;,&quot;name&quot;:&quot;示例站&quot;,&quot;api&quot;:&quot;https://example.com/api.php/provide/vod/&quot;,&quot;type&quot;:1}]}" aria-label="仓配置内容"></textarea>' +
+      '<textarea id="whPaste" style="width:100%;min-height:90px;box-sizing:border-box;background:#0f1422;color:#e7ecf5;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font:13px/1.5 monospace" placeholder="在此粘贴仓内容，例如：{&quot;sites&quot;:[{&quot;key&quot;:&quot;demo&quot;,&quot;name&quot;:&quot;示例站&quot;,&quot;api&quot;:&quot;https://example.com/（接口示例已移除）/&quot;,&quot;type&quot;:1}]}" aria-label="仓配置内容"></textarea>' +
       '<div class="sitetools" style="margin-top:8px">' +
         '<select id="whPasteTarget" aria-label="导入目标仓">' +
           '<option value="">＋ 新建「粘贴导入」仓</option>' +
@@ -2452,7 +2453,7 @@ function render(){
       '<div class="sitebox"><h3>跨仓搜片</h3>' +
       '<p>向启用仓里带 <strong>api</strong> 的站点同时搜索片名，结果按站点汇总；点「线路」拉取该片可直接播放的地址。' +
       '<strong>官网入口类站点没有 api，不参与搜索</strong>。搜索结果与播放地址都来自第三方站点，能否播放取决于站点自身。</p>' +
-      (_apiCnt ? '' : '<p class="platnote">当前启用仓里没有带 api 的接口站。导入仓时请填站点配置接口地址（通常形如 .../api.php/provide/vod/），而不是站点首页网址。</p>') +
+      (_apiCnt ? '' : '<p class="platnote">当前启用仓里没有带 api 的接口站。导入仓时请填站点配置接口地址（通常形如 .../（接口示例已移除）/），而不是站点首页网址。</p>') +
       '<div class="siteform">' +
         '<input id="whSrcKw" class="n" type="search" placeholder="片名，如：庆余年" maxlength="30" autocomplete="off" aria-label="搜片关键词">' +
         '<button class="btn-ghost" data-act="wh-src-go"' + (_apiCnt ? '' : ' disabled') + '>🔍 跨仓搜片</button>' +
@@ -2460,7 +2461,7 @@ function render(){
       '<div id="whSrcOut" style="margin-top:12px"></div></div>';
   } else if(state.view === 'resources'){
     var own = getRes();
-    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / 300</span></div>' +
+    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0) ? RES_MAX : 300) + '</span></div>' +
       '<div class="sitebox"><h3>' + (state.resEdit >= 0 ? '编辑影视资源' : '添加影视资源') + '</h3>' +
       '<p>按电影 / 动画 / 短剧等分类配置自有片源，填 1~3 路视频直链（mp4 / m3u8），保存后立即出现在首页、分类、搜索与收藏。' +
       '应用不内置任何本地视频文件，也不预置样片；片源全部由你自己添加，商用请使用已获授权的媒资。</p>' +
@@ -2609,10 +2610,20 @@ if(MOVIES.length){
       '<div class="sitetools">' +
       '<button class="qbtn" id="khBootRefresh">⟳ 重新自检</button>' +
       '<button class="qbtn" id="khBootCopy">📋 复制自检结果</button>' +
-      '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
+      /* 软渲染开关只对 Windows 桌面版有意义（写 soft-gpu.flag），开鸿端隐藏，免留死键 */
+      (function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })()
+        ? '' : '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
       '</div>' +
-      '<p class="platnote">软渲染开关改完要重启才生效。只在画面花屏、黑屏、白屏时打开；正常机器开着会更吃 CPU。</p>' +
-      '<p class="platnote">首次运行如果弹出蓝色窗口「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」即可。这是未签名软件的正常提示，不是病毒。若双击完全没反应、也不弹任何窗口，多半是公司电脑的软件管控（AppLocker / 软件限制策略）拦了，需要 IT 加白名单。</p></div>' +
+      /* 1.7.158：平台裁剪。开鸿商店版上写着「Windows 已保护你的电脑」「soft-gpu.flag 软渲染」纯属误导，
+         客户会照着找蓝色窗口。ArkWeb/OpenHarmony/Kaihong UA 视为设备端，只保留设备端真正用得到的说明。 */
+      (function(){
+        var isHap = (function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })();
+        if(isHap){
+          return '<p class="platnote">开鸿版由系统「应用中心」统一安装与更新：装不上先看设置里的可用存储空间；启动没反应时到 设置 → 应用 → 鸿汇影 → 存储 清理缓存后重进。设备端没有 SmartScreen 之类的蓝色拦截窗口，也不需要 soft-gpu.flag 文件。</p></div>';
+        }
+        return '<p class="platnote">软渲染开关改完要重启才生效。只在画面花屏、黑屏、白屏时打开；正常机器开着会更吃 CPU。</p>' +
+          '<p class="platnote">首次运行如果弹出蓝色窗口「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」即可。这是未签名软件的正常提示，不是病毒。若双击完全没反应、也不弹任何窗口，多半是公司电脑的软件管控（AppLocker / 软件限制策略）拦了，需要 IT 加白名单。</p></div>';
+      })() +
       '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
       '加密包（.khbak）用 PBKDF2-SHA256 + AES-256-GCM 保护，密码只在本机内存里用，不写进文件，忘了无法找回。</p>' +

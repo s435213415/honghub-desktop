@@ -85,6 +85,34 @@ try {
     Write-SyncLog ('已同步：' + ($parts -join ' · '))
   }
 
+  # ---- 文档 / 验证报告同步（1.7.158 起追加）--------------------------------
+  # 原来只镜像 01_源码，03_文档 全靠手动拷，导致 12-05 以后的新报告一直没进共享盘。
+  # 这里只做增量复制：源有新的/变大的就拷过去，D 盘已有的一律不删（03_文档 是人工
+  # 整理好的目录树，删错就找不回来了）。备份文件（*.bak*）不参与同步。
+  $docJobs = @(
+    @{ Src = 'C:\Users\admin\Desktop\鸿汇影项目\验证';  Dst = Join-Path $Root '03_文档\02_报告';        Ext = @('.txt','.md','.png','.zip') },
+    @{ Src = 'C:\Users\admin\Desktop\鸿汇影·文档资料';  Dst = Join-Path $Root '03_文档\鸿汇影·文档资料'; Ext = @('.txt','.md','.html','.xlsx','.pdf','.docx') }
+  )
+  $docCopied = 0
+  foreach ($j in $docJobs) {
+    if (-not (Test-Path -LiteralPath $j.Src)) { continue }
+    if (-not (Test-Path -LiteralPath $j.Dst)) { New-Item -ItemType Directory -Path $j.Dst -Force | Out-Null }
+    $docFiles = @(Get-ChildItem -LiteralPath $j.Src -File -Force -ErrorAction SilentlyContinue |
+                  Where-Object { $j.Ext -contains $_.Extension -and $_.Name -notlike '*.bak*' })
+    foreach ($f in $docFiles) {
+      $t = Join-Path $j.Dst $f.Name
+      $need = $true
+      if (Test-Path -LiteralPath $t) {
+        $ti = Get-Item -LiteralPath $t -Force
+        if ($ti.Length -eq $f.Length -and [math]::Abs(($ti.LastWriteTimeUtc - $f.LastWriteTimeUtc).TotalSeconds) -lt 3) { $need = $false }
+      }
+      if ($need) {
+        try { Copy-Item -LiteralPath $f.FullName -Destination $t -Force -ErrorAction Stop; $docCopied++ } catch { }
+      }
+    }
+  }
+  if ($docCopied) { Write-SyncLog "文档已同步：更新 $docCopied 个" }
+
   if ($Snapshot) {
     if (-not (Test-Path -LiteralPath $SnapDir)) { New-Item -ItemType Directory -Path $SnapDir -Force | Out-Null }
     $last = Get-ChildItem -LiteralPath $SnapDir -Filter '鸿汇影·源码_*.zip' -ErrorAction SilentlyContinue |

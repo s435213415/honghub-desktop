@@ -41,7 +41,11 @@ function parseNote(note) {
 
 async function refreshFollowed(opt) {
   const o = opt || {};
-  const titles = followedTitles();
+  /* 1.7.158：除「设备追剧订阅」外，片库增量刷新（vod-refresh.js）也会传一批片名进来，
+     按同样的「来源站 + vid 回捞详情」逻辑补新集，这样没订阅的老片也能跟上更新。 */
+  const titles = (Array.isArray(o.titles) && o.titles.length)
+    ? Array.from(new Set(o.titles.map((t) => String(t || '').trim()).filter(Boolean)))
+    : followedTitles();
   const report = { ok: true, at: new Date().toISOString(), followed: titles.length, checked: 0, updated: [], skipped: [], errors: [] };
   if (!titles.length) { report.note = '还没有任何设备的追剧订阅'; return report; }
   let vodLibrary, collector;
@@ -53,19 +57,31 @@ async function refreshFollowed(opt) {
   const byTitle = {};
   all.forEach((x) => { if (x && x.enabled !== false && !byTitle[x.title]) byTitle[x.title] = x; });
 
-  for (const title of titles) {
+  /* 1.7.158b：原来是 `for (const title of titles)` 纯串行 + 单条 12s 超时，
+     400 条最坏要 80 分钟，比 30 分钟一轮的间隔还长 —— 光把 batch 提到 400 没用，
+     追更会一直「还在跑」，下一轮直接被跳过。这里改成受控并发（默认 6 路），
+     写片子库的 addMany 仍走串行队列，避免并发写同一个文件。 */
+  const CONC = Math.max(1, Math.min(12, Number(o.concurrency) || Number(process.env.KH_VOD_FOLLOW_CONC) || 6));
+  let writeChain = Promise.resolve();
+  function queueAddMany(list) {
+    const p = writeChain.then(() => vodLibrary.addMany(list));
+    writeChain = p.catch(() => {});
+    return p;
+  }
+
+  async function oneTitle(title) {
     const item = byTitle[title];
-    if (!item) { report.skipped.push({ title, why: '片库里没有这部' }); continue; }
+    if (!item) { report.skipped.push({ title, why: '片库里没有这部' }); return; }
     const src = parseNote(item.note);
-    if (!src) { report.skipped.push({ title, why: '没有来源标注（非采集站条目）' }); continue; }
+    if (!src) { report.skipped.push({ title, why: '没有来源标注（非采集站条目）' }); return; }
     const api = apis[src.site];
-    if (!api) { report.skipped.push({ title, why: '来源站不在采集清单：' + src.site }); continue; }
+    if (!api) { report.skipped.push({ title, why: '来源站不在采集清单：' + src.site }); return; }
     report.checked += 1;
     try {
       const d = await collector.fetchDetail(api, src.vid, o.timeout || 12000);
       const eps = (d && Array.isArray(d.eps)) ? d.eps : [];
       const oldN = Array.isArray(item.eps) && item.eps.length > 1 ? item.eps.length : 1;
-      if (eps.length <= oldN) { report.skipped.push({ title, why: '分集没变多（现有 ' + oldN + '，详情 ' + eps.length + '）' }); continue; }
+      if (eps.length <= oldN) { report.skipped.push({ title, why: '分集没变多（现有 ' + oldN + '，详情 ' + eps.length + '）' }); return; }
       const updated = Object.assign({}, item, {
         urls: eps[0].urls.slice(0, 3),
         eps: eps,
@@ -74,12 +90,24 @@ async function refreshFollowed(opt) {
           : item.subtitle
       });
       if (!updated.eps || updated.eps.length <= 1) delete updated.eps;
-      const r = vodLibrary.addMany([updated]);
+      const r = await queueAddMany([updated]);
       report.updated.push({ title, from: oldN, to: eps.length, added: r.added, updated: r.updated });
     } catch (e) {
       report.errors.push({ title, error: String((e && e.message) || e) });
     }
   }
+
+  let cursor = 0;
+  const workers = [];
+  for (let w = 0; w < Math.min(CONC, titles.length); w++) {
+    workers.push((async function () {
+      while (cursor < titles.length) {
+        const t = titles[cursor++];
+        await oneTitle(t);
+      }
+    })());
+  }
+  await Promise.all(workers);
   try { fs.writeFileSync(path.join(__dirname, 'data', 'auto-follow-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8'); } catch (e) {}
   return report;
 }

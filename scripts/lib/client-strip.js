@@ -26,7 +26,7 @@ function stripDevArtifacts(serverDir, log) {
   let removed = 0, bytes = 0;
   const sizeOf = (p) => { try { return fs.statSync(p).size; } catch (e) { return 0; } };
 
-  // 1) 运维面板静态页
+  // 1) 运维面板静态页 + 非运行时备份/开发脚本目录
   try {
     for (const f of fs.readdirSync(serverDir)) {
       if (/-admin\.html$/.test(f)) {
@@ -35,15 +35,37 @@ function stripDevArtifacts(serverDir, log) {
       }
     }
   } catch (e) { say('[裁剪] admin 页面清理：' + (e && e.message || e)); }
+  // 1.5) 清理 resources/app/scripts（打包/测试脚本不随客户包）、递归清理 .bak/.dev-backup 残留
+  try {
+    const appRoot = path.dirname(serverDir);
+    const scriptsDir = path.join(appRoot, 'scripts');
+    if (fs.existsSync(scriptsDir)) { bytes += sizeOf(scriptsDir); fs.rmSync(scriptsDir, { recursive: true, force: true }); removed++; }
+    const pruneBak = (dir) => {
+      let ents = [];
+      try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      for (const it of ents) {
+        const p = path.join(dir, it.name);
+        if (it.isDirectory()) { pruneBak(p); continue; }
+        if (/\.bak(?:[.-]|$)|\.dev-backup$/i.test(it.name)) {
+          bytes += sizeOf(p); fs.unlinkSync(p); removed++;
+        }
+      }
+    };
+    pruneBak(appRoot);
+  } catch (e) { say('[裁剪] 备份/脚本目录清理：' + (e && e.message || e)); }
 
-  // 2) data 历史目录整删
+  // 2) data 下所有子目录整删：日志、诊断包、设备截图、热补丁缓存、备份、vod-files 等都属于运行痕迹
+  //    （1.7.157 敏感信息扫描发现旧逻辑只删 snapshots/catalog-backups，logs/device-diag/hotpatch 会漏进客户包）
   const dataDir = path.join(serverDir, 'data');
   try {
-    for (const sub of ['snapshots', 'catalog-backups']) {
-      const sp = path.join(dataDir, sub);
-      if (fs.existsSync(sp)) { fs.rmSync(sp, { recursive: true, force: true }); removed++; }
+    if (fs.existsSync(dataDir)) {
+      for (const it of fs.readdirSync(dataDir, { withFileTypes: true })) {
+        if (!it.isDirectory()) continue;
+        const sp = path.join(dataDir, it.name);
+        bytes += sizeOf(sp); fs.rmSync(sp, { recursive: true, force: true }); removed++;
+      }
     }
-  } catch (e) { say('[裁剪] data 历史目录清理：' + (e && e.message || e)); }
+  } catch (e) { say('[裁剪] data 子目录清理：' + (e && e.message || e)); }
 
   // 3) data 根目录：白名单外文件全删
   try {

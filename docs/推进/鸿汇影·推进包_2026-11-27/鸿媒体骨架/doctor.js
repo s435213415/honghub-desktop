@@ -1,5 +1,5 @@
 // 鸿媒体 · doctor 一键自检（新工程排期 N10）
-// 检四项：ffprobe 可用 / 两张底表存在且可读 / 输出目录可写 / 磁盘余量。一条命令给结论，退出码即健康度。
+// 检：ffprobe 可用 / 两张底表存在且可读 / 两张能力表 JSON 实测状态 / 输出目录可写 / 磁盘余量。一条命令给结论，退出码即健康度。
 // 用法：node doctor.js [--tables <后期排期表.xlsx 或其所在目录>] [--out <输出目录>]
 // 退出码：0 全绿 / 1 有黄项 / 2 有红项
 
@@ -92,7 +92,29 @@ if (!fs.existsSync(xlsx)) {
   else {
     const st = fs.statSync(xlsx);
     push('GREEN', '底表文件', '两张子表都在  ' + path.basename(xlsx) + '  ' + st.size + ' B  ' + st.mtime.toISOString().slice(0, 10));
-    push('YELLOW', '底表实测', '两表内容仍有「待实测」格，G3 要求每表 ≥3 条实测——需接设备后填');
+  }
+}
+
+// ②-b 机器可读能力表（decide-core / transcode-queue 实际消费的两张 JSON）：按 measured 与条目数判断实测状态
+const capTables = [
+  { label: 'Windows 能力表', file: path.join(__dirname, 'tables', 'device-capabilities.json') },
+  { label: '开鸿能力表', file: path.join(__dirname, 'tables', 'device-kaihong-box.json') },
+];
+for (const t of capTables) {
+  if (!fs.existsSync(t.file)) { push('RED', t.label, '未找到 ' + t.file); continue; }
+  try {
+    const d = JSON.parse(fs.readFileSync(t.file, 'utf8'));
+    const cOk = Object.keys(d.containers || {}).filter(k => d.containers[k] === 'ok').length;
+    const vOk = Object.keys(d.vcodecs || {}).length;
+    const aOk = Object.keys(d.acodecs || {}).filter(k => d.acodecs[k] === 'ok').length;
+    const measured = String(d.measured || 'pending');
+    const pending = !measured || measured === 'pending';
+    const enough = cOk >= 1 && vOk >= 1;
+    const detail = `${d.name || path.basename(t.file)} · measured=${measured} · 可播容器 ${cOk} / 视频编码 ${vOk} / 音频 ${aOk}`;
+    if (pending || !enough) push('YELLOW', t.label, detail + '（仍待实测，G3 要求实测后落表）');
+    else push('GREEN', t.label, detail);
+  } catch (e) {
+    push('RED', t.label, '无法读取/解析：' + (e.message || e).split('\n')[0] + ' ← ' + t.file);
   }
 }
 

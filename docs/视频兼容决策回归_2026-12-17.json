@@ -1,0 +1,240 @@
+{
+  "date": "2026-12-17",
+  "windows": [
+    {
+      "file": "av1_opus.webm",
+      "container": "webm",
+      "vcodec": "av1",
+      "profile": "High",
+      "pixFmt": "yuv444p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "h264_baseline.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "Constrained Baseline",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "h264_high.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "h264_main.mkv",
+      "container": "mkv",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "h264_main.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "h264_main.ts",
+      "container": "ts",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "容器/解码不支持（无法打开）",
+      "decision": "remux",
+      "failedRules": [
+        "R1-container"
+      ],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "hevc_main.mp4",
+      "container": "mp4",
+      "vcodec": "hevc",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "有声无画（视频轨不可解码）",
+      "decision": "transcode",
+      "failedRules": [
+        "R2-vcodec"
+      ],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "mpeg4_mp3.avi",
+      "container": "avi",
+      "vcodec": "mpeg4",
+      "profile": "Simple Profile",
+      "pixFmt": "yuv420p",
+      "browser": "容器/解码不支持（无法打开）",
+      "decision": "transcode",
+      "failedRules": [
+        "R1-container",
+        "R2-vcodec"
+      ],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    },
+    {
+      "file": "vp9_opus.webm",
+      "container": "webm",
+      "vcodec": "vp9",
+      "profile": "Profile 1",
+      "pixFmt": "gbrp",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "win-desktop-electron",
+      "tableHash": "f477ab3ba666"
+    }
+  ],
+  "kaihong": [
+    {
+      "file": "av1_opus.webm",
+      "container": "webm",
+      "vcodec": "av1",
+      "profile": "High",
+      "pixFmt": "yuv444p",
+      "browser": "有声无画（视频轨不可解码）",
+      "decision": "transcode",
+      "failedRules": [
+        "R2-vcodec"
+      ],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "h264_baseline.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "Constrained Baseline",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "h264_high.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "High",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "h264_main.mkv",
+      "container": "mkv",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "h264_main.mp4",
+      "container": "mp4",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "h264_main.ts",
+      "container": "ts",
+      "vcodec": "h264",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "容器/解码不支持（无法打开）",
+      "decision": "remux",
+      "failedRules": [
+        "R1-container"
+      ],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "hevc_main.mp4",
+      "container": "mp4",
+      "vcodec": "hevc",
+      "profile": "Main",
+      "pixFmt": "yuv420p",
+      "browser": "有声无画（视频轨不可解码）",
+      "decision": "transcode",
+      "failedRules": [
+        "R2-vcodec"
+      ],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "mpeg4_mp3.avi",
+      "container": "avi",
+      "vcodec": "mpeg4",
+      "profile": "Simple Profile",
+      "pixFmt": "yuv420p",
+      "browser": "容器/解码不支持（无法打开）",
+      "decision": "transcode",
+      "failedRules": [
+        "R1-container",
+        "R2-vcodec",
+        "R5-acodec"
+      ],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    },
+    {
+      "file": "vp9_opus.webm",
+      "container": "webm",
+      "vcodec": "vp9",
+      "profile": "Profile 1",
+      "pixFmt": "gbrp",
+      "browser": "可播",
+      "decision": "playable",
+      "failedRules": [],
+      "tableId": "kaihong-box-6.1",
+      "tableHash": "09ef8d56ab79"
+    }
+  ]
+}

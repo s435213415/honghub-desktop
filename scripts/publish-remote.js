@@ -29,7 +29,8 @@ if (!c.enabled) {
   finish('skipped', '未配置 KH_PUBLIC_BASE_URL / server/public-endpoint.json，当前仍为局域网本地分发（配置见 .env.example）');
 }
 const MODE = String(process.env.KH_PUBLISH_MODE || c.distribution || '');
-const SITES = MODE === 'workbuddy-sites';
+const DIRECT = /^direct/.test(String(c.distribution || '')) || /^direct/.test(MODE);
+const SITES = !DIRECT && MODE === 'workbuddy-sites';
 const relFile = path.join(DIST, 'release.json');
 if (!fs.existsSync(relFile)) finish('skipped', '缺少 dist/release.json');
 const rel = JSON.parse(fs.readFileSync(relFile, 'utf8'));
@@ -42,17 +43,27 @@ const prefix = 'honghub/v' + v;
 // 托管站点可能要求每个资源请求都带访问码（例如站点发布的 ?sharecode=）。
 // shareQuery 会原样附加到每个下载 URL，保证客户端拿到的是可直链下载的真实地址。
 const shareQuery = String(process.env.KH_PUBLIC_SHARE_QUERY || c.shareQuery || '');
+const direct = /^direct/.test(String(c.distribution || '')) || (!SITES && !c.bucket);
+let clientZip = null;
+try {
+  const cb = JSON.parse(fs.readFileSync(path.join(DIST, 'client', '.client-build-x64.json'), 'utf8'));
+  if (cb && cb.zip && cb.zip.size && cb.zip.sha256 && cb.version === v) clientZip = cb.zip;
+} catch (e) { /* 未打客户免安装包时跳过 */ }
+const downloadPrefix = direct ? 'download/' : prefix + '/';
 const asset = (relPath) => c.baseUrl + '/' + relPath + shareQuery;
 const manifest = {
   schema: 1, versionName: v, versionCode: code,
   publishedAt: new Date().toISOString(),
   baseUrl: c.baseUrl,
   shareQuery: shareQuery || null,
-  distribution: SITES ? 'workbuddy-sites' : (c.bucket ? 's3' : 'remote'),
-  desktopUrl: asset(prefix + '/desktop-setup.exe'),
-  hapUrl: asset(prefix + '/HongHubMovie.hap'),
+  distribution: direct ? (String(c.distribution || '').indexOf('direct') === 0 ? c.distribution : 'direct-funnel') : (SITES ? 'workbuddy-sites' : 's3'),
+  desktopUrl: asset(downloadPrefix + 'desktop-setup.exe'),
+  portableUrl: direct && clientZip ? asset(downloadPrefix + encodeURIComponent(clientZip.file || ('鸿汇影免安装 ' + v + '.zip'))) : null,
+  hapUrl: asset(downloadPrefix + 'HongHubMovie.hap'),
   desktopSha256: desktop.sha256, hapSha256: hap.sha256,
   desktopSize: desktop.size, hapSize: hap.size,
+  portableSha256: clientZip ? clientZip.sha256 : null,
+  portableSize: clientZip ? clientZip.size : 0,
   features: rel.features || null
   // 回滚索引 releases/index.json 属开发端内部资料，不对外发布，故不下发 rollbackUrl
 };
@@ -108,6 +119,29 @@ function getJson(url) {
 }
 
 (async () => {
+  if (DIRECT) {
+    const manUrl = c.baseUrl.replace(/\/+$/, '') + '/remote-manifest.json';
+    const full = await getJson(manUrl);
+    if (!full) finish('prepared-local', '公网清单不可达：' + manUrl);
+    const versionOk = Number(full.versionCode) === Number(code);
+    const shaOk = full.desktopSha256 === desktop.sha256 && full.hapSha256 === hap.sha256;
+    if (!versionOk || !shaOk) {
+      finish('prepared-local', '公网清单仍是上一版（版本' + (versionOk ? '一致' : '不同') +
+        ' / 哈希' + (shaOk ? '一致' : '不同') + '）：检查中枢是否已重启并重新生成 remote-manifest.json');
+    }
+    const probeExe = await head(full.desktopUrl || '');
+    const probeHap = await head(full.hapUrl || '');
+    const probeZip = full.portableUrl ? await head(full.portableUrl) : { code: 0 };
+    const exeOk = probeExe.code === 200 || probeExe.code === 206;
+    const hapOk = probeHap.code === 200 || probeHap.code === 206;
+    const zipOk = !full.portableUrl || probeZip.code === 200 || probeZip.code === 206;
+    if (!exeOk || !hapOk || !zipOk) {
+      finish('prepared-local', '清单可达但成品下载失败：exe HTTP ' + probeExe.code + ' / HAP HTTP ' + probeHap.code +
+        ' / 免安装包 HTTP ' + probeZip.code);
+    }
+    finish('published', 'v' + v + ' / #' + code + ' 公网直连可达（exe 200/206 · HAP 200/206' +
+      (full.portableUrl ? ' · 免安装包 200/206' : '') + ' · 清单版本与 SHA256 均一致）→ ' + c.baseUrl);
+  }
   if (SITES) {
     const probeManifest = await head(asset('remote-manifest.json'));
     // 清单探测：公网站点返回 200，本机镜像站对 Range 返回 206（正常断点续传语义），两者都算可达。

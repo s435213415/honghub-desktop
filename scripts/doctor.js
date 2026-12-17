@@ -144,6 +144,7 @@ const DATA = path.join(ROOT, 'server', 'data');
 let logBytes = 0, big = [];
 if (fs.existsSync(DATA)) for (const f of fs.readdirSync(DATA)) {
   if (!f.endsWith('.jsonl')) continue;
+  if (f === 'vod.jsonl') continue; // 片库数据不是运行日志，不按日志轮转阈值告警
   const s = size(path.join(DATA, f));
   logBytes += s;
   if (s > 5 * 1024 * 1024) big.push(f + ' ' + (s / 1024 / 1024).toFixed(1) + 'MB');

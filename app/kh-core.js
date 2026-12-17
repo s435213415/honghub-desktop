@@ -911,7 +911,8 @@ function khB8Watch(){
 var khHubBase = '';
 (function(){
   /* 设备端（HAP）运维条写的是 khHub，桌面设置页写 kh_hub_url，两个都认，避免“地址填了不生效” */
-  try { khHubBase = String(getStore('kh_hub_url', '') || (function(){ try { return localStorage.getItem('khHub') || ''; } catch (e) { return ''; } })() || '').replace(/\/$/, ''); } catch(e) { khHubBase = ''; }
+  try { khHubBase = String(getStore('kh_hub_url', '') || (function(){ try { return localStorage.getItem('khHub') || ''; } catch (e) { return ''; } })() || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, ''); } catch(e) { khHubBase = ''; }
+  try { if (window.KH_HUB) window.KH_HUB = String(window.KH_HUB).trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, ''); } catch (e) {}
   if(!window.fetch) return;
   var orig = window.fetch.bind(window);
   window.fetch = function(u, o){
@@ -945,7 +946,7 @@ window.khAutoFindHub = function (done) {
   var tried = {}, cands = [];
   function add(u) {
     if (!u) return;
-    u = String(u).replace(/\/+$/, '');
+    u = String(u).trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(u) || tried[u]) return;
     /* 回环一律留到最后一段再试：开发机有 hdc 反向转发时它也能通，
        但真实用户机器上不成立，优先用局域网地址，免得地址被写成 127.0.0.1。 */
@@ -1334,7 +1335,7 @@ function poster(m, kw){
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
     '<div class="card-meta">' + (coverSrc ? '<div class="t">' + highlight(esc(m.title), kw) + '</div>' : '') +
-    '<div class="s">' + m.year + ' · ' + esc(m.category) + ' · ' + esc(m.tags.join(' / ')) + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
+    '<div class="s">' + m.year + ' · ' + esc(m.category) + ((m.tags && m.tags.length) ? ' · ' + esc(m.tags.join(' / ')) : '') + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
   return html;
@@ -1784,6 +1785,59 @@ function khEditionBanner(){
   else return '';
   return '<div style="margin:16px 18px 0;padding:10px 14px;border:1px solid ' + color + ';border-radius:10px;font-size:13px;color:' + color + ';max-width:744px">' + txt + '</div>';
 }
+/* 1.7.158b：首页推荐位挑源。
+   旧版盲取片库第一条 —— 库里第一条若是「清单活、分片死」的源（vN.ppqrrs 的分片域
+   vN.wujintsbf 已被整段淘汰，实测 TCP 通、15s 零字节），用户第一次打开就撞转圈。
+   现在按体检结论挑：首片快、清单不臃肿、分片没换域的优先；已知整批失效的源直接跳过。
+   1.7.158：再加一条 —— /share/<hash> 是采集站的分享页（HTML），不是媒体文件，
+   播放器一加载就 MEDIA_ERR_SRC_NOT_SUPPORTED（实测「超正的我们」）。这类也不进首屏。 */
+var KH_DEAD_SRC = /ppqrrs\.com|maowushi\.com|wujintsbf\.com/i;
+var KH_SHARE_SRC = /\/share\/[^/?#]+/i;
+function khPlayable(u){ return !!u && !/\/share\//i.test(u); }
+function khSrcUrlOf(m){
+  try{
+    if(!m) return '';
+    if(m.sources && m.sources.length){
+      for(var k = 0; k < m.sources.length; k++){
+        var su = String((m.sources[k] || {}).url || '');
+        if(khPlayable(su)) return su;
+      }
+      return String((m.sources[0] || {}).url || '');
+    }
+    if(m.urls && m.urls.length){
+      for(var j = 0; j < m.urls.length; j++){
+        var uu = String(m.urls[j] || '');
+        if(khPlayable(uu)) return uu;
+      }
+      return String(m.urls[0] || '');
+    }
+    if(m.url) return String(m.url);
+    if(typeof currentSources === 'function'){ var s = currentSources(m) || []; if(s.length) return String(s[0].url || ''); }
+  }catch(e){}
+  return '';
+}
+function khPickHero(list){
+  if(!list || !list.length) return null;
+  var n = Math.min(list.length, 200);
+  var best = null, bestScore = -1e9;
+  for(var i = 0; i < n; i++){
+    var m = list[i];
+    if(!m) continue;
+    var u = khSrcUrlOf(m);
+    if(u && KH_DEAD_SRC.test(u)) continue;          /* 已知整批失效的源不进首屏 */
+    if(u && KH_SHARE_SRC.test(u)) continue;         /* 只剩分享页的条目也不进首屏 */
+    var s = 0;
+    if(m.heavy) s -= 4;                              /* 清单 >200KB / >2000 片，首解析要 8 秒 */
+    if(m.hostDiff) s -= 2;                           /* 分片与清单换域，风险高 */
+    if(typeof m.fragMs === 'number'){
+      s += 3;
+      if(m.fragMs <= 2500) s += 2; else if(m.fragMs > 8000) s -= 3;
+    }
+    if(i === 0) s += 1;                              /* 原有排序仍给一点权重 */
+    if(s > bestScore){ bestScore = s; best = m; }
+  }
+  return best || list[0];
+}
 function render(){
   state.renderCount++;
   state.renderPending = 0;
@@ -1803,7 +1857,7 @@ function render(){
   } else if(state.view === 'home'){
     var allM = allMovies();
     if(allM.length){
-      var hero = allM[0];
+      var hero = khPickHero(allM) || allM[0];
       html += '<div class="hero"><div class="hero-inner">' +
         '<div class="hero-tag">今日推荐 · 点击即播</div>' +
         '<h1>' + esc(hero.title) + '</h1>' +
@@ -2460,7 +2514,7 @@ function render(){
       '<div id="whSrcOut" style="margin-top:12px"></div></div>';
   } else if(state.view === 'resources'){
     var own = getRes();
-    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / 300</span></div>' +
+    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0) ? RES_MAX : 300) + '</span></div>' +
       '<div class="sitebox"><h3>' + (state.resEdit >= 0 ? '编辑影视资源' : '添加影视资源') + '</h3>' +
       '<p>按电影 / 动画 / 短剧等分类配置自有片源，填 1~3 路视频直链（mp4 / m3u8），保存后立即出现在首页、分类、搜索与收藏。' +
       '应用不内置任何本地视频文件，也不预置样片；片源全部由你自己添加，商用请使用已获授权的媒资。</p>' +
@@ -2609,10 +2663,20 @@ if(MOVIES.length){
       '<div class="sitetools">' +
       '<button class="qbtn" id="khBootRefresh">⟳ 重新自检</button>' +
       '<button class="qbtn" id="khBootCopy">📋 复制自检结果</button>' +
-      '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
+      /* 软渲染开关只对 Windows 桌面版有意义（写 soft-gpu.flag），开鸿端隐藏，免留死键 */
+      (function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })()
+        ? '' : '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
       '</div>' +
-      '<p class="platnote">软渲染开关改完要重启才生效。只在画面花屏、黑屏、白屏时打开；正常机器开着会更吃 CPU。</p>' +
-      '<p class="platnote">首次运行如果弹出蓝色窗口「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」即可。这是未签名软件的正常提示，不是病毒。若双击完全没反应、也不弹任何窗口，多半是公司电脑的软件管控（AppLocker / 软件限制策略）拦了，需要 IT 加白名单。</p></div>' +
+      /* 1.7.158：平台裁剪。开鸿商店版上写着「Windows 已保护你的电脑」「soft-gpu.flag 软渲染」纯属误导，
+         客户会照着找蓝色窗口。ArkWeb/OpenHarmony/Kaihong UA 视为设备端，只保留设备端真正用得到的说明。 */
+      (function(){
+        var isHap = (function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })();
+        if(isHap){
+          return '<p class="platnote">开鸿版由系统「应用中心」统一安装与更新：装不上先看设置里的可用存储空间；启动没反应时到 设置 → 应用 → 鸿汇影 → 存储 清理缓存后重进。设备端没有 SmartScreen 之类的蓝色拦截窗口，也不需要 soft-gpu.flag 文件。</p></div>';
+        }
+        return '<p class="platnote">软渲染开关改完要重启才生效。只在画面花屏、黑屏、白屏时打开；正常机器开着会更吃 CPU。</p>' +
+          '<p class="platnote">首次运行如果弹出蓝色窗口「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」即可。这是未签名软件的正常提示，不是病毒。若双击完全没反应、也不弹任何窗口，多半是公司电脑的软件管控（AppLocker / 软件限制策略）拦了，需要 IT 加白名单。</p></div>';
+      })() +
       '<div class="sitebox" id="setBak"><h3>备份与恢复</h3>' +
       '<p>备份包含收藏 / 稍后看 / 历史 / 进度 / 追剧 / 自建站点 / 影视仓 / 自建直播 / 场景 / 远程配置 / 设置项。' +
       '加密包（.khbak）用 PBKDF2-SHA256 + AES-256-GCM 保护，密码只在本机内存里用，不写进文件，忘了无法找回。</p>' +

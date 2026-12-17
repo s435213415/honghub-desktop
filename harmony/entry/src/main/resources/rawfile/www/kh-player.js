@@ -131,6 +131,8 @@ function openPlayer(m, startIndex){
   state.retryPos = 0; state.retryPosId = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
+  state.lastFailKind = '';
+  state.lastFailDetail = '';
   state.playStats = { startMs: Date.now(), firstFrameMs: 0, buffering: 0, downgrades: 0, sourceSwitches: 0 };
   state.seekDragging = false;
   /* 换片/换集：弱网提示条与全屏控制条状态都归零，避免上一部的「已关掉」带到这一部 */
@@ -252,6 +254,8 @@ function khSelectEp(i){
   state.failedSrc = {};
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
+  state.lastFailKind = '';
+  state.lastFailDetail = '';
   try{ els.video.pause(); }catch(e){}
   /* 换集后从头播：先清掉该片的旧进度，避免恢复成上一集的时间点 */
   try{ var p = getProgress(); delete p[m.id]; setStore('kh_prog', p); }catch(e2){}
@@ -613,7 +617,7 @@ function setupHls(url, startPos){
     ensureHlsLib(function(ok){
       if(!alive()) return;
       if(ok && window.Hls && window.Hls.isSupported()) startHls(url, startPos);
-      else { els.msg.textContent = 'HLS 组件不可用，已切换其他片源'; nextSource(); }
+      else { khMarkFail('hls-lib', 'hls.js 不可用'); els.msg.textContent = 'HLS 组件不可用，已切换其他片源'; nextSource(); }
     });
   };
   /* 本机记忆：原生 HLS 通道实测解不了 / 计时停摆过，后续直接走随包 hls.js，
@@ -716,10 +720,22 @@ function khPlayerProfile(){
     var memTier = mem <= 1 ? 'tiny' : (mem <= 2 ? 'low' : (mem <= 4 ? 'medium' : 'high'));
     var tier = (cores <= 2 || mem <= 1 || small) ? 'low' : ((cores <= 4 || mem <= 4 || arm) ? 'medium' : 'high');
     var isWin = /Windows NT/i.test(ua);
-    /* 判不出位数时分开处理：Windows 上落 ia32 是合理的（32 位 UA 本来就不带 Win64），
-       开鸿 ArkWeb / Android 的 UA 里根本没有位数，写 unknown 才对。
-       以前统一写 ia32-or-unknown，服务端把 1366×685 的 x86_64 开鸿 PC 记成了 32 位。 */
-    var arch = arm ? 'arm64' : (/\bWin64|x64|x86_64|WOW64/i.test(ua) ? 'x64' : (isWin ? 'ia32' : 'unknown'));
+    /* 1.7.158（#60）：架构优先取原生注入的真值（HAP 侧 deviceInfo.abi → __KH_OS / __KH_CAPS），
+       ArkWeb 的 UA 里没有位数，只靠 UA 会把 x86_64 的开鸿 PC 记成 unknown。
+       UA 只作为桌面端 / 浏览器预览的兜底。 */
+    var nativeAbi = '';
+    try{
+      nativeAbi = String((window.__KH_OS && window.__KH_OS.abi) || (window.__KH_CAPS && window.__KH_CAPS.abi) ||
+        (window.KH_DEVICE && window.KH_DEVICE.abi) || '');
+    }catch(e){ nativeAbi = ''; }
+    var arch;
+    var abiFirst = String(nativeAbi || '').split(/[,\s]+/)[0];
+    if(/^arm/i.test(abiFirst)) arch = 'arm64';
+    else if(/x86_64|x64/i.test(abiFirst)) arch = 'x64';
+    else if(/x86|ia32/i.test(abiFirst)) arch = 'ia32';
+    else if(arm) arch = 'arm64';
+    else if(/\bWin64|x64|x86_64|WOW64/i.test(ua)) arch = 'x64';
+    else arch = isWin ? 'ia32' : 'unknown';
     return { arch: arch,
       cores: cores, mem: mem, memTier: memTier, tier: tier, weak: memTier !== 'high', os: ua };
   }catch(e){ return { arch:'unknown', cores:4, mem:4, memTier:'medium', tier:'medium', weak:true, os:'' }; }
@@ -848,6 +864,7 @@ function startHls(url, startPos){
             {code: 'HEVC', url: (typeof url === 'string' ? url : '')});
         }catch(e0){}
         toast('该片是 H.265 编码，本机解码不支持，已自动换下一路');
+        khMarkFail('hevc', vc);
         destroyHls(); nextSource(); return;
       }
     }catch(e1){}
@@ -879,15 +896,26 @@ function startHls(url, startPos){
        旧逻辑把它当"卡顿"降档重试，最后甩一句「解码吃力」，把人误判成设备性能不足。
        这里直接按加密处理并换下一路，措辞也不再提"本机解码"。 */
     var _detStr = String(data.details || '');
-    if(/keyLoad|keySystem|fragmentParsing|decrypt/i.test(_detStr)){
+    /* 真正不支持的是 DRM（keySystem）和密钥解不开（decrypt）；普通 HLS AES-128 的 keyLoadError
+       多半是 key 地址瞬时超时/403，属于网络问题，旧版把它一刀切当「加密不支持」直接换路，
+       单源片源就会秒失败（2026-12-16 开发端 res_fei0na 的 E-UNKNOWN 现场）。 */
+    if(/keySystem|decrypt/i.test(_detStr)){
       try{
         if(window.__khIssue) window.__khIssue('播放', '加密片源不可播 · ' + _detStr,
           {code: _detStr, url: (typeof url === 'string' ? url : '')});
       }catch(e){}
-      toast('该片源是加密视频（AES-128 / DRM），本机不支持解密，已自动换下一路');
+      toast('该片源是加密视频（DRM / 密钥不兼容），本机不支持解密，已自动换下一路');
+      khMarkFail('encrypted', _detStr);
+      destroyHls(); nextSource(); return;
+    }
+    var _isKeyLoad = /keyLoad/i.test(_detStr);
+    if(/fragmentParsing/i.test(_detStr) && !_isKeyLoad){
+      khMarkFail('hls-parse', _detStr);
+      toast('片源分片解析失败，已自动换下一路');
       destroyHls(); nextSource(); return;
     }
     try{ state.lastHlsErr = String(data.type || ''); }catch(e){}
+    khMarkFail(_isKeyLoad ? 'keyLoad' : String(data.type || 'otherError'), String(data.details || data.type || ''));
     /* 上报告警上下文：错误类型 / 详情 / 码率档位 / 缓冲余量，排障比单条文案有用得多 */
     try{
       if(window.__khIssue){
@@ -898,7 +926,7 @@ function startHls(url, startPos){
       }
     }catch(e){}
     // 网络 / 解码错误先自动降档恢复，不立刻换台；连续失败才切备用源
-    if(state.stalls < 2 && (data.type === window.Hls.ErrorTypes.NETWORK_ERROR || data.type === window.Hls.ErrorTypes.MEDIA_ERROR)){
+    if(state.stalls < 2 && (_isKeyLoad || data.type === window.Hls.ErrorTypes.NETWORK_ERROR || data.type === window.Hls.ErrorTypes.MEDIA_ERROR)){
       state.stalls++;
       try {
         if(data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else hls.startLoad();
@@ -943,7 +971,7 @@ function startHls(url, startPos){
         khNotifyAutoDown();
       }
     }catch(e){}
-    if(state.stalls >= khLiveStallLimit()){ destroyHls(); nextSource(true); }
+    if(state.stalls >= khLiveStallLimit()){ khMarkFail('slow', 'stall'); destroyHls(); nextSource(true); }
   };
   state.hlsStallHandler = onStall;
   try {
@@ -1140,6 +1168,7 @@ function khFreezeFire(kind){
   var _srcs = [];
   try{ _srcs = currentSources(state.movie) || []; }catch(e){}
   if(state.srcIndex + 1 >= _srcs.length){ loadSource(state.srcIndex, true); return; }
+  khMarkFail('freeze', kind);
   nextSource(true);
 }
 function khClearFreezeWatch(){
@@ -1221,6 +1250,16 @@ function armWatchdog(s){
 }
 /* 失败原因分级：把「全部片源暂不可用」拆成可行动的错误码提示。
    依据：MediaError.code / navigator.onLine / 看门狗超时次数 / 最近一次 HLS fatal 类型 */
+/* 失败类别跨换源保留：旧版 HEVC/加密/HLS 组件不可用/冻结这几条主动 nextSource 的路径
+   不写任何错误码，最后一路跳完就落到 code=0 的 E-UNKNOWN，现场信息全丢。
+   每路失败前先记下「为什么判死」，最终面板和播放事件日志直接给出可行动原因。 */
+function khMarkFail(kind, detail){
+  try{
+    state.lastFailKind = String(kind || '');
+    state.lastFailDetail = String(detail || '').slice(0, 160);
+    if(kind === 'networkError' || kind === 'mediaError' || kind === 'otherError') state.lastHlsErr = kind;
+  }catch(e){}
+}
 function failReasonText(){
   var v = els.video;
   var code = state.lastVideoErr || (v && v.error ? v.error.code : 0);
@@ -1235,6 +1274,8 @@ function failReasonText(){
                 !(state.lastNetOkAt && (Date.now() - state.lastNetOkAt < 30000)) &&
                 !(state.lastFrameAt && (Date.now() - state.lastFrameAt < 30000));
   var r = '';
+  var fk = String(state.lastFailKind || '');
+  var fd = String(state.lastFailDetail || '');
   /* 2026-12-02：以前 offline 排最前，设备端没连外网时任何失败都写成 E-OFFLINE，
      连本机坏文件（code 4 MEDIA_ERR_SRC_NOT_SUPPORTED）也被标成「离线」，误导排查。
      改为先按错误码判，只有网络类失败（code 0/2）或无其它线索时才落到 E-OFFLINE；
@@ -1243,8 +1284,16 @@ function failReasonText(){
   else if(code === 4) r = 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换台并等中枢换源';
   else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
   else if(code === 2) r = offline ? 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试' : 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
-  else if(state.lastHlsErr === 'networkError') r = 'E-HLS-NET · 直播分片拉取失败：源站不稳定，点重试或换台';
-  else if(state.lastHlsErr === 'mediaError') r = 'E-HLS-MEDIA · 分片解码异常：点重试自动降档恢复';
+  else if(fk === 'hevc') r = 'E-HEVC · 片源是 H.265 编码，本机硬件解码不支持：已试过其他线路仍失败，请换台或换低清线路' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'keyLoad') r = 'E-KEY · 片源密钥拉取失败（key 地址超时 / 被源站拒绝）：点重试，通常能恢复' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'hls-parse') r = 'E-HLS-PARSE · 片源分片解析失败（清单或分片异常）：已自动换源仍失败，请换台' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'encrypted') r = 'E-ENCRYPT · 片源是 DRM / 密钥不兼容的加密视频，本机不支持解密：请换台或等中枢换源' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'hls-lib') r = 'E-HLS-LIB · HLS 播放组件加载失败：多为基础资源损坏或被拦截，重开客户端或重试';
+  else if(fk === 'freeze') r = 'E-FREEZE · 线路卡死（画面长时间无进展）：已自动换源仍失败，点重试或换台';
+  else if(fk === 'slow') r = 'E-SLOW · 片源太慢（缓冲一直供不上）：点重试，通常能接着播；反复这样的话就换台';
+  else if(fk === 'networkError' || state.lastHlsErr === 'networkError') r = 'E-HLS-NET · 直播分片拉取失败：源站不稳定，点重试或换台' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'mediaError' || state.lastHlsErr === 'mediaError') r = 'E-HLS-MEDIA · 分片解码异常：点重试自动降档恢复' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'otherError' || state.lastHlsErr === 'otherError') r = 'E-HLS-OTHER · 播放器内部异常：点重试或换台' + (fd ? '（' + fd + '）' : '');
   else if(state.watchdogFired > 0) r = 'E-TIMEOUT · 全部线路加载超时：网络慢或源站限速，点重试，或稍后再看';
   /* 2026-12-16：明确「慢」而不是「坏」——这类源点重试往往就能播，别再让人以为片子废了 */
   else if(state.stalls > 0) r = 'E-SLOW · 片源太慢（缓冲一直供不上）：点重试，通常能接着播；反复这样的话就换台';
@@ -1266,6 +1315,8 @@ function khPlayLog(code, reason, v){
     if(arr.length && (now - (arr[0].at || 0) < 5000) && arr[0].reason === reason) return;
     arr.unshift({
       at: now, code: (code || 0), reason: reason,
+      kind: state.lastFailKind || '',
+      detail: state.lastFailDetail || '',
       src: String(src).slice(0, 240),
       hls: state.lastHlsErr || '',
       watchdog: state.watchdogFired || 0,
@@ -1412,6 +1463,8 @@ function khSwitchAltSource(){
   state.stalls = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
+  state.lastFailKind = '';
+  state.lastFailDetail = '';
   state.watchdogFired = 0;
   toast('切换到另一个源：' + srcs[next].label);
   loadSource(next);
@@ -1424,6 +1477,8 @@ function retryAllSources(){
   state.stalls = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
+  state.lastFailKind = '';
+  state.lastFailDetail = '';
   state.watchdogFired = 0;
   toast('重新尝试全部线路…');
   loadSource(0);

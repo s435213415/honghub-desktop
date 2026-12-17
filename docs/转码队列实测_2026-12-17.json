@@ -1,0 +1,214 @@
+{
+  "date": "2026-12-17",
+  "runs": {
+    "windows": {
+      "summary": {
+        "skipped": 6,
+        "done": 3
+      },
+      "jobs": [
+        {
+          "file": "av1_opus.webm",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_baseline.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_high.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.mkv",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.ts",
+          "decision": "remux",
+          "status": "done",
+          "attempts": 1,
+          "output": "h264_main_remux.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "hevc_main.mp4",
+          "decision": "transcode",
+          "status": "done",
+          "attempts": 1,
+          "output": "hevc_main_h264.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "mpeg4_mp3.avi",
+          "decision": "transcode",
+          "status": "done",
+          "attempts": 1,
+          "output": "mpeg4_mp3_h264.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "vp9_opus.webm",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        }
+      ]
+    },
+    "kaihong": {
+      "summary": {
+        "done": 4,
+        "skipped": 5
+      },
+      "jobs": [
+        {
+          "file": "av1_opus.webm",
+          "decision": "transcode",
+          "status": "done",
+          "attempts": 1,
+          "output": "av1_opus_h264.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "h264_baseline.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_high.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.mkv",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.mp4",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        },
+        {
+          "file": "h264_main.ts",
+          "decision": "remux",
+          "status": "done",
+          "attempts": 1,
+          "output": "h264_main_remux.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "hevc_main.mp4",
+          "decision": "transcode",
+          "status": "done",
+          "attempts": 1,
+          "output": "hevc_main_h264.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "mpeg4_mp3.avi",
+          "decision": "transcode",
+          "status": "done",
+          "attempts": 1,
+          "output": "mpeg4_mp3_h264.mp4",
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "size": "160x90",
+            "acodec": "aac"
+          }
+        },
+        {
+          "file": "vp9_opus.webm",
+          "decision": "playable",
+          "status": "skipped",
+          "attempts": 0,
+          "output": null,
+          "outputProbe": null
+        }
+      ]
+    }
+  }
+}

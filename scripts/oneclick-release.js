@@ -118,6 +118,10 @@ if (!SKIP_HAP) {
 /* 客户版 Setup 到 5/8 才生成，build-exe 内的 5.6/6 归档会读到上一版客户指纹而失败；
    归档由下面的 5.2/8（客户包定型后）补做，这里显式让位。 */
 step('4/8 桌面端出包（含内置 HAP / 清单）', process.execPath, [path.join(__dirname, 'build-exe.js'), '--no-bump', '--skip-zip'], false, false, { KH_SKIP_EARLY_ARCHIVE: '1' });
+/* 4.1/8：build-exe 带 --skip-zip 时不会产开发端免安装包；后面 5/8 会把 win-unpacked 净化成客户版，
+   所以必须趁现在（开发端 win-unpacked 还在）立刻打「鸿汇影免安装 <ver>（开发端）.zip」。
+   否则桌面「更新开发端」与热同步都找不到本版 zip，开发端会卡在旧版。 */
+step('4.1/8 开发端免安装包（更新开发端 / 热同步用）', process.execPath, [path.join(__dirname, 'pack-dev-zip.js'), '--force']);
 if (!NO_CLIENT) {
   step('5/8 客户版 Setup（剥离 /admin 运维入口）', process.execPath, [path.join(__dirname, 'build-client-exe.js')]);
   /* 5.1/8 arm64 客户包：只有 build-archs 已产出 win-arm64-unpacked 时才补，
@@ -198,6 +202,8 @@ if (!KH_PROJECT) {
    这里统一收进 鸿汇影项目\交付\（当前版本平铺 / 旧版本进历史版本 / 开发端单独归拢），
    桌面只留入口。失败只告警，不影响已发出去的包。 */
 step('8.3/8 交付收拢（桌面不再堆版本夹）', process.execPath, [path.join(__dirname, 'tidy-delivery.js')], false, true);
+/* 8.4/8：本机开发端固定目录热同步。开发端开着时脚本会登记 pending 并以 2 退出，属正常，故设软步骤。 */
+step('8.4/8 开发端固定目录热同步（运行中登记待生效）', process.execPath, [path.join(__dirname, 'sync-dev-hotdir.js')], false, true);
 
 say('=== 鸿汇影一键流水线 ' + new Date().toLocaleString('zh-CN') + ' ===');
 say('工程：' + ROOT);

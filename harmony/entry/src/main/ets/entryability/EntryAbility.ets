@@ -2,11 +2,13 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
+import display from '@ohos.display';
 import hilog from '@ohos.hilog';
 import deviceInfo from '@ohos.deviceInfo';
 import bundleManager from '@ohos.bundle.bundleManager';
 import { KhBridgeStore } from '../common/KhBridgeStore';
 import { KhDiag } from '../common/KhDiag';
+import { KhHwDec } from '../common/KhHwDec';
 
 /* 窗口管理桥（原生侧）
    1) 全屏：布局铺满 + 隐藏状态栏/导航栏，安全区由 avoidAreaChange 实时推给网页
@@ -63,6 +65,24 @@ export default class EntryAbility extends UIAbility {
         return;
       }
     });
+    /* 1.7.158（#62）：桌面形态下窗口最小化不会再走 onBackground（窗口化应用切到别的窗口
+       仍算前台），只能靠窗口阶段事件。HIDDEN = 最小化 / 被隐藏，这时才暂停；
+       INACTIVE 只代表失去焦点（点一下别的窗口），暂停会误伤，不处理。 */
+    try {
+      windowStage.on('windowStageEvent', (ev: window.WindowStageEventType) => {
+        try {
+          if (ev === window.WindowStageEventType.HIDDEN) {
+            this.context.eventHub.emit('khPageState', 'background');
+            hilog.info(0x0000, 'HongHub', '%{public}s', 'windowStageEvent HIDDEN → 通知页面暂停');
+          } else if (ev === window.WindowStageEventType.SHOWN || ev === window.WindowStageEventType.ACTIVE) {
+            this.context.eventHub.emit('khPageState', 'foreground');
+          }
+        } catch (e) {
+        }
+      });
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'windowStageEvent unavailable: %{public}s', JSON.stringify(e));
+    }
     let caps: Record<string, string> = {
       'sdk': String(deviceInfo.sdkApiVersion || 0),
       'osVersion': String(deviceInfo.distributionOSVersion || ''),
@@ -146,6 +166,29 @@ export default class EntryAbility extends UIAbility {
       hilog.warn(0x0000, 'HongHub', 'window bridge init failed: %{public}s', JSON.stringify(e));
     }
     // 能力表最后推：页面无论早晚打开都能拿到同一份
+    /* 1.7.158（#60/#63）：架构、显示参数、解码档一次性推全。
+       以前页面只能靠 UA 猜架构（开鸿 UA 不带位数 → 记成 unknown），
+       屏幕也只能拿 window.innerWidth（1366×685 是扣掉标题栏后的窗口，不是屏幕）。 */
+    try {
+      caps['abi'] = String(deviceInfo.abiList || '');
+      caps['osBuild'] = String(deviceInfo.displayVersion || deviceInfo.osFullName || '');
+      caps['apiReal'] = String(deviceInfo.sdkApiVersion || 0);
+    } catch (e) {
+    }
+    try {
+      let disp = display.getDefaultDisplaySync();
+      caps['screenW'] = String(disp.width || 0);
+      caps['screenH'] = String(disp.height || 0);
+      caps['density'] = String(disp.densityPixels || 0);
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'display caps unavailable: %{public}s', JSON.stringify(e));
+    }
+    try {
+      let hw: Record<string, string> = JSON.parse(KhHwDec.probe()) as Record<string, string>;
+      caps['decode'] = String(hw['verdict'] || 'unknown');
+      caps['decodeWhy'] = String(hw['reason'] || '').slice(0, 60);
+    } catch (e) {
+    }
     this.capsJson = JSON.stringify(caps);
     try {
       this.context.eventHub.emit('khCaps', this.capsJson);
@@ -168,12 +211,23 @@ export default class EntryAbility extends UIAbility {
       KhDiag.setPhase('foreground');
     } catch (e) {
     }
+    /* 1.7.158（#62）：回前台通知页面，页面据此决定要不要恢复播放 */
+    try {
+      this.context.eventHub.emit('khPageState', 'foreground');
+    } catch (e) {
+    }
   }
 
   onBackground(): void {
     /* 记成后台：系统回收后台进程属正常调度，下次启动不会误报"上次非正常退出" */
     try {
       KhDiag.setPhase('background');
+    } catch (e) {
+    }
+    /* 1.7.158（#62）：切后台立刻让页面暂停播放并停分片加载，
+       以前只记 phase，最小化后仍在拉流耗流量。 */
+    try {
+      this.context.eventHub.emit('khPageState', 'background');
     } catch (e) {
     }
   }

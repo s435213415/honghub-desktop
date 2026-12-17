@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-17",
+  "sample": {
+    "size": "160x90",
+    "duration": "2s",
+    "fps": 10
+  },
+  "windowsChromium": [
+    {
+      "file": "av1_opus.webm",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_baseline.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_high.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.mkv",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.ts",
+      "decodedVideo": false,
+      "containerOpened": false,
+      "playedSec": 0,
+      "width": 0,
+      "height": 0,
+      "error": "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed",
+      "verdict": "容器/解码不支持（无法打开）"
+    },
+    {
+      "file": "hevc_main.mp4",
+      "decodedVideo": false,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 0,
+      "height": 0,
+      "error": null,
+      "verdict": "有声无画（视频轨不可解码）"
+    },
+    {
+      "file": "mpeg4_mp3.avi",
+      "decodedVideo": false,
+      "containerOpened": false,
+      "playedSec": 0,
+      "width": 0,
+      "height": 0,
+      "error": "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed",
+      "verdict": "容器/解码不支持（无法打开）"
+    },
+    {
+      "file": "vp9_opus.webm",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.66,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    }
+  ],
+  "kaihongBrowser": [
+    {
+      "file": "av1_opus.webm",
+      "decodedVideo": false,
+      "containerOpened": true,
+      "playedSec": 0.7,
+      "width": 0,
+      "height": 0,
+      "error": null,
+      "verdict": "有声无画（视频轨不可解码）"
+    },
+    {
+      "file": "h264_baseline.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.7,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_high.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.75,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.mkv",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.72,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.mp4",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.75,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    },
+    {
+      "file": "h264_main.ts",
+      "decodedVideo": false,
+      "containerOpened": false,
+      "playedSec": 0,
+      "width": 0,
+      "height": 0,
+      "error": "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed",
+      "verdict": "容器/解码不支持（无法打开）"
+    },
+    {
+      "file": "hevc_main.mp4",
+      "decodedVideo": false,
+      "containerOpened": true,
+      "playedSec": 0.72,
+      "width": 0,
+      "height": 0,
+      "error": null,
+      "verdict": "有声无画（视频轨不可解码）"
+    },
+    {
+      "file": "mpeg4_mp3.avi",
+      "decodedVideo": false,
+      "containerOpened": false,
+      "playedSec": 0,
+      "width": 0,
+      "height": 0,
+      "error": "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed",
+      "verdict": "容器/解码不支持（无法打开）"
+    },
+    {
+      "file": "vp9_opus.webm",
+      "decodedVideo": true,
+      "containerOpened": true,
+      "playedSec": 0.7,
+      "width": 160,
+      "height": 90,
+      "error": null,
+      "verdict": "可播"
+    }
+  ]
+}

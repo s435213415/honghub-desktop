@@ -12,7 +12,8 @@ const crypto = require('crypto');
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
 const MAX = 0;   /* 0 = 不设上限。老 /vod-config.json 快照另见 LEGACY_SNAPSHOT_CAP，按需分页走 query() */
-const LEGACY_SNAPSHOT_CAP = 3000;  /* 整包快照只给老客户端/离线缓存兜底用；完整片库走 /vod-page.json 分页 */
+const LEGACY_SNAPSHOT_CAP = 5000;  /* 整包快照只给老客户端/离线缓存兜底用；完整片库走 /vod-page.json 分页。
+   1.7.158：片库已到 3154 部，3000 上限会把新增的 154 部卡在服务端，设备端计数永久对不上（实测 2786 vs 3154）。 */
 const CATS = ['电影', '动画', '短剧', '剧集', '纪录片', '综艺'];
 /* 1.7.155 资源类型：视频直链（m3u8/mp4）+ 入口型（web 网页 / pan 网盘 / magnet 磁力 / embed 网页嵌） */
 const FORMATS = ['m3u8', 'mp4', 'web', 'pan', 'magnet', 'embed'];
@@ -35,6 +36,9 @@ function normFormat(raw, urls) {
 }
 
 function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; }
+function titleKey(title) {
+  return String(title == null ? '' : title).toLowerCase().replace(/[\s·:：\-—_()（）【】\[\]《》]/g, '');
+}
 
 /* 一条记录的合法形态：{ id, title, category, subtitle, urls[1..3], eps?, note, enabled }
    urls 只收 http/https，且去掉重复；title 去首尾空格并裁到 60 字。
@@ -145,6 +149,10 @@ function toResource(x) {
   if (epsN > 1) r.epsN = epsN;
   if (x.cover) r.cover = x.cover;
   if (x.rating) r.rating = x.rating;
+  /* 1.7.158：把真实标签/主演带出去。此前前端拿到的是 makeRes 的默认值 ['自建']，
+     结果 3154 条中枢片全被标成「自建」，分类页标签筛选只剩一个值、点了也不过滤。 */
+  if (Array.isArray(x.tags) && x.tags.length) r.tags = x.tags.slice(0, 4).map((t) => String(t).slice(0, 12));
+  if (x.cast) r.cast = String(x.cast).slice(0, 60);
   return r;
 }
 
@@ -183,9 +191,11 @@ function yearOf(x) {
 }
 function matchYear(y, key) {
   if (!key || key === '全部') return true;
+  /* 1.7.158 修复：「2010 以前」也含 "2010"，必须排在 2010–2019 之前判定，
+     否则永远落进 2010–2019 分支（实测 96 部被错报成 294 部）。 */
+  if (key.indexOf('以前') >= 0) return y > 0 && y < 2010;
   if (key.indexOf('2020') >= 0) return y >= 2020;
   if (key.indexOf('2010') >= 0) return y >= 2010 && y <= 2019;
-  if (key.indexOf('以前') >= 0) return y > 0 && y < 2010;
   return true;
 }
 
@@ -364,12 +374,29 @@ function updatesFor(titles) {
   return { ok: true, now: Date.now(), updates: out, total: Object.keys(src).length };
 }
 
-/* 批量导入：按 title + 首源去重（同一条重复导入只更新，不重复计数）；1.7.152 起不再按 MAX 截断 */
+/* 同一部片的多来源合并：URL 最多留 3 路，分集取更全的一份，封面评分补空 */
+function mergeInto(existing, incoming) {
+  const urls = (existing.urls || []).slice();
+  (incoming.urls || []).forEach((u) => { if (urls.indexOf(u) < 0 && urls.length < 3) urls.push(u); });
+  existing.urls = urls;
+  const oldEps = Array.isArray(existing.eps) ? existing.eps.length : 0;
+  const newEps = Array.isArray(incoming.eps) ? incoming.eps.length : 0;
+  if (newEps > oldEps) existing.eps = incoming.eps;
+  if (!existing.cover && incoming.cover) existing.cover = incoming.cover;
+  if (!existing.rating && incoming.rating) existing.rating = incoming.rating;
+  if ((!existing.subtitle || !String(existing.subtitle).trim()) && incoming.subtitle) existing.subtitle = incoming.subtitle;
+  if (!existing.note && incoming.note) existing.note = incoming.note;
+  return existing;
+}
+
+/* 批量导入：按 title 归并（同片不同站只更新、不新增）；id 相同直接覆盖更新。
+   1.7.152 起不再按 MAX 截断；2026-12-17 起同名片源合并多路地址，避免片库里同一部剧重复出现。 */
 function addMany(list) {
   if (!Array.isArray(list)) throw bad('items 必须是数组');
   const items = readAll();
   const idx = new Map();
-  items.forEach((x, i) => idx.set(x.id, i));
+  const byTitle = new Map();
+  items.forEach((x, i) => { idx.set(x.id, i); const k = titleKey(x.title); if (k && !byTitle.has(k)) byTitle.set(k, i); });
   let added = 0, updated = 0, rejected = 0;
   const errors = [];
   const updEvents = [];
@@ -388,14 +415,36 @@ function addMany(list) {
       items[idx.get(it.id)] = it;
       updated++;
     } else {
-      idx.set(it.id, items.length);
-      items.push(it);
-      added++;
+      const tk = titleKey(it.title);
+      if (tk && byTitle.has(tk)) {
+        mergeInto(items[byTitle.get(tk)], it);
+        updated++;
+      } else {
+        if (tk) byTitle.set(tk, items.length);
+        idx.set(it.id, items.length);
+        items.push(it);
+        added++;
+      }
     }
   }
   writeAll(items);
   try { recordUpdates(updEvents); } catch (e) { /* 更新提醒失败不影响导入 */ }
   return { ok: true, added, updated, rejected, errors, count: items.length, epsUpdates: updEvents.length };
+}
+
+/* 一次性整理历史重复：同名只留最早一条，多路地址/分集合并进去 */
+function dedupeByTitle() {
+  const items = readAll();
+  const before = items.length;
+  const out = [];
+  const map = new Map();
+  for (const x of items) {
+    const k = titleKey(x.title) || x.id;
+    if (map.has(k)) mergeInto(out[map.get(k)], x);
+    else { map.set(k, out.length); out.push(x); }
+  }
+  if (out.length !== before) writeAll(out);
+  return { ok: true, before, after: out.length, removed: before - out.length };
 }
 
 function removeIds(ids) {
@@ -428,4 +477,4 @@ function itemById(id) {
   return it;
 }
 
-module.exports = { snapshot, query, addMany, removeIds, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE };
+module.exports = { snapshot, query, addMany, removeIds, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE };

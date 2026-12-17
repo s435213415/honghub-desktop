@@ -205,6 +205,157 @@ async function mapLimit(list, limit, fn) {
   return out;
 }
 
+/* ---------------- 1.7.158：首片实测 ----------------
+   清单 200 只说明 m3u8 文件能拿到，不代表能播：很多源"清单秒回、首个分片拉不动"，
+   设备上表现为 hls.js 报 E-UNKNOWN / 反复换台（实测 10 秒只下到 1 片）。
+   这里对可达的线路再走一步：拉清单 → 取第一个分片 → Range 拉 64 KB，
+   把"首片首字节耗时 / 是否真拿到数据"记成 fragMs / fragOk，供选源打分用。
+   只报事实：拿不到就记 false，不猜。 */
+function fetchTextOnce(url, ms, maxBytes) {
+  return new Promise(function (resolve) {
+    let done = false, started = now();
+    const finish = function (r) { if (done) return; done = true; resolve(r); };
+    let req;
+    try {
+      const mod = String(url).indexOf('https:') === 0 ? https : http;
+      req = mod.get(url, {
+        timeout: ms,
+        rejectUnauthorized: false,
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': '*/*', 'Accept-Encoding': 'identity' }
+      }, function (res) {
+        const code = res.statusCode || 0;
+        if (code >= 300 && code < 400 && res.headers.location) {
+          res.resume();
+          let next;
+          try { next = new URL(res.headers.location, url).toString(); } catch (e) { return finish({ code: code, err: 'bad-redirect', text: '', ms: now() - started }); }
+          return fetchTextOnce(next, ms, maxBytes).then(finish);
+        }
+        let buf = '', n = 0;
+        res.setEncoding('utf8');
+        res.on('data', function (c) {
+          n += c.length;
+          if (n > (maxBytes || 262144)) { try { res.destroy(); } catch (e) {} finish({ code: code, err: null, text: buf, ms: now() - started }); return; }
+          buf += c;
+        });
+        res.on('end', function () { finish({ code: code, err: null, text: buf, ms: now() - started }); });
+        res.on('error', function () { finish({ code: code, err: null, text: buf, ms: now() - started }); });
+      });
+      req.on('timeout', function () { try { req.destroy(); } catch (e) {} finish({ code: 0, err: 'timeout', text: '', ms: now() - started }); });
+      req.on('error', function (e) { finish({ code: 0, err: clip((e && e.code) || (e && e.message) || 'error', 32), text: '', ms: now() - started }); });
+    } catch (e) {
+      finish({ code: 0, err: 'bad-url', text: '', ms: now() - started });
+    }
+  });
+}
+
+function m3u8FirstVariant(text, baseUrl) {
+  const lines = String(text || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#EXT-X-STREAM-INF/i.test(lines[i].trim())) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const t = lines[j].trim();
+        if (t && t[0] !== '#') { try { return new URL(t, baseUrl).toString(); } catch (e) { return ''; } }
+      }
+    }
+  }
+  return '';
+}
+
+function m3u8FirstSegment(text, baseUrl) {
+  const lines = String(text || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t && t[0] !== '#') { try { return new URL(t, baseUrl).toString(); } catch (e) { return ''; } }
+  }
+  return '';
+}
+
+/* 首个分片的"起播耗时"：请求 → 首块数据到本地 */
+function fragFirstByte(url, ms) {
+  return new Promise(function (resolve) {
+    let done = false, started = now(), ttfb = 0;
+    const finish = function (r) { if (done) return; done = true; resolve(r); };
+    let req;
+    try {
+      const mod = String(url).indexOf('https:') === 0 ? https : http;
+      req = mod.get(url, {
+        timeout: ms,
+        rejectUnauthorized: false,
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': '*/*', 'Range': 'bytes=0-65535' }
+      }, function (res) {
+        const code = res.statusCode || 0;
+        let got = 0;
+        res.on('data', function (c) {
+          if (!ttfb) ttfb = now() - started;
+          got += c.length;
+          if (got >= 4096) { try { res.destroy(); } catch (e) {} finish({ ok: true, ms: ttfb, bytes: got, code: code }); }
+        });
+        res.on('end', function () { finish({ ok: got > 0 && code > 0 && code < 400, ms: ttfb || (now() - started), bytes: got, code: code }); });
+        res.on('error', function () { finish({ ok: got > 0, ms: ttfb || (now() - started), bytes: got, code: code }); });
+        /* 挂住不动：1.2 s 内首字节都不到就当首片失败，别把慢源拖成整轮超时 */
+        setTimeout(function () { if (!done) { try { res.destroy(); } catch (e) {} finish({ ok: false, ms: ttfb || (now() - started), bytes: got, code: code, why: 'stall' }); } }, Math.min(1200, ms));
+      });
+      req.on('timeout', function () { try { req.destroy(); } catch (e) {} finish({ ok: false, ms: now() - started, bytes: 0, why: 'timeout' }); });
+      req.on('error', function (e) { finish({ ok: false, ms: now() - started, bytes: 0, why: clip((e && e.code) || (e && e.message) || 'error', 24) }); });
+    } catch (e) {
+      finish({ ok: false, ms: now() - started, bytes: 0, why: 'bad-url' });
+    }
+  });
+}
+
+async function probeFirstFrag(url, ms) {
+  const t = Number(ms) || 3800;
+  const r1 = await fetchTextOnce(url, t, 262144);
+  const txt = String(r1.text || '');
+  if (!/#EXTM3U/.test(txt.slice(0, 4096))) return { ok: false, why: r1.err || 'no-m3u8', ms: r1.ms || 0 };
+  let listUrl = url, body = txt, listMs = r1.ms || 0;
+  const variant = m3u8FirstVariant(body, url);
+  if (variant) {
+    const r2 = await fetchTextOnce(variant, t, 262144);
+    if (!/#EXTM3U/.test(String(r2.text || '').slice(0, 4096))) return { ok: false, why: r2.err || 'variant-fail', ms: (r1.ms || 0) + (r2.ms || 0) };
+    listUrl = variant; body = r2.text; listMs += (r2.ms || 0);
+  }
+  const seg = m3u8FirstSegment(body, listUrl);
+  if (!seg) return { ok: false, why: 'no-segment', ms: listMs };
+  const f = await fragFirstByte(seg, t);
+  return {
+    ok: !!f.ok,
+    ms: f.ms || 0,
+    bytes: f.bytes || 0,
+    why: f.ok ? 'frag-ok' : (f.why || ('frag-' + (f.code || 'fail'))),
+    listMs: listMs,
+    fragUrl: seg
+  };
+}
+
+/* 只测"已判可达"的线路，每频道最多 2 条、总量封顶，避免把一轮巡检拖长 */
+async function probeFrags(items, timeout) {
+  const picked = [];
+  /* 本次实测前先清掉上一轮的痕迹：状态已变（死源复活/活源变慢）的路线不能留着旧结论 */
+  items.forEach(function (it) {
+    if (it.type !== 'channel') return;
+    (it.sources || []).forEach(function (s) { delete s.fragOk; delete s.fragMs; delete s.fragBytes; delete s.fragWhy; delete s.fragCheckedAt; });
+  });
+  items.forEach(function (it) {
+    if (it.type !== 'channel') return;
+    (it.sources || []).forEach(function (s) {
+      if (s.status === 'ok' && picked.length < 80 && typeof s.url === 'string') picked.push(s);
+    });
+  });
+  const res = await mapLimit(picked.slice(0, 80), 8, function (s) { return probeFirstFrag(s.url, timeout); });
+  let ok = 0, fail = 0;
+  picked.slice(0, 80).forEach(function (s, i) {
+    const r = res[i] || { ok: false, why: 'no-result', ms: 0 };
+    s.fragOk = !!r.ok;
+    s.fragMs = r.ms || 0;
+    s.fragBytes = r.bytes || 0;
+    s.fragWhy = r.why || '';
+    s.fragCheckedAt = iso();
+    if (r.ok) ok++; else fail++;
+  });
+  return { checked: ok + fail, fragOk: ok, fragFail: fail };
+}
+
 async function probeAll(items, timeout) {
   const jobs = [];
   items.forEach(function (it) {
@@ -256,6 +407,31 @@ async function probeAll(items, timeout) {
 
 /* ---------------- 播放埋点 ---------------- */
 const ERROR_CODES = ['timeout', '404', '403', 'decode', 'dns', 'no-player', 'region', 'other'];
+/* 1.7.158b 闭环：原来 fail 只落 play.jsonl，建单要等 /api/catalog/run 凑够
+   「24h ≥5 样本且失败率 ≥30%」，点播条目又不在 catalog 探测名单里，结果是
+   「中枢会自动建单换源」这句话半真 —— 收到、但没单。现在补两侧：
+   · fail 同一部片 24h 内累计 3 次 → 立即建单（不必等探测跑批）；
+   · firstFrame 成功 → 关掉该片未结的单（正向信号原来完全没有）。
+   计数只在内存里（进程重启归零），够用且不写脏数据。 */
+const PLAY_FAIL_OPEN_N = 3;
+const PLAY_FAIL_WINDOW_MS = 24 * 3600 * 1000;
+const _playFail = {};
+
+function catalogTitleOf(id) {
+  try {
+    if (id.indexOf('movie:') !== 0) return id;
+    const key = id.slice(6);
+    const p = path.join(DATA_DIR, 'vod.jsonl');
+    if (!fs.existsSync(p)) return id;
+    const lines = fs.readFileSync(p, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf(key) < 0) continue;
+      try { const o = JSON.parse(lines[i]); if (o.id === key) return o.title || key; } catch (e) {}
+    }
+  } catch (e) {}
+  return id;
+}
+
 function ingestPlay(raw) {
   const id = clip(raw && raw.catalogId, 64);
   if (!id) return { ok: false, error: '缺少 catalogId' };
@@ -268,7 +444,37 @@ function ingestPlay(raw) {
     region: clip(raw.region, 24) || 'cn', device: clip(raw.deviceId, 40), app: clip(raw.appVersion, 24)
   };
   append(PLAY_FILE, rec);
-  return { ok: true, recorded: true, id: id };
+
+  let issue = null;
+  if (action === 'fail') {
+    const t = Date.now();
+    let s = _playFail[id];
+    if (!s || t - s.first > PLAY_FAIL_WINDOW_MS) { s = _playFail[id] = { n: 0, first: t }; }
+    s.n += 1; s.last = t;
+    if (s.n >= PLAY_FAIL_OPEN_N) {
+      try {
+        const d = loadIssues();
+        const errs = {}; errs[rec.errorCode || 'other'] = s.n;
+        issue = openIssue(d, {
+          id: id, type: rec.type, name: catalogTitleOf(id), group: '播放失败'
+        }, '客户端连播 ' + s.n + ' 次失败（' + (rec.errorCode || 'other') + '）', {
+          samples: s.n, failureRate: 100, errors: errs
+        });
+        saveIssues(d);
+        s.n = 0; s.first = t;   /* 建单后清零，避免继续每次失败重复叠加 */
+      } catch (e) {}
+    }
+  } else if (action === 'firstFrame') {
+    try {
+      const d = loadIssues();
+      const is = (d.list || []).find(function (i) { return i.catalogId === id && i.status !== 'resolved'; });
+      if (is) { resolveIssue(d, is, 'play-firstframe-ok'); saveIssues(d); }
+      if (_playFail[id]) _playFail[id].n = 0;
+    } catch (e) {}
+  }
+  const out = { ok: true, recorded: true, id: id };
+  if (issue) { out.issueOpened = issue.id; out.issueReason = issue.reason; }
+  return out;
 }
 function aggregatePlay(days) {
   const since = now() - (Number(days) || 1) * 86400000;
@@ -425,6 +631,12 @@ async function runCycle(opts) {
   const manifest = readManifest();
   const items = normalize(manifest);
   if (doProbe) await probeAll(items, timeout);
+  /* 1.7.158：手动巡检（/api/... 触发或带 frag）才补首片实测；自动 15 分钟一轮不跑，省源站带宽 */
+  let fragResult = null;
+  if (doProbe && opts.frag === true) {
+    try { fragResult = await probeFrags(items, Number(opts.fragTimeout) || 3800); }
+    catch (e) { fragResult = { error: clip((e && e.message) || 'frag-error', 80) }; }
+  }
   const version = catalogVersion(items);
   const totals = { items: items.length, channels: 0, platforms: 0, ok: 0, slow: 0, dead: 0, blocked: 0, degraded: 0, limited: 0 };
   const groups = {};
@@ -488,6 +700,7 @@ async function runCycle(opts) {
       autoFixedThisRun: fixActions.filter(function (f) { return f.verified; }).length
     },
     fixes: fixActions, auto: true, manual: 0,
+    frag: fragResult,
     hunt: huntResult ? {
       added: (huntResult.added || []).length,
       checked: huntResult.checkedChannels || 0,
@@ -672,6 +885,7 @@ function startAuto(intervalMs) {
 
 module.exports = {
   normalize, probe, probeAll, runCycle, startAuto, ingestPlay, aggregatePlay,
+  probeFirstFrag, probeFrags,
   addSites, removeSite, updateSite, listSites,
   catalog: function () { return readJson(CATALOG_FILE, { schema: 2, items: [], totals: {}, version: null }); },
   diff: function (since) {

@@ -22,10 +22,12 @@ function probe(file) {
     const fmt = j.format || {};
     const fmtName = String(fmt.format_name || '');
     // ffprobe 对 mp4 报 "mov,mp4,m4a,3gp,3g2,mj2"，对 mkv 报 "matroska,webm"：按包含关系归一
-    let container = path.extname(file).slice(1).toLowerCase() || fmtName.split(',')[0] || 'unknown';
+    const ext = path.extname(file).slice(1).toLowerCase();
+    let container = ext || fmtName.split(',')[0] || 'unknown';
     if (/mp4/.test(fmtName)) container = 'mp4';
-    else if (/matroska/.test(fmtName)) container = 'mkv';
-    else if (/webm/.test(fmtName) && !/matroska/.test(fmtName)) container = 'webm';
+    // ffprobe 对 mkv 和 webm 都报 matroska,webm；只能按扩展名区分，避免 webm 被误标成 mkv
+    else if (/matroska/.test(fmtName)) container = ext === 'webm' ? 'webm' : 'mkv';
+    else if (/webm/.test(fmtName)) container = 'webm';
     else if (/mpegts/.test(fmtName)) container = 'ts';
     else if (/avi/.test(fmtName)) container = 'avi';
     else if (fmtName.split(',')[0]) container = fmtName.split(',')[0];
@@ -113,7 +115,7 @@ function decide(p, capTable) {
   hit('R4-resolution', 'resolution', '<= ' + cap.maxRes.join('x'), p.width + 'x' + p.height, resOk);
 
   // ④ 音频 / 字幕
-  const aOk = !p.acodec || (cap.acodes || {})[p.acodec] === 'ok' || (cap.acodecs || {})[p.acodec] === 'ok';
+  const aOk = !p.acodec || (cap.acodecs || {})[p.acodec] === 'ok';
   hit('R5-acodec', 'acodec', Object.keys(cap.acodecs || {}).join('/'), p.acodec, aOk);
   const subOk = p.subtitleTracks === 0 || p.subtitleCodecs.every(c => (cap.subtitles || []).includes(c));
   hit('R6-subtitle', 'subtitle', (cap.subtitles || []).join('/'), p.subtitleCodecs.join('/') || '-', subOk);

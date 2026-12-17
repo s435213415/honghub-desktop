@@ -43,7 +43,7 @@
     try { localStorage.setItem(k, v); } catch (e) {}
   }
   function norm(u) {
-    var s = String(u || '').trim().replace(/\/+$/, '');
+    var s = String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
     if (!s) { return ''; }
     if (!/^https?:\/\//i.test(s)) { s = 'http://' + s; }
     return s;
@@ -127,7 +127,7 @@
           '<div id="khOnbS1">' +
             '<h3>① 先找到中枢</h3>' +
             '<p>中枢就是跑鸿汇影的那台电脑，两台设备要在同一个 Wi-Fi / 局域网里。</p>' +
-            '<input id="khOnbHub" type="text" placeholder="http://192.168.1.5:8787" value="' + esc(hub) + '">' +
+            '<input id="khOnbHub" type="text" placeholder="http://192.168.1.100:8787" value="' + esc(hub) + '">' +
             '<div class="row">' +
               (canScan ? '<button class="pri" id="khOnbScan">自动找一下</button>' : '') +
               '<button id="khOnbS1Next">用这个地址</button>' +

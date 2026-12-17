@@ -1,0 +1,117 @@
+'use strict';
+/* 鸿汇影 · 片库增量刷新（1.7.158，补「剧集更新跟不上」）
+   ------------------------------------------------------------
+   问题：1.7.153 的追更只覆盖「设备点过追剧」的片名，watchlist 一空就整轮跳过；
+   片库其余 3000+ 部老剧的新集只能靠「自动扩容」重抓列表，命中不保证、也不会补分集。
+   做法：按片库顺序滚动，每轮挑 batch 部「带采集来源标注」的片子，
+        用 auto-follow 同一套 detail 回捞比集数，多了就合并回片库（自动记「更新至第 N 集」）。
+   边界：不编造——回捞失败/来源站不在清单/集数没变多 都原样记进报告。
+        游标存 server/data/vod-refresh-state.json，跑完一轮自动从头开始。
+   环境变量：KH_VOD_REFRESH_MS=0 关闭定时；KH_VOD_REFRESH_BATCH 每轮部数；KH_VOD_REFRESH_MS 间隔。 */
+const fs = require('fs');
+const path = require('path');
+
+const DATA = path.join(__dirname, 'data');
+const STATE = path.join(DATA, 'vod-refresh-state.json');
+const REPORT = path.join(DATA, 'vod-refresh-report.json');
+
+/* 1.7.158b：每轮 120 → 400。旧值一小时只刷 240 条，3154 条的库一轮要 13 小时，
+   日更剧最坏要等半天才出现新集 —— 这是「剧集更新跟不上」的直接原因。
+   提到 400 后一轮约 4 小时（间隔仍是 30 分钟，不动采集站压力）。上限 500 不变。 */
+const DEFAULTS = { batch: 400, intervalMs: 30 * 60 * 1000 };
+
+let running = false;
+let lastRun = { at: null, ok: null, picked: null, updated: 0, error: null };
+let timer = null;
+
+function readState() {
+  try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) || {}; } catch (e) { return {}; }
+}
+function writeState(s) {
+  try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(s, null, 2) + '\n', 'utf8'); } catch (e) {}
+}
+
+/* 只挑「采集：站名（vid）」这种能回源查询的条目 */
+function collectTitles() {
+  const vodLibrary = require('./vod-library');
+  const autoFollow = require('./auto-follow');
+  const all = vodLibrary.readAll() || [];
+  const out = [];
+  for (const x of all) {
+    if (!x || x.enabled === false) continue;
+    const t = String(x.title || '').trim();
+    if (!t) continue;
+    if (!autoFollow.parseNote(x.note)) continue;
+    if (out.indexOf(t) < 0) out.push(t);
+  }
+  return out;
+}
+
+async function runOnce(reason) {
+  if (running) return { ok: false, error: '上一轮还在跑', running: true };
+  running = true;
+  const batch = Math.max(10, Math.min(500, Number(process.env.KH_VOD_REFRESH_BATCH) || DEFAULTS.batch));
+  const t0 = Date.now();
+  try {
+    const titles = collectTitles();
+    if (!titles.length) {
+      lastRun = { at: new Date().toISOString(), ok: true, picked: 0, updated: 0, error: null };
+      return Object.assign({ ok: true, picked: 0, note: '片库没有带采集来源标注的条目' }, lastRun);
+    }
+    const st = readState();
+    let cursor = Number(st.cursor) || 0;
+    if (cursor >= titles.length) cursor = 0;      /* 一轮转完，从头上再滚 */
+    const picked = [];
+    for (let i = 0; i < batch && i < titles.length; i++) {
+      picked.push(titles[(cursor + i) % titles.length]);
+    }
+    const autoFollow = require('./auto-follow');
+    const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000 });
+    const updated = Array.isArray(rep.updated) ? rep.updated.length : 0;
+    const nextCursor = (cursor + picked.length) % titles.length;
+    const state = {
+      cursor: nextCursor, total: titles.length, batch: picked.length,
+      at: new Date().toISOString(), tookMs: Date.now() - t0,
+      updated: updated, checked: rep.checked || 0,
+      lastUpdated: (rep.updated || []).slice(0, 20)
+    };
+    writeState(state);
+    try { fs.writeFileSync(REPORT, JSON.stringify(Object.assign({ reason: reason || '定时' }, state, { skippedSample: (rep.skipped || []).slice(0, 10), errors: (rep.errors || []).slice(0, 10) }), null, 2) + '\n', 'utf8'); } catch (e) {}
+    /* 1.7.158c：原来 lastRun 只带 at/ok/picked/updated/error，接口里 checked 与
+       tookMs 一直是空的，看板只能猜这轮跑了多久。补齐这两个字段。 */
+    lastRun = { at: state.at, ok: true, picked: picked.length, checked: state.checked, updated: updated, tookMs: state.tookMs, error: null };
+    console.log('[片库增量] ' + (reason || '定时') + ' 完成：本轮 ' + picked.length + ' 部，补新集 ' + updated + ' 部，游标 ' + nextCursor + '/' + titles.length + '，' + state.tookMs + 'ms');
+    return Object.assign({ ok: true }, lastRun, { cursor: nextCursor, total: titles.length });
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    lastRun = { at: new Date().toISOString(), ok: false, picked: null, updated: 0, error: msg };
+    console.log('[片库增量] 失败：' + msg);
+    return { ok: false, error: msg };
+  } finally {
+    running = false;
+  }
+}
+
+function status() {
+  const st = readState();
+  return {
+    enabled: String(process.env.KH_VOD_REFRESH_MS || '') !== '0',
+    batch: Number(process.env.KH_VOD_REFRESH_BATCH) || DEFAULTS.batch,
+    intervalMs: Number(process.env.KH_VOD_REFRESH_MS) || DEFAULTS.intervalMs,
+    running: running, lastRun: lastRun,
+    cursor: st.cursor || 0, total: st.total || 0, lastAt: st.at || null, lastUpdated: st.updated || 0, lastChecked: st.checked || 0
+  };
+}
+
+function start() {
+  const ms = Number(process.env.KH_VOD_REFRESH_MS);
+  if (ms === 0) return { ok: true, disabled: true };
+  /* 启动后 5 分钟先跑一轮，避免和自动扩容/追更同一秒抢同一批采集站 */
+  const first = setTimeout(function () { runOnce('启动首轮'); }, 5 * 60 * 1000);
+  if (first.unref) first.unref();
+  timer = setInterval(function () { runOnce('定时'); }, ms > 0 ? ms : DEFAULTS.intervalMs);
+  if (timer.unref) timer.unref();
+  return { ok: true, intervalMs: ms > 0 ? ms : DEFAULTS.intervalMs };
+}
+
+module.exports = { runOnce, status, start, collectTitles };

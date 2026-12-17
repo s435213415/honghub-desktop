@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 /* 前端已模块化：页面壳 + app/kh-*.js 外链。所有「扫页面」断言走聚合视图，否则会扫空假绿。 */
 const fe = require('./frontend-source');
 
@@ -42,6 +42,15 @@ function checkSyntax(label, html) {
 }
 
 console.log('=== 打包前自检 ===');
+
+// 0) 配置合法性收口：.env / public-endpoint.json / manifest.json 非法配置在预检直接拦住
+{
+  const cr = spawnSync(process.execPath, [at('scripts/check-config-validity.js')], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  if (cr.status !== 0) {
+    const tail = String(cr.stderr || cr.stdout || '').trim().split(/\r?\n/).slice(-3).join(' / ');
+    fail('配置合法性预检未通过：' + (tail || ('exit ' + cr.status)));
+  } else pass('配置合法性预检通过');
+}
 
 // 1) 版本基线：客户端 KH_APP_CODE 必须等于中枢 release.versionCode，否则一启动就误报更新
 let targetCode = null;

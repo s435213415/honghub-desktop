@@ -16,7 +16,8 @@ const ROOT = path.resolve(__dirname, '..');
 const ITEMS_PATH = path.join(__dirname, 'config-items.json');
 const SCAN_FILES = [
   'app/kh-config.js', 'app/kh-core.js', 'app/kh-app.js', 'app/kh-player.js',
-  'app/kh-admin.js', 'electron-main.js', 'preload.js'
+  'app/kh-admin.js', 'electron-main.js', 'preload.js',
+  'server/server.js', 'server/update-sources.js'
 ];
 
 function readIf(p) {
@@ -32,11 +33,15 @@ for (const f of SCAN_FILES) {
 }
 
 const allText = Object.values(files).join('\n');
-function hits(key, f) {
-  const re = new RegExp("'" + key + "'", 'g');
-  return (files[f].match(re) || []).length;
+/* 配置键有两种写法：localStorage 键用字符串 'kh_xxx'，全局变量/环境变量用裸标识符（KH_CFG_REG / KH_UPDATE_DOWNLOAD_URL）。
+   两种都要认，否则前者会被误报 MISSING。 */
+function keyRe(key) {
+  return /^[A-Z0-9_]+$/.test(key) ? new RegExp('\\b' + key + '\\b', 'g') : new RegExp("'" + key + "'", 'g');
 }
-function total(key) { return (allText.match(new RegExp("'" + key + "'", 'g')) || []).length; }
+function hits(key, f) {
+  return (files[f].match(keyRe(key)) || []).length;
+}
+function total(key) { return (allText.match(keyRe(key)) || []).length; }
 
 const keysOf = s => (String(s || '').match(/kh_[a-z0-9_]+/gi) || []);
 

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "size": 2594069,
+  "sha256": "532ec51aa1acf95427eff0866539273af629a66e9069751712365f339a22447a",
+  "versionName": "1.7.157",
+  "versionCode": 1000271,
+  "variant": "client",
+  "chain": "official-openharmony",
+  "chainOwner": "sdk-public",
+  "shell": "entry-default-unsigned.hap",
+  "shellSha256": "cf2b734a8627f1b2ad520dfb8692dbaa61bae098fadc907f71d25947c9e04ad8",
+  "targetApi": 14,
+  "compatVersion": 11,
+  "builtAt": "2026-12-17T13:09:54.176801+08:00",
+  "source": "harmony/signing（壳包注入 + official-openharmony 签名）"
+}

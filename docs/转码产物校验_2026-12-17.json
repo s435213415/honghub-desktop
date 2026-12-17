@@ -1,0 +1,626 @@
+{
+  "date": "2026-12-17",
+  "ffprobeVerify": {
+    "windows": {
+      "date": "2026-12-17",
+      "stateFile": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-win2\\queue-state.json",
+      "capPath": "C:\\Users\\admin\\WorkBuddy\\2026-11-15-18-33-52\\HongHub-Desktop\\docs\\推进\\鸿汇影·推进包_2026-11-27\\鸿媒体骨架\\tables\\device-capabilities.json",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "results": [
+        {
+          "jobId": "2246ade2909d",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\h264_main.ts",
+          "status": "done",
+          "decision": "remux",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-win2\\h264_main_remux.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "24291 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.02s (±0.50)",
+              "got": "2.04s",
+              "detail": "diff=0.020s"
+            }
+          ],
+          "tableId": "win-desktop-electron",
+          "tableHash": "f477ab3ba66637bf5345e488c7bfe5f6c57b4dd5fc86246576b7bebfe6604656",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 21880,
+            "acodec": "aac",
+            "duration": 2.043356,
+            "size": 24291
+          }
+        },
+        {
+          "jobId": "b3967e6d3205",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\hevc_main.mp4",
+          "status": "done",
+          "decision": "transcode",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-win2\\hevc_main_h264.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "24414 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.00s (±0.50)",
+              "got": "2.02s",
+              "detail": "diff=0.020s"
+            }
+          ],
+          "tableId": "win-desktop-electron",
+          "tableHash": "f477ab3ba66637bf5345e488c7bfe5f6c57b4dd5fc86246576b7bebfe6604656",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 23984,
+            "acodec": "aac",
+            "duration": 2.02,
+            "size": 24414
+          }
+        },
+        {
+          "jobId": "edd8b189f308",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\mpeg4_mp3.avi",
+          "status": "done",
+          "decision": "transcode",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-win2\\mpeg4_mp3_h264.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "21825 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.10s (±0.50)",
+              "got": "2.10s",
+              "detail": "diff=0.000s"
+            }
+          ],
+          "tableId": "win-desktop-electron",
+          "tableHash": "f477ab3ba66637bf5345e488c7bfe5f6c57b4dd5fc86246576b7bebfe6604656",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 20415,
+            "acodec": "aac",
+            "duration": 2.1,
+            "size": 21825
+          }
+        }
+      ]
+    },
+    "kaihong": {
+      "date": "2026-12-17",
+      "stateFile": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-kh2\\queue-state.json",
+      "capPath": "C:\\Users\\admin\\WorkBuddy\\2026-11-15-18-33-52\\HongHub-Desktop\\docs\\推进\\鸿汇影·推进包_2026-11-27\\鸿媒体骨架\\tables\\device-kaihong-box.json",
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "results": [
+        {
+          "jobId": "af0eb1cc91cc",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\av1_opus.webm",
+          "status": "done",
+          "decision": "transcode",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-kh2\\av1_opus_h264.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "36515 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.01s (±0.50)",
+              "got": "2.01s",
+              "detail": "diff=0.001s"
+            }
+          ],
+          "tableId": "kaihong-box-6.1",
+          "tableHash": "09ef8d56ab792e9bf924dac1adc01853a01c6a8d121da52671af5c307a43324e",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 21036,
+            "acodec": "aac",
+            "duration": 2.007,
+            "size": 36515
+          }
+        },
+        {
+          "jobId": "413fa640d9ed",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\h264_main.ts",
+          "status": "done",
+          "decision": "remux",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-kh2\\h264_main_remux.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "24291 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.02s (±0.50)",
+              "got": "2.04s",
+              "detail": "diff=0.020s"
+            }
+          ],
+          "tableId": "kaihong-box-6.1",
+          "tableHash": "09ef8d56ab792e9bf924dac1adc01853a01c6a8d121da52671af5c307a43324e",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 21880,
+            "acodec": "aac",
+            "duration": 2.043356,
+            "size": 24291
+          }
+        },
+        {
+          "jobId": "05a60de9080a",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\hevc_main.mp4",
+          "status": "done",
+          "decision": "transcode",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-kh2\\hevc_main_h264.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "24414 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.00s (±0.50)",
+              "got": "2.02s",
+              "detail": "diff=0.020s"
+            }
+          ],
+          "tableId": "kaihong-box-6.1",
+          "tableHash": "09ef8d56ab792e9bf924dac1adc01853a01c6a8d121da52671af5c307a43324e",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 23984,
+            "acodec": "aac",
+            "duration": 2.02,
+            "size": 24414
+          }
+        },
+        {
+          "jobId": "4ffd57aa495d",
+          "input": "C:\\Users\\admin\\AppData\\Local\\Temp\\kh-video-compat\\mpeg4_mp3.avi",
+          "status": "done",
+          "decision": "transcode",
+          "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\hh-s4-kh2\\mpeg4_mp3_h264.mp4",
+          "pass": true,
+          "checks": [
+            {
+              "id": "F2-size",
+              "ok": true,
+              "expected": "> 0 B",
+              "got": "21825 B",
+              "detail": null
+            },
+            {
+              "id": "F3-probe",
+              "ok": true,
+              "expected": "ffprobe 可读",
+              "got": "ok",
+              "detail": null
+            },
+            {
+              "id": "F4-decision",
+              "ok": true,
+              "expected": "playable",
+              "got": "playable",
+              "detail": "直接播，不动文件"
+            },
+            {
+              "id": "F5-container",
+              "ok": true,
+              "expected": "mp4",
+              "got": "mp4",
+              "detail": null
+            },
+            {
+              "id": "F6-vcodec",
+              "ok": true,
+              "expected": "h264",
+              "got": "h264",
+              "detail": null
+            },
+            {
+              "id": "F7-audio",
+              "ok": true,
+              "expected": "有音频轨",
+              "got": "aac",
+              "detail": null
+            },
+            {
+              "id": "F8-duration",
+              "ok": true,
+              "expected": "≈ 2.10s (±0.50)",
+              "got": "2.10s",
+              "detail": "diff=0.000s"
+            }
+          ],
+          "tableId": "kaihong-box-6.1",
+          "tableHash": "09ef8d56ab792e9bf924dac1adc01853a01c6a8d121da52671af5c307a43324e",
+          "failedRules": [],
+          "outputProbe": {
+            "container": "mp4",
+            "vcodec": "h264",
+            "vprofile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 160,
+            "height": 90,
+            "vbitrate": 20415,
+            "acodec": "aac",
+            "duration": 2.1,
+            "size": 21825
+          }
+        }
+      ]
+    }
+  },
+  "browserPlayback": {
+    "windows": [
+      {
+        "file": "h264_main_remux.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.66",
+        "width": 160,
+        "height": 90,
+        "duration": "2.04",
+        "error": null,
+        "pass": true
+      },
+      {
+        "file": "hevc_main_h264.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.66",
+        "width": 160,
+        "height": 90,
+        "duration": "2.02",
+        "error": null,
+        "pass": true
+      },
+      {
+        "file": "mpeg4_mp3_h264.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.66",
+        "width": 160,
+        "height": 90,
+        "duration": "2.10",
+        "error": null,
+        "pass": true
+      }
+    ],
+    "kaihong": [
+      {
+        "file": "av1_opus_h264.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.58",
+        "width": 160,
+        "height": 90,
+        "duration": "2.01",
+        "error": null,
+        "pass": true
+      },
+      {
+        "file": "h264_main_remux.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.66",
+        "width": 160,
+        "height": 90,
+        "duration": "2.04",
+        "error": null,
+        "pass": true
+      },
+      {
+        "file": "hevc_main_h264.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.55",
+        "width": 160,
+        "height": 90,
+        "duration": "2.02",
+        "error": null,
+        "pass": true
+      },
+      {
+        "file": "mpeg4_mp3_h264.mp4",
+        "stage": "loadeddata",
+        "played": true,
+        "currentTime": "0.62",
+        "width": 160,
+        "height": 90,
+        "duration": "2.10",
+        "error": null,
+        "pass": true
+      }
+    ]
+  }
+}

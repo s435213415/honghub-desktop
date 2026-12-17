@@ -1,0 +1,151 @@
+{
+  "date": "2026-12-17",
+  "summary": {
+    "shellBase": "4/4",
+    "subtitle": "2/2"
+  },
+  "subtitleCases": [
+    {
+      "name": "kh-sub-remux",
+      "decision": "remux",
+      "mediaName": "subs_h264_subrip_remux.mp4",
+      "verifyPass": true,
+      "subtitleTracks": 1,
+      "subtitleCodecs": [
+        "mov_text"
+      ],
+      "vttStatus": 200,
+      "vttHead": [
+        "WEBVTT",
+        ""
+      ],
+      "uiPlayback": {
+        "w": 160,
+        "h": 90,
+        "ct": "1.53",
+        "hasTrackTag": true,
+        "trackSrc": "/subtitles",
+        "textTracks": 1,
+        "trackMode": "showing",
+        "trackCues": 2
+      },
+      "pass": true
+    },
+    {
+      "name": "kh-sub-transcode",
+      "decision": "transcode",
+      "mediaName": "subs_hevc_subrip_h264.mp4",
+      "verifyPass": true,
+      "subtitleTracks": 1,
+      "subtitleCodecs": [
+        "mov_text"
+      ],
+      "vttStatus": 200,
+      "vttHead": [
+        "WEBVTT",
+        ""
+      ],
+      "uiPlayback": {
+        "w": 160,
+        "h": 90,
+        "ct": "1.75",
+        "hasTrackTag": true,
+        "trackSrc": "/subtitles",
+        "textTracks": 1,
+        "trackMode": "showing",
+        "trackCues": 2
+      },
+      "pass": true
+    }
+  ],
+  "shellBaseCases": [
+    {
+      "name": "win-playable",
+      "file": "h264_main.mp4",
+      "decision": "playable",
+      "mediaName": "h264_main.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/24050"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.50",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.00s"
+      },
+      "pass": true
+    },
+    {
+      "name": "win-remux",
+      "file": "h264_main.ts",
+      "decision": "remux",
+      "mediaName": "h264_main_remux.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/24291"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.75",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.04s"
+      },
+      "pass": true
+    },
+    {
+      "name": "win-transcode",
+      "file": "mpeg4_mp3.avi",
+      "decision": "transcode",
+      "mediaName": "mpeg4_mp3_h264.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/21825"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.77",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.10s"
+      },
+      "pass": true
+    },
+    {
+      "name": "kh-av1",
+      "file": "av1_opus.webm",
+      "decision": "transcode",
+      "mediaName": "av1_opus_h264.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/36515"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.80",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.01s"
+      },
+      "pass": true
+    }
+  ]
+}

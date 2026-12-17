@@ -582,9 +582,25 @@ def deliver(vn, vc, ch, shell):
     else:
         names = ("HongHubMovie.hap", "honghub-harmony.hap", "kaihongcinema-harmony.hap")
     for name in names:
-        with open(os.path.join(DIST, name), "wb") as f:
+        dst = os.path.join(DIST, name)
+        tmp = dst + ".tmp"
+        with open(tmp, "wb") as f:
             f.write(buf)
-        with open(os.path.join(DIST, name + ".sha256"), "w", encoding="utf-8") as f:
+        # 先删后换：目标若与别的名字是硬链接，直接 "wb" 会截断同一 inode、把另一个产物一起改写
+        # （1.7.158 事故：写 -store 名字把 honghub-harmony.hap 一起改成了商店净化版）
+        try:
+            if os.path.exists(dst):
+                os.unlink(dst)
+        except OSError:
+            pass
+        os.replace(tmp, dst)
+        sha_path = dst + ".sha256"
+        try:
+            if os.path.exists(sha_path):
+                os.unlink(sha_path)
+        except OSError:
+            pass
+        with open(sha_path, "w", encoding="utf-8") as f:
             f.write(sha + "  " + name + "\n")
     stamp_name = ".hap-build" + VAR_SUFFIX + ".json"
     with open(os.path.join(DIST, stamp_name), "w", encoding="utf-8") as f:

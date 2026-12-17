@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const sysinfo = require('./sysinfo');   // 1.7.158b 宿主硬件档案 + ARM 自检
 const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
 // 进程启动时加载 .env：让 KH_DEPLOY_CMD（上传通道）/ KH_DEV_MODE / 公网分发端点等配置生效。
@@ -132,6 +133,38 @@ function seedVodIfMissing() {
   }
 }
 seedVodIfMissing();
+
+/* 1.7.158 采集站清单同样自举，种子 server/seed/vod-sources.json
+   --------------------------------------------------------------
+   安装包 files 白名单里有 `!server/data/*.json`，把 data/vod-sources.json 一起排掉了，
+   客户机出厂时压根没有采集站清单 → auto-follow 每条都报「来源站不在采集清单：xxx」，
+   vod-collect 也没有可采的站，追更等于空转（实测戴尔客户机 400 条 picked、0 条 checked）。
+   这里首次启动从种子复制；已有可用清单（站点数 > 0）就不覆盖，update-sources 照旧更新。 */
+function sourcesUsable(p) {
+  try {
+    const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const a = Array.isArray(j) ? j : (j.sites || []);
+    return Array.isArray(a) && a.length > 0;
+  } catch (e) { return false; }
+}
+function seedSourcesIfMissing() {
+  try {
+    const dst = path.join(DATA_DIR, 'vod-sources.json');
+    if (sourcesUsable(dst)) return false;
+    const src = path.join(SEED_DIR, 'vod-sources.json');
+    if (!src || !fs.existsSync(src)) return false;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.copyFileSync(src, dst);
+    const j = JSON.parse(fs.readFileSync(dst, 'utf8'));
+    const n = (Array.isArray(j) ? j : (j.sites || [])).length;
+    console.log('[vod] 采集站清单种子已初始化：' + n + ' 个站 → ' + dst);
+    return true;
+  } catch (e) {
+    console.warn('[vod] 采集站清单初始化失败：' + (e && e.message));
+    return false;
+  }
+}
+seedSourcesIfMissing();
 
 /* ---------------- 应用页面热更新（公网下发优先于随包文件，免重打包） ----------------
    机制：公网 remote-manifest.json 提供 pageUrl / pageHash；服务端启动与每 10 分钟
@@ -954,6 +987,16 @@ function hubAddresses() {
       if (a.family === 'IPv4' && !a.internal) out.push('http://' + a.address + ':' + PORT);
     }));
   } catch (e) { /* 忽略 */ }
+  /* 局域网优先：设备端自动切换中枢时先拿 192.168/10/172 内网地址，Tailscale 100.x 放最后 */
+  const score = (u) => {
+    try {
+      const h = new URL(u).hostname;
+      if (/^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return 2;
+      if (/^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return 0;
+      return 1;
+    } catch (e) { return 1; }
+  };
+  out.sort((a, b) => score(a) - score(b));
   return out.slice(0, 8);
 }
 // 更新包定位：项目 dist → 应用内置 updates → 桌面交付位置 → HAP 签名目录
@@ -1506,9 +1549,16 @@ function extractProblems() {
     }));
   }
   const reportProblems = [];
+  const recentMs = 14 * 86400000, now = Date.now();
   reports.forEach((r) => r.issues.forEach((i) => {
-    if (i.sev === 'error' || i.sev === 'warning')
-      reportProblems.push({ scope: 'report', device: r.device || i.view || '?', kind: i.kind || '?', msg: i.msg || '', sev: i.sev, n: i.n || 1 });
+    if (i.sev !== 'error' && i.sev !== 'warning') return;
+    const msg = String(i.msg || '');
+    /* 演练记录与过期旧版上报不再每轮重复生成「处理 N 条用户上报」：
+       它们留在历史列表里可查，但不该反复占用自治闭环的建议位。 */
+    if (/演练|play-fail|测试：|test\s*:/i.test(msg)) return;
+    const ts = Number(i.ts || r.receivedAt || 0);
+    if (ts && (now - ts) > recentMs) return;
+    reportProblems.push({ scope: 'report', device: r.device || i.view || '?', kind: i.kind || '?', msg: msg, sev: i.sev, n: i.n || 1 });
   }));
   return { sourceProblems, reportProblems, total: sourceProblems.length + reportProblems.length };
 }
@@ -1806,6 +1856,7 @@ const BOARD = [
   'setTimeout(govLoad,1500);}).catch(function(e){if(b){b.disabled=false;b.textContent="🤖 立即运行自治";}document.getElementById("upd").textContent="触发失败："+e.message})}',
   'function featNote(s){var e=document.getElementById("featNote");if(e)e.textContent=s;}',
   'function loopPipe(n,v,st,cls){return "<div class=\\"pipe "+(cls||"")+"\\"><div class=n>"+n+"</div><div class=v>"+v+"</div><div class=st>"+st+"</div></div>";}',
+  'function loopText(x){if(x==null)return "";if(typeof x!=="object")return String(x);var p=[];if(x.channel)p.push(x.channel);if(x.name)p.push(x.name);if(x.code)p.push(x.code);if(x.status)p.push(x.status);if(x.title)p.push(x.title);if(x.detail)p.push(x.detail);if(x.kind)p.push(x.kind);if(x.msg)p.push(x.msg);if(p.length)return p.join(" · ");try{return JSON.stringify(x);}catch(e){return String(x);}}',
   'function loopLoad(){fetch("/api/feedback",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){',
   'var s=document.getElementById("loopState");var fp=d.finalProducts||{};var fb=(d.feedback||[]);',
   'if(s)s.textContent="闭环：最近一次 "+tm(fp.at||0)+(fp.published&&fp.published.skipped?" · 本轮无变更(跳过发版)":(fp.published&&fp.published.versionName?" · 已发布 v"+fp.published.versionName+" (#"+fp.published.versionCode+")":""));',
@@ -1822,11 +1873,11 @@ const BOARD = [
   '+loopPipe("⑤ 加更新(自愈)",upd.skipped?"跳过":"已更新",upd.skipped?"无需修复":(upd.ok?"已重排源":"—"),upd.skipped?"skip":(upd.ok?"done":"warn"))',
   '+loopPipe("⑥ 自动更新加发布",pub.skipped?"跳过":("v"+(pub.versionName||"?")),pub.skipped?"无变更不发版":"已发布新版本",pub.skipped?"skip":"done");',
   '}',
-  'var sg=document.getElementById("loopSugg");if(sg){var sugs=(fp.suggestions||[]);sg.innerHTML=(sugs.length?("<h2 style=\\"font-size:13px;margin:4px 0\\">本轮建议提取</h2>"):"")+sugs.map(function(x){return "<div class=item><div class=t>"+(x.title||"")+"</div><div class=m>"+esc(x.detail||"")+" · <span class=tag>"+esc(x.action||"")+"</span></div></div>";}).join("")||"";}',
+  'var sg=document.getElementById("loopSugg");if(sg){var sugs=(fp.suggestions||[]);sg.innerHTML=(sugs.length?("<h2 style=\\"font-size:13px;margin:4px 0\\">本轮建议提取</h2>"):"")+sugs.map(function(x){var oo=(x&&typeof x==="object")?x:{};return "<div class=item><div class=t>"+esc(oo.title||loopText(x))+"</div><div class=m>"+esc(loopText(oo.detail||""))+" · <span class=tag>"+esc(loopText(oo.action||""))+"</span></div></div>";}).join("")||"";}',
   'var dt=document.getElementById("loopDetail");if(dt){',
   'var html="";',
-  'if(fp.problems&&fp.problems.sources&&fp.problems.sources.length)html+="<h2 style=\\"font-size:13px;margin:4px 0\\">问题源(前"+fp.problems.sources.length+")</h2>"+fp.problems.sources.map(function(x){return "<div class=item><div class=t><span class=\\"tag e\\">源问题</span>"+esc(x)+"</div></div>";}).join("");',
-  'if(fp.featuresAdded&&fp.featuresAdded.length)html+="<h2 style=\\"font-size:13px;margin:4px 0\\">本轮新增功能</h2>"+fp.featuresAdded.map(function(x){return "<div class=item><div class=t>＋ "+(x.name||x)+"</div></div>";}).join("");',
+  'if(fp.problems&&fp.problems.sources&&fp.problems.sources.length)html+="<h2 style=\\"font-size:13px;margin:4px 0\\">问题源(前"+fp.problems.sources.length+")</h2>"+fp.problems.sources.map(function(x){return "<div class=item><div class=t><span class=\\"tag e\\">源问题</span>"+esc(loopText(x))+"</div></div>";}).join("");',
+  'if(fp.featuresAdded&&fp.featuresAdded.length)html+="<h2 style=\\"font-size:13px;margin:4px 0\\">本轮新增功能</h2>"+fp.featuresAdded.map(function(x){var n=(x&&typeof x==="object")?(x.name||x.title||loopText(x)):x;return "<div class=item><div class=t>＋ "+esc(n)+"</div></div>";}).join("");',
   'if(fp.feedback&&fp.feedback.stored!==undefined)html+="<div class=item><div class=t>📡 反馈回传</div><div class=m>本轮已写入反馈通道，深开鸿端可拉取</div></div>";',
   'dt.innerHTML=html||"<div class=empty>还没有最终成品，点「🧠 跑一轮闭环」生成</div>";',
   '}',
@@ -2100,11 +2151,15 @@ function handleRequest(req, res) {
     return;
   }
 
-  if (u.pathname === '/health') {
+      if (u.pathname === '/health') {
     const last = autoRuns.length ? autoRuns[autoRuns.length - 1] : null;
     const lastG = governRuns.length ? governRuns[governRuns.length - 1] : null;
     const lat = (function () { try { return readManifest().release.latest; } catch (e) { return {}; } })() || {};
-    send(res, 200, { ok: true, app: 'HongHub-Desktop', buildId: buildId(), diagKey: _funnel ? null : DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })() });
+    send(res, 200, { ok: true, app: 'HongHub-Desktop', buildId: buildId(), diagKey: _funnel ? null : DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })(),
+        /* 1.7.158b ARM 自检：x64 包被 ARM64 机器模拟运行时 process.arch 仍是 x64，
+           只有系统级 PROCESSOR_ARCHITECTURE 能看出来，这里如实报出来。 */
+        arch: (function () { try { return sysinfo.archCheck(); } catch (e) { return null; } })(),
+        sys: (function () { try { const s = sysinfo.collect(); return { osBuild: s.osBuild, cpu: s.cpu, cores: s.cores, vendor: s.vendor, model: s.model }; } catch (e) { return null; } })() });
     return;
   }
   /* 1.7.154 开发端一键体检（仅开发端可用）：版本/端口/hdc/安装包/签名/缓存/磁盘 */
@@ -2410,6 +2465,44 @@ function handleRequest(req, res) {
         dry: !!o.dry
       }).then(function (r) { send(res, 200, Object.assign({ ok: r.ok !== false }, r)); })
         .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/refresh' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, require('./vod-refresh').status())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/refresh/run' && req.method === 'POST') {
+    const mod = require('./vod-refresh');
+    if (mod.status().running) { send(res, 409, { ok: false, error: '片库增量刷新正在运行' }); return; }
+    Promise.resolve(mod.runOnce('手动触发')).catch(function () {});
+    send(res, 202, { ok: true, started: true });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/auto-collect' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, require('./vod-auto-collect').status())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+
+  if (u.pathname === '/api/vod/auto-collect/run' && req.method === 'POST') {
+    const mod = require('./vod-auto-collect');
+    if (mod.status().running) { send(res, 409, { ok: false, error: '自动扩容正在运行' }); return; }
+    Promise.resolve(mod.runNow('手动触发')).catch(function () {});
+    send(res, 200, { ok: true, started: true });
+    return;
+  }
+
+  if (u.pathname === '/api/vod/auto-collect' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const r = require('./vod-auto-collect').update(o);
+      if (!r.ok) { send(res, 400, r); return; }
+      send(res, 200, Object.assign({ ok: true }, require('./vod-auto-collect').status()));
     });
     return;
   }
@@ -2843,8 +2936,9 @@ function handleRequest(req, res) {
     send(res, 200, Object.assign({ ok: true }, catalog.diff(u.searchParams.get('since')))); return;
   }
   // 立即跑一轮探测 + 自动建单 + 自动修复（平时由定时器自动跑，这里只用于排障）
+  // 1.7.158：手动触发顺手做首片实测（?frag=1 显式开关，默认也带上；定时轮次不带，省源站带宽）
   if (u.pathname === '/api/catalog/run' && req.method === 'POST') {
-    catalog.runCycle().then(function (s) { send(res, 200, { ok: true, cycle: s }); })
+    catalog.runCycle({ frag: u.searchParams.get('frag') !== '0' }).then(function (s) { send(res, 200, { ok: true, cycle: s }); })
       .catch(function (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); });
     return;
   }
@@ -4023,6 +4117,18 @@ function handleRequest(req, res) {
       let r; try { r = JSON.parse(body); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
       if (!r || typeof r !== 'object') { send(res, 400, { ok: false, error: 'bad payload' }); return; }
       r = normalizeIncomingReport(r);
+      /* 1.7.158b 设备档案补全：只在「本机回环」时用宿主硬件补齐 osBuild/cpu/cores/vendor/model。
+         局域网别的机器连过来时不补 —— 那读到的是宿主硬件，补上去就是错档案。 */
+      try {
+        if (isLoopback(req)) {
+          const si = sysinfo.collect();
+          if (!r.cpu && si.cpu) r.cpu = si.cpu;
+          if (!r.cores && si.cores) r.cores = si.cores;
+          if (!r.osBuild && si.osBuild) r.osBuild = si.osBuild;
+          if (!r.vendor && si.vendor) r.vendor = si.vendor;
+          if (!r.model && si.model) r.model = si.model;
+        }
+      } catch (e) {}
       const stored = deviceOptimizer.appendReport(r);
       try { devops.deviceMetric(r.family || r.platform || r.os || r.osFullName || 'unknown'); } catch (e) {}
       let opt = null;
@@ -4057,7 +4163,21 @@ function handleRequest(req, res) {
   }
   if (u.pathname === '/api/devices' && req.method === 'GET') {
     const l = deviceOptimizer.latest() || {};
-    send(res, 200, { ok: true, devices: l.profiles || {}, summary: l.summary || null, followAllOSVersions: true, auto: true });
+    const all = l.profiles || {};
+    /* 设备台账只列真实设备：baseline-* 是 OS 适配基线档，不是设备，混进来会把 2 台显示成几十台 */
+    const real = {};
+    for (const k of Object.keys(all)) { if (!all[k] || !all[k].baseline) real[k] = all[k]; }
+    /* #60：开鸿设备把兼容层的 6.1 / API12 报上来，真实系统版本只有 hdc 读得到。
+       这里给开鸿记录补一个 real 字段（不改自报值），页面上「自报 / 实机」两个口径都看得到。 */
+    let hdcReal = null;
+    try { if (DEV_MODE) hdcReal = hapPush.realInfoSync(); } catch (e) { hdcReal = null; }
+    if (hdcReal && hdcReal.ok) {
+      for (const k of Object.keys(real)) {
+        if (String(real[k] && real[k].family || '') === 'kaihongos') real[k].real = hdcReal;
+      }
+    }
+    const realCount = Number(l.summary && l.summary.devices);
+    send(res, 200, { ok: true, devices: real, profiles: all, deviceCount: Number.isFinite(realCount) && realCount >= 0 ? realCount : Object.keys(real).length, deviceProfiles: Object.keys(real).length, activeDevices: Number(l.summary && l.summary.activeDevices) || realCount || 0, summary: l.summary || null, followAllOSVersions: true, auto: true });
     return;
   }
   /* 开鸿设备一键推送升级（电脑端 hdc 覆盖安装 HAP）：仅开发端可用 */
@@ -4920,6 +5040,16 @@ function readDailyReports() {
 server.listen(PORT, HOST, () => {
   console.log('[HongHub-Desktop] 服务已启动：http://' + HOST + ':' + PORT + ' （buildId=' + buildId() + '）');
   console.log('[HongHub-Desktop] writable=' + writable + ' reportToken=' + (!!REPORT_TOKEN) + ' fixToken=' + (!!FIX_TOKEN) + ' devMode=' + DEV_MODE);
+  /* 1.7.158b 启动自检（ARM 那半）：x64 包被 ARM64 机器模拟跑时 process.arch 看不出问题，
+     只有 PROCESSOR_ARCHITECTURE=ARM64 能暴露，开机就喊一声，别等用户投诉卡。 */
+  try {
+    const ac = sysinfo.archCheck();
+    if (ac && ac.armSystem) console.warn('[自检] ' + ac.note + '（process.arch=' + ac.processArch + ' / 系统=' + ac.systemArch + '）');
+  } catch (e) {}
+  try {
+    const si = sysinfo.collect();
+    console.log('[自检] 宿主 ' + [si.vendor, si.model].filter(Boolean).join(' ') + ' · ' + si.cpu + ' ×' + si.cores + ' · NT ' + si.osBuild);
+  } catch (e) {}
   /* 局域网自动发现：设备首次启动必须能自己找到中枢，不能指望客户手填 IP。
      2026-12-16：server.js 之前没有挂载 discover，UDP 18787 与 /api/discover 都空着。 */
   try {
@@ -4948,6 +5078,7 @@ server.listen(PORT, HOST, () => {
     console.log('[HongHub-Desktop] 日志轮转（5MB / 保留 3 份）与健康监测（5 分钟）已启用');
   } catch (e) { console.warn('[HongHub-Desktop] 运维监测启动跳过：' + (e && e.message || e)); }
   try { scheduleDailyReport(); } catch (e) { console.warn('[HongHub-Desktop] 每日体检排期跳过：' + (e && e.message || e)); }
+  try { require('./vod-auto-collect').start(); } catch (e) { console.warn('[自动扩容] 排期跳过：' + (e && e.message || e)); }
   /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
      结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */
   try {
@@ -5010,6 +5141,15 @@ server.listen(PORT, HOST, () => {
       const afIv = setInterval(runAutoFollow, afMs || 6 * 60 * 60 * 1000); if (afIv.unref) afIv.unref();
     }
   } catch (e) { console.warn('[HongHub-Desktop] 自动补新集启动跳过：' + ((e && e.message) || e)); }
+  /* 1.7.158 片库增量刷新：滚动回捞全库新集（KH_VOD_REFRESH_MS=0 关闭；默认 30 分钟一批 120 部） */
+  try {
+    const vr = require('./vod-refresh');
+    const st0 = vr.status();
+    if (st0.enabled) {
+      vr.start();
+      console.log('[HongHub-Desktop] 片库增量刷新已排期：每 ' + Math.round(st0.intervalMs / 60000) + ' 分钟一批 ' + st0.batch + ' 部，当前游标 ' + st0.cursor + '/' + (st0.total || '?'));
+    } else { console.log('[HongHub-Desktop] 片库增量刷新已关闭（KH_VOD_REFRESH_MS=0）'); }
+  } catch (e) { console.warn('[HongHub-Desktop] 片库增量刷新启动跳过：' + ((e && e.message) || e)); }
   console.log('[HongHub-Desktop] 自动化运行：' + (AUTO_RUN_ENABLED ? ('已开启（' + (AUTO_RUN_HOUR !== null ? ('每日 ' + AUTO_RUN_HOUR + ':00') : (AUTO_RUN_INTERVAL_MS / 3600000 + ' 小时间隔')) + (AUTO_GOVERN ? ' · 模式=智能自治' : ' · 模式=更新+发布') + '）') : '已关闭'));
   // 自动修 Bug：启动后自动跑一轮，之后按周期自动巡检。全程自动处置 + 自动复检，无需人工复核。
   // KH_BUGFIX_INTERVAL_MS=0 可关闭周期巡检（启动那轮仍会跑）；默认 30 分钟。

@@ -80,6 +80,12 @@ function searchRoots() {
   push(path.join(ROOT, 'dist'));
   push(ROOT);
   push(path.join(ROOT, '..', 'dist'));
+  /* 开发端装在固定目录 Apps\HongHub-Dev 后，ROOT 已不在工程内；
+     必须把本机工程 dist 也纳入扫描，否则永远找不到新出的「开发端 Setup」。 */
+  try {
+    const wb = path.join(os.homedir(), 'WorkBuddy', '2026-11-15-18-33-52', 'HongHub-Desktop', 'dist');
+    if (fs.existsSync(wb)) push(wb);
+  } catch (e) { /* 忽略 */ }
   try {
     const desktop = path.join(os.homedir(), 'Desktop');
     push(desktop);

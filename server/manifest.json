@@ -640,17 +640,12 @@
             "status": "ok"
           },
           {
-            "label": "直播主源",
-            "url": "http://218.84.12.186:8001/hls/main/playlist.m3u8?zxinjd",
-            "status": "ok"
-          },
-          {
             "label": "备用源 2",
             "url": "https://klmysjtzb.rcsxzx.com/hls/klmy2.m3u8",
             "status": "slow"
           }
         ],
-        "sourceCount": 3
+        "sourceCount": 2
       },
       {
         "id": "cn064",
@@ -1761,11 +1756,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-16T14:03:29.681Z",
+    "generatedAt": "2026-12-17T08:02:48.207Z",
     "latest": {
-      "versionName": "1.7.155",
-      "versionCode": 1000269,
-      "publishedAt": "2026-12-16T14:03:29.681Z",
+      "versionName": "1.7.157",
+      "versionCode": 1000271,
+      "publishedAt": "2026-12-17T08:02:48.207Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1820,14 +1815,14 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-16T14:03:29.681Z",
-      "contentVersion": 245
+      "generatedAt": "2026-12-17T05:05:04.139Z",
+      "contentVersion": 246
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.155",
-      "versionCode": 1000269,
+      "versionName": "1.7.157",
+      "versionCode": 1000271,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",

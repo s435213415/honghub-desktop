@@ -136,10 +136,12 @@ function checkPublic(base, ver) {
 /* ---------- 设备版本分布 ---------- */
 function deviceStats() {
   const p = path.join(DATA, 'devices.jsonl');
-  const out = { total: 0, byVersion: {}, byPlatform: {} };
+  const out = { total: 0, byVersion: {}, byPlatform: {}, note: '按真实客户端去重，不含测试、浏览器探活和系统模板' };
   const rel = readJson(path.join(DIST, 'release.json'), {}) || {};
   const curCode = Number(rel.versionCode || 0);
   const curName = String(rel.versionName || '');
+  let opt = null;
+  try { opt = require('./device-optimizer'); } catch (e) { opt = null; }
   let lines = [];
   try {
     const buf = fs.readFileSync(p, 'utf8').trim().split('\n');
@@ -149,6 +151,11 @@ function deviceStats() {
   lines.reverse().forEach(function (ln) {
     let o; try { o = JSON.parse(ln); } catch (e) { return; }
     const id = o.deviceId || o.id || o.fp || o.machine || '';
+    if (!id) return;
+    /* 设备总数只算真正装了客户端并上报的实体机：过滤掉 HeadlessChrome / 测试 ID /
+       浏览器页面探活，并按物理机指纹归并（同一台开鸿重装留下的多个 deviceId 算一台）。 */
+    if (opt && opt.isRealClient && !opt.isRealClient(o)) return;
+    const phys = (opt && opt.physicalKeyOf) ? opt.physicalKeyOf(o) : id;
     /* 版本名藏在 UA 里："...鸿汇影桌面版/1.7.150 Chrome/..."。
        有名字用名字；只有版本号且正好等于当前版本号，就按当前版本名算（否则同一个版本会分列成
        "v1.7.150" 和 "#1000264" 两行，看着像两台不同版本）；其余只能显示 #码。 */
@@ -161,7 +168,7 @@ function deviceStats() {
     else if (code) v = '#' + code;
     else v = '未知';
     const pf = o.platform || o.kind || '未知';
-    if (id && !seen[id]) seen[id] = { v: v, p: pf };
+    if (!seen[phys]) seen[phys] = { v: v, p: pf };
   });
   Object.keys(seen).forEach(function (k) {
     out.total += 1;

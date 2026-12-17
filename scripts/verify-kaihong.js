@@ -70,6 +70,15 @@ function getJson(url) {
     }).on('error', () => resolve(null)).on('timeout', function () { this.destroy(); resolve(null); });
   });
 }
+function getText(url) {
+  return new Promise((resolve) => {
+    http.get(url, { timeout: 6000 }, (res) => {
+      let b = '';
+      res.on('data', (c) => (b += c));
+      res.on('end', () => resolve(res.statusCode === 200 ? b : ''));
+    }).on('error', () => resolve('')).on('timeout', function () { this.destroy(); resolve(''); });
+  });
+}
 
 /* 按 KhHwDec.ets 的规则算预期档位（判据必须逐条对齐，否则真机会假报"不一致"）：
    1) rkvdec / mpp_service / vpu_service 任一可读 → hardware（MPP 通路）
@@ -195,20 +204,26 @@ function expectedVerdict(nodeHit) {
   const items = (diag && (diag.items || diag.packs || diag.list)) || [];
   if (!items.length) warn('中枢没返回列表（' + HUB + '），跳过比对');
   else {
-    const latest = items.slice().sort((a, b) => String(b.at || b.time || '').localeCompare(String(a.at || a.time || '')))[0];
+    /* 只看开鸿/HAP 回传的文本包；桌面端 x64 zip 也会出现在同一个列表里，不能拿它冒充设备诊断 */
+    const hapItems = items.filter((it) => it.deviceId === 'hap-device' || it.kind === 'text' || /\.txt$/i.test(String(it.name || it.file || '')));
+    const pool = hapItems.length ? hapItems : items;
+    const latest = pool.slice().sort((a, b) => String(b.at || b.time || '').localeCompare(String(a.at || a.time || '')))[0];
     log('  最新包：' + (latest.file || latest.name || '?') + ' · ' + (latest.at || latest.time || '?') + ' · ' + (latest.kind || '?'));
-    const txt = await getJson(HUB + '/api/diag/file?file=' + encodeURIComponent(latest.file || latest.name || ''));
-    const body = txt && (txt.text || txt.content) ? String(txt.text || txt.content) : '';
-    if (!body) warn('拿不到最新包的正文，无法比对应用内探测结论');
+    if (latest.kind && latest.kind !== 'text') warn('最新包不是开鸿文本诊断，跳过比对');
     else {
-      const m = body.match(/结论：([a-z]+)\s*·\s*([^\n]*)/);
-      if (!m) warn('诊断文本里没有「== 解码能力 ==」段（这包可能是 1.7.148 及更早）');
+      /* /api/diag/file 要的是 ?device=&name=；以前传 ?file= 会拿不到正文 */
+      const body = await getText(HUB + '/api/diag/file?device=' + encodeURIComponent(latest.deviceId || 'hap-device') + '&name=' + encodeURIComponent(latest.name || latest.file || ''));
+      if (!body) warn('拿不到最新包的正文，无法比对应用内探测结论');
       else {
-        const got = m[1];
-        log('  应用内：' + got + ' · ' + m[2].slice(0, 90));
-        log('  shell  ：' + exp.verdict + ' · ' + exp.why);
-        if (got === exp.verdict) ok('应用内探测与 shell 视角一致');
-        else warn('两边不一致：应用沙箱权限比 shell 紧（常见），以应用内结论为准；若应用内是 unknown 才需要查');
+        const m = body.match(/结论：([a-z]+)\s*·\s*([^\n]*)/);
+        if (!m) warn('诊断文本里没有「== 解码能力 ==」段（这包可能是 1.7.148 及更早）');
+        else {
+          const got = m[1];
+          log('  应用内：' + got + ' · ' + m[2].slice(0, 90));
+          log('  shell  ：' + exp.verdict + ' · ' + exp.why);
+          if (got === exp.verdict) ok('应用内探测与 shell 视角一致');
+          else warn('两边不一致：应用沙箱权限比 shell 紧（常见），以应用内结论为准；若应用内是 unknown 才需要查');
+        }
       }
     }
   }

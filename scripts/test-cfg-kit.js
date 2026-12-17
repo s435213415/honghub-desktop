@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* 统一配置中心注册表自测（台账 #171 · 1.7.94 · 清单 #63）
    注册表写在 app/kh-core.js 里（跑不了 require，这里用正则抽出数组求值），校验：
-   38 项、键名唯一、每项字段齐全、类型合法、数字型有上下限、默认值类型与声明一致、
+   39 项、键名唯一、每项字段齐全、类型合法、数字型有上下限、默认值类型与声明一致、
    分组数与顺序、每个键在客户端代码里真的被读写过（防止登记了不存在的键）。
    不写仓库文件、不碰真存储。
    用法：node scripts/test-cfg-kit.js  → 末行给出通过/失败计数，退出码即结果。 */
@@ -37,7 +37,7 @@ while ((mu = reUsed.exec(allSrc))) used.add(mu[1]);
 
 function main() {
   console.log('\n[1] 规模与唯一性');
-  ok('恰好 38 项', REG.length === 38, String(REG.length));
+  ok('恰好 39 项', REG.length === 39, String(REG.length));
   const keys = REG.map((r) => r && r.k);
   ok('键名无重复', keys.every((k, i) => keys.indexOf(k) === i));
   ok('键名都带 kh_ 前缀', keys.every((k) => typeof k === 'string' && k.indexOf('kh_') === 0));
@@ -56,7 +56,7 @@ function main() {
 
   console.log('\n[3] 键在客户端真的被读写');
   const missing = REG.filter((r) => !used.has(r.k)).map((r) => r.k);
-  ok('38 个键全部在代码里出现过', missing.length === 0, missing.join(','));
+  ok('39 个键全部在代码里出现过', missing.length === 0, missing.join(','));
   const extraKnown = ['kh_kid_pin', 'kh_sub_auto', 'kh_sub_dir'];
   ok('抽查敏感键已登记', extraKnown.every((k) => keys.includes(k)));
 

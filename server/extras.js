@@ -192,6 +192,10 @@ const handoff = {
 };
 
 /* ---------------- 5) 双指标选源 ---------------- */
+/* 1.7.158：原来只有「可达性 + 清单时延」，清单秒回但首片拉不动的源照样拿满分
+   （设备上表现就是转圈不开播、E-UNKNOWN）。现在把 catalog.js 实测的 fragOk/fragMs
+   纳入：首片 ≤2.5 s 满分，2.5–8 s 线性衰减，>8 s 或拉不到记 0，并且总分封顶 50，
+   保证"能开播"的源一定排在"能连通"的源前面。未实测首片的源仍走旧口径，不虚标。 */
 const score = {
   rank(limit) {
     const cat = readJson(CATALOG_FP, { items: [] });
@@ -201,18 +205,35 @@ const score = {
       const list = (it.sources || []).map(function (s, i) {
         const ok = s.status === 'ok';
         const ms = Number(s.ms || 0);
-        /* 成功率 60% + 时延 40%（时延越短越好，30 s 视为 0 分） */
+        const hasFrag = (typeof s.fragOk === 'boolean');
+        const fragOk = hasFrag ? s.fragOk : null;
+        const fragMs = Number(s.fragMs || 0);
+        /* 可达性 45/60 + 清单时延 15/40 + 首片 40 分；清单时延 8 s 以上记 0 */
         const okScore = ok ? 1 : 0;
-        const speedScore = ok && ms > 0 ? Math.max(0, 1 - ms / 30000) : (ok ? 0.85 : 0);
-        const v = Math.round((okScore * 0.6 + speedScore * 0.4) * 1000) / 10;   // 0-100
-        return { index: i, label: s.label || ('线路 ' + (i + 1)), url: s.url, status: s.status, ms: ms, code: s.code || '', error: s.error || '', score: v };
+        const speedScore = ok && ms > 0 ? Math.max(0, 1 - ms / 8000) : (ok ? 0.85 : 0);
+        let fragScore = null;
+        if (hasFrag) {
+          fragScore = !fragOk ? 0 : (fragMs <= 2500 ? 1 : (fragMs >= 8000 ? 0 : 0.15 + 0.85 * (8000 - fragMs) / 5500));
+        }
+        let v;
+        if (hasFrag) v = okScore * 0.45 + speedScore * 0.15 + fragScore * 0.40;
+        else v = okScore * 0.6 + speedScore * 0.4;
+        if (ok && hasFrag && !fragOk) v = Math.min(v, 0.5);   // 清单通但首片死：封顶 50
+        v = Math.round(Math.max(0, Math.min(1, v)) * 1000) / 10;   // 0-100
+        const slow = (ok && ms > 3500) || (hasFrag && (!fragOk || fragMs > 5000));
+        return {
+          index: i, label: s.label || ('线路 ' + (i + 1)), url: s.url, status: s.status, ms: ms,
+          fragOk: hasFrag ? fragOk : null, fragMs: hasFrag ? fragMs : null, fragWhy: s.fragWhy || '',
+          code: s.code || '', error: s.error || '', score: v, slow: slow
+        };
       });
       list.sort(function (a, b) { return b.score - a.score; });
       const best = list[0] || null;
       out.push({
         id: it.id, name: it.name, group: it.group || '', count: list.length,
         usable: list.filter(function (x) { return x.status === 'ok'; }).length,
-        best: best ? { label: best.label, score: best.score, ms: best.ms, status: best.status } : null,
+        playable: list.filter(function (x) { return x.status === 'ok' && x.fragOk !== false && x.score >= 60; }).length,
+        best: best ? { label: best.label, score: best.score, ms: best.ms, status: best.status, fragOk: best.fragOk, fragMs: best.fragMs } : null,
         ranked: list.slice(0, 3)
       });
     });

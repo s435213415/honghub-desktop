@@ -1,7 +1,7 @@
 {
-  "note": "只保留实测能返回片单的采集站。2026-12-16 扩容：并入预留第三方清单里实测可用的 360资源、最大资源、光速资源(切)、非凡直连、建安资源，当前 13 站。",
+  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容：新增速播资源（subocj.com，独立片库）与 360资源站(备)、金鹰(备) 两个备用入口，当前 16 站。",
   "schema": 1,
-  "updatedAt": "2026-12-16T14:46:50Z",
+  "updatedAt": "2026-12-17T04:22:19.977Z",
   "sites": [
     {
       "name": "光速资源",
@@ -54,6 +54,58 @@
     {
       "name": "建安资源",
       "api": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "name": "速播资源",
+      "api": "https://subocj.com/api.php/provide/vod"
+    },
+    {
+      "name": "360资源站(备)",
+      "api": "https://360zyzz.com/api.php/provide/vod"
+    },
+    {
+      "name": "金鹰(备)",
+      "api": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/at/json"
+    },
+    {
+      "name": "好看资源采集官网",
+      "api": "http://hkzyw.com/api.php/provide/vod/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "新芒果资源网",
+      "api": "https://api.changzhang.tv/api.php/provide/vod/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "天涯影视资源网",
+      "api": "https://ty.tyyszy5.com/api.php/provide/vod/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "无水印资源网",
+      "api": "https://api.wsyzy.net/api.php/provide/vod/from/wsym3u8/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "牛牛资源网",
+      "api": "https://api.niuniuzy.me/api.php/provide/vod/from/nnm3u8/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "大众资源站",
+      "api": "https://cdn.dzzyapi.com/api.php/provide/vod/",
+      "addedFrom": "caijiz.com"
+    },
+    {
+      "name": "金鹰备用线",
+      "api": "https://jinyingzy.com/provide/vod/from/jinyingm3u8/",
+      "addedFrom": "public-list"
+    },
+    {
+      "name": "无尽备用线",
+      "api": "https://api.wujinapi.com/api.php/provide/vod/",
+      "addedFrom": "public-list"
     }
   ]
 }

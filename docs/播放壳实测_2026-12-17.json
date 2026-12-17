@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-17",
+  "summary": {
+    "total": 4,
+    "passed": 4
+  },
+  "cases": [
+    {
+      "name": "win-playable",
+      "file": "h264_main.mp4",
+      "decision": "playable",
+      "mediaName": "h264_main.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/24050"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.29",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.00s"
+      },
+      "pass": true
+    },
+    {
+      "name": "win-remux",
+      "file": "h264_main.ts",
+      "decision": "remux",
+      "mediaName": "h264_main_remux.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/24291"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.78",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.04s"
+      },
+      "pass": true
+    },
+    {
+      "name": "win-transcode",
+      "file": "mpeg4_mp3.avi",
+      "decision": "transcode",
+      "mediaName": "mpeg4_mp3_h264.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/21825"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.82",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.10s"
+      },
+      "pass": true
+    },
+    {
+      "name": "kh-av1",
+      "file": "av1_opus.webm",
+      "decision": "transcode",
+      "mediaName": "av1_opus_h264.mp4",
+      "verifyPass": true,
+      "range": {
+        "status": 206,
+        "len": "100",
+        "cr": "bytes 0-99/36515"
+      },
+      "uiPlayback": {
+        "hasVideo": true,
+        "ready": 4,
+        "w": 160,
+        "h": 90,
+        "ct": "1.10",
+        "err": null,
+        "status": "已就绪 160x90 · 时长 2.01s"
+      },
+      "pass": true
+    }
+  ]
+}

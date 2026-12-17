@@ -770,6 +770,45 @@ async function createDiagPack(opt) {
   }
 }
 
+/* 实机版本覆盖（#60）：开鸿把「兼容层」的 6.1 / API12 报给三方应用，
+   真实系统版本只有 hdc 能读到。这里带缓存跑一次 hdc，给设备台账补上真值，
+   不改设备自报字段（自报值仍是页面实际运行环境，两个口径并存不冲突）。 */
+let realCache = { at: 0, data: null, running: false };
+const REAL_TTL = 90 * 1000;
+function realInfoSync() {
+  const now = Date.now();
+  if (realCache.data && now - realCache.at < REAL_TTL) return realCache.data;
+  if (realCache.running) return realCache.data;
+  realCache.running = true;
+  Promise.resolve().then(async () => {
+    try {
+      const hdc = findHdc();
+      if (!hdc) throw new Error('no hdc');
+      const targets = await listTargets(hdc);
+      const t = (targets || [])[0];
+      if (!t) throw new Error('no device');
+      const ver = await run(hdc, ['-t', t, 'shell', 'param get const.product.software.version'], 8000);
+      const api = await run(hdc, ['-t', t, 'shell', 'param get const.ohos.apiversion'], 8000);
+      const disk = await run(hdc, ['-t', t, 'shell', 'param get const.product.cpu.abilist'], 8000);
+      realCache = {
+        at: Date.now(),
+        data: {
+          ok: true, target: t,
+          version: String(ver.out || '').trim(),
+          api: String(api.out || '').trim(),
+          abi: String(disk.out || '').trim(),
+          at: Date.now()
+        }
+      };
+    } catch (e) {
+      realCache = { at: Date.now(), data: realCache.data || { ok: false, reason: String((e && e.message) || e) } };
+    } finally {
+      realCache.running = false;
+    }
+  });
+  return realCache.data;
+}
+
 function info() {
   const hdc = findHdc();
   let hdcOk = false;
@@ -784,4 +823,4 @@ function info() {
   };
 }
 
-module.exports = { noteClient, noteHeartbeat, listDevices, scanLanHdc, createDiagPack, startPush, getJob, info, startDiag, getDiagJob, _findHdc: findHdc, _scanPorts: scanPorts, _resolveHap: resolveHap };
+module.exports = { noteClient, noteHeartbeat, listDevices, scanLanHdc, createDiagPack, startPush, getJob, info, startDiag, getDiagJob, realInfoSync, _findHdc: findHdc, _scanPorts: scanPorts, _resolveHap: resolveHap };

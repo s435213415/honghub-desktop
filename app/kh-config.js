@@ -4,9 +4,10 @@
 /* 1.7.102：不再预置任何样本片源。原 6 部开源电影 / 早年预告（含 2 部完整版）已整块移除；
    片源全部来自「资源」页自建与平台入口，包内不带任何预置条目，也不留占位条目。 */
 var MOVIES = [];
-/* 1.7.143 扩容：片库上限 300 → 1000（1.7.143）→ 3000（1.7.144）。必须与 server/vod-library.js 的 MAX 同值，
-   否则服务端多发、这里截断，或本地存不下。1000 条 ≈ 3MB（含分集），仍在 localStorage 配额内。 */
-var RES_MAX = 3000;
+/* 1.7.143 扩容：片库上限 300 → 1000（1.7.143）→ 3000（1.7.144）→ 5000（1.7.158）。
+   必须与 server/vod-library.js 的 LEGACY_SNAPSHOT_CAP 同值，否则服务端多发、这里截断，或本地存不下。
+   1.7.158 起因片库到 3154 部：3000 上限导致设备端只存到 2786 部、与中枢计数长期对不上。 */
+var RES_MAX = 5000;
 /* ---------------- 影视资源配置：内置资源 + 自建资源 ---------------- */
 var RES_CATEGORIES = ['电影','动画','短剧','剧集','纪录片','综艺'];
 function getRes(){
@@ -660,7 +661,7 @@ function issueRemoteCfg(){
     /* url：用户手填的优先；否则用清单下发的（1.7.106：客户版也收）。开发端没人下发时回落同源
        /api/report；客户版不回落——空着比指向本机自己更清楚，点了开关会提示「请先填写远程收集地址」，
        不会白攒一堆「上次失败」。商店变体只认用户手填，不接受任何预置/下发地址。 */
-    /* KH_REPORT_HUB：仅自测/开发构建由打包链注入的局域网中枢端点（如 http://192.168.1.5:8787/api/report），
+    /* KH_REPORT_HUB：仅自测/开发构建由打包链注入的局域网中枢端点（如 http://192.168.1.100:8787/api/report），
        对外客户/私发/商店包不注入该旗标，回落下面的默认口径；商店变体一律只认手填、不接受预置端点。 */
     url: (typeof c.url === 'string' && /^https?:\/\//i.test(c.url)) ? c.url
        : (window.KH_STORE ? ''
@@ -899,6 +900,20 @@ function syncRemoteNow(){
    页面上摸不到入口就等于没有。这里直接找中枢要 /vod-config.json（公开、无需口令，
    CORS 对 HAP 的 origin 'null' 放行），拿到的 resources 段与 applyRemoteData 完全同构，
    合并逻辑一行不用改。拉不到就静默跳过，不影响本机已有片源。 */
+/* ---------------- 状态栏片库计数（1.7.158） ----------------
+   两个口径分开写清楚：「本机 X 部」是缓存里能点开的条数，「库总 Y 部」是中枢自报总数。
+   以前只写本地条数，中枢 3154 / 本地 2786 时用户以为"资源没更新"。总数不明就只写本地。 */
+function khLibCountText(){
+  var local = 0;
+  try{ local = (typeof allMovies === 'function') ? allMovies().length : 0; }catch(e){ local = 0; }
+  var total = 0;
+  try{ total = Number(window.__KH_LIB_TOTAL || 0); }catch(e){ total = 0; }
+  if(!isFinite(local) || local < 0) local = 0;
+  if(!isFinite(total) || total < local) total = 0;
+  return total > local
+    ? ('本机 ' + local + ' 部 · 库总 ' + total + ' 部')
+    : (local + ' 部影视资源');
+}
 function khVodHubBase(){
   var b = '';
   try{ b = String(window.KH_HUB || ''); }catch(e){}
@@ -908,7 +923,7 @@ function khVodHubBase(){
      以前这里返回空串，khVodPull 第一行就 return null，一次都不拉，
      新装机因此永远「资源 0 部」——而本机 /vod-config.json 明明有 176 条。 */
   if(!b){ try{ var o = String(location.origin || ''); if(/^https?:\/\//i.test(o)) b = o; }catch(e){} }
-  return b.replace(/\/+$/, '');
+  return b.trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
 }
 /* ---------------- 运行日志（1.7.145） ----------------
    设备端 app.log 之前只收 lifecycle 与 console.error，跑一小时才 1.8KB，客户出问题时拉回来等于空。
@@ -945,13 +960,19 @@ function khVodPull(silent){
         if(!d || !Array.isArray(d.resources)) throw new Error('清单不含 resources');
         if(!d.resources.length) return d;
         if(!isFallback) c.url = u;
+        /* 1.7.158：中枢「总片数」与「本机缓存的条数」常常不等（快照被上限截断、无源条目被过滤），
+           以前只显示本地条数，看着像"资源没更新"。这里记住中枢总数，状态栏两个数都摆出来。 */
+        try{
+          var _total = Number(d.total || d.totalAll || 0);
+          if(_total > 0) window.__KH_LIB_TOTAL = _total;
+        }catch(e){}
         applyRemoteData({ resources: d.resources }, c, !!silent);
-        khLog('INFO', 'sync', '快照 ' + d.resources.length + ' 条 · v=' + String(d.v || d.snapshot || '?') +
+        khLog('INFO', 'sync', '快照 ' + d.resources.length + ' 条 · total=' + String(d.total || '?') + ' · v=' + String(d.v || d.snapshot || '?') +
           ' · ' + (Date.now() - _t0) + 'ms · ' + String(u).replace(/^https?:\/\//, ''));
         /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
         try{
           if(typeof els !== 'undefined' && els && els.status){
-            els.status.textContent = allMovies().length + ' 影视资源 · ' + LIVE_CHANNELS.length + ' 直播频道';
+            els.status.textContent = khLibCountText();
           }
         }catch(e){}
         return d;
@@ -1039,6 +1060,13 @@ function khHubResToItem(r, srcUrl){
     ? ('中枢片库实时分发的片源，共 ' + epsN + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(srcUrl || ''))
     : ('中枢片库实时分发的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(srcUrl || ''));
   item.origin = 'hub';
+  /* 1.7.158：中枢片不是「用户自建直链」，别沿用 makeRes 的 own/tags/cast 默认值。
+     数据里确实没有标签就留空数组，让分类页不渲染伪标签维度（此前恒为「自建」，点了也不过滤）。 */
+  item.own = false;
+  item.tags = (Array.isArray(r.tags) && r.tags.length)
+    ? r.tags.slice(0, 4).map(function(t){ return String(t).slice(0, 12); })
+    : [];
+  item.cast = (typeof r.cast === 'string' && r.cast) ? r.cast.slice(0, 60) : '';
   if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
   var rr = Number(r.rating);
   if (isFinite(rr) && rr > 0) item.rating = Math.min(10, Math.round(rr * 10) / 10);
@@ -1194,6 +1222,13 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
       ? ('远程配置实时同步的片源，共 ' + epsN + ' 集' + (urls.length > 1 ? ' · 每集 ' + urls.length + ' 路' : '') + '；来源 ' + hostOf(c.url))
       : ('远程配置实时同步的片源，共 ' + urls.length + ' 路，可自动切换；来源 ' + hostOf(c.url));
     item.origin = 'hub';
+    /* 1.7.158：中枢下发的是采集片库，不是「用户自建直链」。别沿用 makeRes 的 own/tags/cast
+       默认值——此前 3154 条全被标成「自建」，分类页标签筛选只剩一个值、点了也不过滤。 */
+    item.own = false;
+    item.tags = (Array.isArray(r.tags) && r.tags.length)
+      ? r.tags.slice(0, 4).map(function(t){ return String(t).slice(0, 12); })
+      : [];
+    item.cast = (typeof r.cast === 'string' && r.cast) ? r.cast.slice(0, 60) : '';
     /* 1.7.141：中枢下发带封面/评分就直接用，卡片不再只能显示渐变占位 */
     if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
     var rr = Number(r.rating);
@@ -3307,3 +3342,24 @@ function khHotpatchBoot(){
   }).catch(function(e){ KH_HOTPATCH.err = String((e && e.message) || e); });
 }
 try{ setTimeout(function(){ try{ khHotpatchBoot(); }catch(e){} }, 1500); }catch(e){}
+
+/* ---------------- 1.7.158 品牌副标题按平台显示 ----------------
+   index.html 以前写死「KaihongOS · 点击即播」，Windows / macOS 客户机上照抄了开鸿品牌，
+   卸载重装或清缓存后会复现（热补丁只治当时那一份）。这里改成运行期按平台落文案：
+   开鸿 / ArkWeb 设备保持 KaihongOS，桌面端显示「桌面版」。HTML 里只留中性的「点击即播」。 */
+function khPaintBrandSub(){
+  try{
+    var el = document.querySelector('.brand-sub');
+    if(!el) return;
+    var ua = String(navigator.userAgent || '');
+    var hp = !!window.KH_HARMONY || /ArkWeb|OpenHarmony|HarmonyOS|KaihongOS/i.test(ua);
+    var want = hp ? 'KaihongOS · 点击即播' : '桌面版 · 点击即播';
+    if(String(el.textContent || '') !== want) el.textContent = want;
+  }catch(e){}
+}
+try{
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', khPaintBrandSub);
+  else khPaintBrandSub();
+  /* 顶栏是静态节点，正常不会重绘；补一次延迟兜住慢启动。 */
+  setTimeout(khPaintBrandSub, 800);
+}catch(e){}

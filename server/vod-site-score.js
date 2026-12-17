@@ -42,14 +42,18 @@ function record(runs) {
     const cur = d.sites[k] || {
       name: k, api: r.api || '', runs: [], okRuns: 0, failStreak: 0, status: 'on', lastAt: null, lastWhy: ''
     };
-    const ok = !r.error && Number(r.usable || r.got || 0) > 0;
-    cur.runs.push({ at: at, ok: ok ? 1 : 0, got: Number(r.got || 0), usable: Number(r.usable || 0),
-      why: String(r.error || '').slice(0, 80) });
+    /* 有出流体检结果时按「真能播的条数」算健康，避免列表能拉但全是死流的站永远不下线 */
+    const produced = (r.alive !== undefined && r.alive !== null) ? Number(r.alive) : Number(r.usable || r.got || 0);
+    const explicit = typeof r.healthy === 'boolean';
+    const ok = explicit ? r.healthy : (!r.error && produced > 0);
+    const why = String(r.error || r.why || (produced > 0 ? '' : ('本轮 0 出流（候选 ' + Number(r.got || 0) + ' 条）'))).slice(0, 80);
+    cur.runs.push({ at: at, ok: ok ? 1 : 0, got: Number(r.got || 0), usable: Number(r.usable || 0), alive: (r.alive !== undefined ? Number(r.alive) : null),
+      why: ok ? '' : why });
     if (cur.runs.length > KEEP_RUNS) cur.runs.splice(0, cur.runs.length - KEEP_RUNS);
     cur.okRuns = cur.runs.filter(function (x) { return x.ok; }).length;
     cur.failStreak = ok ? 0 : (Number(cur.failStreak || 0) + 1);
     cur.lastAt = at;
-    cur.lastWhy = ok ? '' : String(r.error || ('本轮 0 产出（' + Number(r.got || 0) + ' 条候选）')).slice(0, 80);
+    cur.lastWhy = ok ? '' : why;
     if (cur.failStreak >= OFF_STREAK) cur.status = 'off';
     else if (ok && cur.status === 'off') cur.status = 'on';
     if (!cur.api && r.api) cur.api = r.api;
@@ -80,13 +84,39 @@ function rank(sites) {
   });
 }
 
-/* 采集前过滤：status=off 的站跳过（仍保留在清单里，可一键恢复） */
-function filterActive(sites) {
+/* 采集前过滤：status=off 的站默认跳过；但过了冷却期（默认 6 小时）会放出来复检一次，
+   复检成功自动回 on，失败继续 off 并重新计时 —— 否则下线的站永远没机会恢复。 */
+const OFF_COOLDOWN_MS = (function () {
+  const m = Number(process.env.KH_SITE_OFF_COOLDOWN_MIN);
+  return (isFinite(m) && m > 0 ? m : 360) * 60 * 1000;
+})();
+
+function retryAtOf(rec) {
+  if (!rec || rec.status !== 'off') return null;
+  const t = Date.parse(rec.lastAt || '');
+  return isFinite(t) ? new Date(t + OFF_COOLDOWN_MS).toISOString() : new Date(0).toISOString();
+}
+
+function isDueForRetry(rec, now) {
+  if (!rec || rec.status !== 'off') return false;
+  const t = Date.parse(rec.lastAt || '');
+  return !isFinite(t) || ((now || Date.now()) - t) >= OFF_COOLDOWN_MS;
+}
+
+function filterActive(sites, now) {
   const d = read();
   return (sites || []).filter(function (s) {
     const r = d.sites[keyOf(s)];
-    return !(r && r.status === 'off');
+    if (!(r && r.status === 'off')) return true;
+    return isDueForRetry(r, now || Date.now());
   });
+}
+
+function statusOf(name) {
+  const d = read();
+  const r = d.sites[String(name || '').trim()];
+  if (!r) return { exists: false, status: 'unknown', retryAt: null };
+  return { exists: true, status: r.status || 'on', failStreak: r.failStreak || 0, retryAt: retryAtOf(r) };
 }
 
 function setStatus(name, status) {
@@ -110,6 +140,7 @@ function snapshot() {
       name: r.name, api: r.api, status: r.status || 'on',
       score: scoreOf(r), okRuns: r.okRuns || 0, runs: (r.runs || []).length,
       failStreak: r.failStreak || 0, lastAt: r.lastAt, lastWhy: r.lastWhy || '',
+      retryAt: retryAtOf(r),
       lastGot: (r.runs && r.runs.length) ? r.runs[r.runs.length - 1].got : null
     };
   }).sort(function (a, b) { return b.score - a.score; });
@@ -117,4 +148,4 @@ function snapshot() {
     total: list.length, off: list.filter(function (x) { return x.status === 'off'; }).length, sites: list };
 }
 
-module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, OFF_STREAK, KEEP_RUNS };
+module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS };

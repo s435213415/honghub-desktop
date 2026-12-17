@@ -355,7 +355,9 @@ def build_into(target):
     hub = default_hub()
     if os.path.exists(target):
         shutil.rmtree(target)
-    shutil.copytree(src, target)
+    shutil.copytree(src, target, ignore=shutil.ignore_patterns('*.bak', '*.bak-*', '*.orig', '*.tmp'))
+    # 1.7.158：app/ 下的手工备份（如 kh-app.js.bak-20261216-1212，296 KB）以前被整包拷进 HAP，
+    # 白白撑大安装包还泄露源码；打包一律剔除备份/临时文件，源目录本身不动。
     # 客户包剔除随包文档：lib/*.md 只是源清单编写说明，运行时代码零引用。
     # kh-admin.js 不能删：网站/资源管理的 20 个函数由 kh-app.js 与 kh-core.js 直接调用，删了客户版会 ReferenceError。
     if os.environ.get('KH_DEVUI') != '1':

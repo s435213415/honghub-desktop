@@ -5,6 +5,9 @@
   window.__KH_DIAG_ALLOW = __KH_DIAG_ALLOW__;   /* 正式包 false / 调试包（KH_DIAG=1）true */
   var KH_HUB_DEFAULT = '__KH_HUB_DEFAULT__';
   var KH_HUB_CANDIDATES = __KH_HUB_CANDIDATES__;   // 构建时写入的本机所有可达地址
+  function cleanHub(u) {
+    return String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
+  }
   var KH_HUB = (function () {
     /* 地址存两处：运维条写 khHub，页面设置页写 kh_hub_url。任一被清空时另一个仍能顶住，
        不会静默回落到构建注入的 127.0.0.1（曾出现“改完地址、一存口令又变回本机”）。
@@ -12,11 +15,11 @@
        所以 127/localhost 一律当空处理，交给自动发现去找局域网中枢。 */
     function loop(u) { return /^https?:\/\/(127\.|localhost|\[::1\])/i.test(String(u || '')); }
     try {
-      var a = localStorage.getItem('khHub') || '', b = localStorage.getItem('kh_hub_url') || '';
-      var v = (a || b || KH_HUB_DEFAULT || '').replace(/\/+$/, '');
+      var a = cleanHub(localStorage.getItem('khHub')), b = cleanHub(localStorage.getItem('kh_hub_url'));
+      var v = (a || b || cleanHub(KH_HUB_DEFAULT));
       return loop(v) ? '' : v;
     } catch (e) {
-      var d0 = String(KH_HUB_DEFAULT || '').replace(/\/+$/, '');
+      var d0 = cleanHub(KH_HUB_DEFAULT);
       return loop(d0) ? '' : d0;
     }
   })();
@@ -75,7 +78,7 @@
     var out = [], seen = {}, tail = [];
     function loop(u) { return /^https?:\/\/(127\.|localhost|\[::1\])/i.test(String(u || '')); }
     function add(u, allowLoop) {
-      if (!u) return; u = String(u).replace(/\/+$/, '');
+      if (!u) return; u = cleanHub(u);
       if (!/^https?:\/\//i.test(u) || seen[u]) return;
       /* 回环排到最后：只有前面所有局域网地址都探不通才试它（hdc 转发场景）。
          以前 KH_HUB_DEFAULT 若是 127.0.0.1，会排在候选地址前面，直接把设备焊在回环上。 */

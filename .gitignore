@@ -100,3 +100,7 @@ server/data/device-diag/
 server/data/catalog-backups/
 server/data/hotpatch/
 harmony/signing/keys-kaihong/
+# ---------- 片库数据分片备份（2026-12-17 补）----------
+# vod.jsonl.1.gz / .2.gz 是运行期切分的历史数据，非源码
+server/data/*.jsonl.*.gz
+run-cycle-frag.js

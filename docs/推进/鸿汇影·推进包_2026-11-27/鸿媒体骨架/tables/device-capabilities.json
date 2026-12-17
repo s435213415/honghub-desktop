@@ -2,16 +2,56 @@
   "schema": "device-capabilities/1",
   "id": "win-desktop-electron",
   "name": "本机 Windows 11 · 鸿汇影桌面版（Electron+Chromium）",
-  "source": "鸿汇影·后期排期表.xlsx / 格式兼容表（2026-11-27 口径）",
-  "measured": "2026-11-27",
-  "containers": { "mp4": "ok", "mkv": "ok", "webm": "ok", "ts": "ok" },
+  "source": "鸿汇影·后期排期表.xlsx / 格式兼容表（2026-12-17 实测更新）",
+  "measured": "2026-12-17",
+  "containers": {
+    "mp4": "ok",
+    "mkv": "ok",
+    "webm": "ok",
+    "ts": "fail",
+    "avi": "fail"
+  },
   "vcodecs": {
-    "h264": { "profiles": ["Constrained Baseline", "Baseline", "Main", "High"], "pix": ["yuv420p"] },
-    "vp9": { "profiles": null, "pix": null }
+    "h264": {
+      "profiles": [
+        "Constrained Baseline",
+        "Baseline",
+        "Main",
+        "High"
+      ],
+      "pix": [
+        "yuv420p"
+      ]
+    },
+    "vp9": {
+      "profiles": null,
+      "pix": null
+    },
+    "av1": {
+      "profiles": null,
+      "pix": null
+    }
   },
   "maxBitrate": 40000000,
-  "maxRes": [3840, 2160],
-  "acodecs": { "aac": "ok", "mp3": "ok", "opus": "ok" },
-  "subtitles": ["subrip", "ass", "mov_text", "webvtt"],
-  "notes": ["HEVC 取决于硬件解码，未实测，故意不列入 → 命中即判转码（保守）", "AV1 未测，未列入"]
+  "maxRes": [
+    3840,
+    2160
+  ],
+  "acodecs": {
+    "aac": "ok",
+    "mp3": "ok",
+    "opus": "ok"
+  },
+  "subtitles": [
+    "subrip",
+    "ass",
+    "mov_text",
+    "webvtt"
+  ],
+  "notes": [
+    "2026-12-17 Windows Edge Chromium 实测：MP4/MKV/WebM 均有画面；TS/AVI 解复用失败（DEMUXER_ERROR_COULD_NOT_OPEN）",
+    "HEVC 实测有声无画（videoWidth=0），不列入 → 命中判转码",
+    "AV1 在 Windows Chromium 实测可出画，已列入；开鸿浏览器 AV1 有声无画，不列入开鸿表",
+    "MP3 仅在 AVI 样本中随容器失败，未测独立 MP3，沿用原口径"
+  ]
 }

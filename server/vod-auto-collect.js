@@ -1,0 +1,188 @@
+'use strict';
+/* 片库自动扩容定时器
+   配置文件：server/data/vod-auto-collect.json  { enabled, hour, minute, nextAt }
+   - 默认每天 03:30 跑一轮 vod-collect（limit 400 / pages 30 / perSource 100 / perCategory 100）
+   - 每 30 秒检查一次；用户改 hour/minute 后无需重启，下一拍自动重算 nextAt
+   - 环境变量：KH_VOD_AUTO_COLLECT=0 关闭；KH_VOD_AUTO_COLLECT_HOUR / _MINUTE 临时覆盖
+   - 成功后把 server/data/vod.jsonl 同步到 server/seed/vod.jsonl
+*/
+const fs = require('fs');
+const path = require('path');
+
+const DATA = path.join(__dirname, 'data');
+const FILE = path.join(DATA, 'vod-auto-collect.json');
+const VOD = path.join(DATA, 'vod.jsonl');
+const SEED = path.join(__dirname, 'seed', 'vod.jsonl');
+
+const DEFAULTS = { enabled: true, hour: 3, minute: 30 };
+
+function clampInt(v, min, max, dft) {
+  const n = Number(v);
+  if (!isFinite(n)) return dft;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function parseTime(s) {
+  const m = String(s || '').trim().match(/^([01]?\d|2[0-3])\s*[:：.]\s*([0-5]?\d)$/);
+  if (!m) return null;
+  return { hour: Number(m[1]), minute: Number(m[2]) };
+}
+
+function computeNext(hour, minute, from) {
+  const base = new Date(from || Date.now());
+  const t = new Date(base.getTime());
+  t.setHours(hour, minute, 0, 0);
+  if (t.getTime() <= base.getTime()) t.setDate(t.getDate() + 1);
+  return t.toISOString();
+}
+
+function normalize(raw) {
+  const o = Object.assign({}, DEFAULTS, (raw && typeof raw === 'object') ? raw : {});
+  if (o.time) {
+    const p = parseTime(o.time);
+    if (p) { o.hour = p.hour; o.minute = p.minute; }
+  }
+  o.hour = clampInt(process.env.KH_VOD_AUTO_COLLECT_HOUR != null && process.env.KH_VOD_AUTO_COLLECT_HOUR !== '' ? process.env.KH_VOD_AUTO_COLLECT_HOUR : o.hour, 0, 23, DEFAULTS.hour);
+  o.minute = clampInt(process.env.KH_VOD_AUTO_COLLECT_MINUTE != null && process.env.KH_VOD_AUTO_COLLECT_MINUTE !== '' ? process.env.KH_VOD_AUTO_COLLECT_MINUTE : o.minute, 0, 59, DEFAULTS.minute);
+  o.enabled = String(process.env.KH_VOD_AUTO_COLLECT || '') === '0' ? false : o.enabled !== false;
+  delete o.time;
+  return o;
+}
+
+function readConfig() {
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { raw = null; }
+  const cfg = normalize(raw);
+  if (!raw || !raw.nextAt || Number(raw.hour) !== cfg.hour || Number(raw.minute) !== cfg.minute || raw.enabled !== cfg.enabled) {
+    cfg.nextAt = cfg.enabled ? computeNext(cfg.hour, cfg.minute) : null;
+    writeConfig(cfg);
+  }
+  return cfg;
+}
+
+function writeConfig(cfg) {
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(FILE, JSON.stringify({
+      enabled: cfg.enabled !== false,
+      hour: cfg.hour,
+      minute: cfg.minute,
+      nextAt: cfg.nextAt || null,
+      updatedAt: new Date().toISOString(),
+      lastRunAt: cfg.lastRunAt || null,
+      lastOk: cfg.lastOk == null ? null : cfg.lastOk,
+      lastError: cfg.lastError || null,
+      lastPicked: cfg.lastPicked || null
+    }, null, 2) + '\n', 'utf8');
+  } catch (e) { /* 状态写不进去不影响服务 */ }
+}
+
+function update(patch) {
+  const cur = readConfig();
+  const p = patch || {};
+  const next = Object.assign({}, cur);
+  if (p.time) {
+    const t = parseTime(p.time);
+    if (!t) return { ok: false, error: '时间格式应为 HH:MM（例如 03:30）' };
+    next.hour = t.hour; next.minute = t.minute;
+  }
+  if (p.hour != null) next.hour = clampInt(p.hour, 0, 23, next.hour);
+  if (p.minute != null) next.minute = clampInt(p.minute, 0, 59, next.minute);
+  if (p.enabled != null) next.enabled = p.enabled !== false && p.enabled !== 'false' && p.enabled !== 0 && p.enabled !== '0';
+  next.nextAt = next.enabled ? computeNext(next.hour, next.minute) : null;
+  writeConfig(next);
+  return { ok: true, config: next };
+}
+
+let running = false;
+let timer = null;
+let lastRun = { at: null, ok: null, error: null, picked: null };
+
+async function runNow(why) {
+  if (running) return { ok: false, error: '正在采集，跳过' };
+  running = true;
+  lastRun.at = new Date().toISOString();
+  try {
+    /* 在线采集站不足时，先从候选池实测补位（站够则立即跳过，不拖慢采集） */
+    try {
+      const refill = require('./vod-source-refill');
+      const rf = await refill.refill({ apply: true });
+      if (rf && !rf.skipped) {
+        console.log('[自动扩容] 采集站补位：实测 ' + (rf.probed || 0) + ' 个候选 → 可用 ' + (rf.okCount || 0) + ' 个 → 新增 ' + ((rf.added || []).length) + ' 个');
+      }
+    } catch (e) { console.warn('[自动扩容] 采集站补位跳过：' + ((e && e.message) || e)); }
+    const collector = require('./vod-collect');
+    console.log('[自动扩容] 开始采集（' + (why || '手动') + '）');
+    const r = await collector.run({
+      limit: 120,
+      pages: 2,
+      perSource: 30,
+      perCategory: 40,
+      balanced: true,
+      probe: true
+    });
+    const ok = !!(r && r.ok !== false);
+    lastRun.ok = ok;
+    lastRun.error = ok ? null : String((r && r.error) || '采集失败');
+    lastRun.picked = r && typeof r.picked === 'number' ? r.picked : null;
+    if (ok) {
+      try {
+        if (fs.existsSync(VOD)) {
+          fs.mkdirSync(path.dirname(SEED), { recursive: true });
+          fs.copyFileSync(VOD, SEED);
+        }
+      } catch (e) { console.warn('[自动扩容] 同步 seed 失败：' + (e && e.message || e)); }
+    }
+    const cfg = readConfig();
+    cfg.lastRunAt = lastRun.at;
+    cfg.lastOk = lastRun.ok;
+    cfg.lastError = lastRun.error;
+    cfg.lastPicked = lastRun.picked;
+    cfg.nextAt = cfg.enabled ? computeNext(cfg.hour, cfg.minute) : null;
+    writeConfig(cfg);
+    console.log('[自动扩容] 完成：ok=' + ok + ' picked=' + lastRun.picked + (lastRun.error ? (' err=' + lastRun.error) : ''));
+    return { ok: ok, picked: lastRun.picked, error: lastRun.error };
+  } catch (e) {
+    lastRun.ok = false;
+    lastRun.error = String((e && e.message) || e);
+    const cfg = readConfig();
+    cfg.lastRunAt = lastRun.at;
+    cfg.lastOk = false;
+    cfg.lastError = lastRun.error;
+    cfg.nextAt = cfg.enabled ? computeNext(cfg.hour, cfg.minute) : null;
+    writeConfig(cfg);
+    console.warn('[自动扩容] 失败：' + lastRun.error);
+    return { ok: false, error: lastRun.error };
+  } finally {
+    running = false;
+  }
+}
+
+function status() {
+  const cfg = readConfig();
+  return Object.assign({}, cfg, {
+    running: running,
+    lastRun: lastRun,
+    localTime: new Date().toLocaleString('zh-CN')
+  });
+}
+
+function tick() {
+  try {
+    const cfg = readConfig();
+    if (!cfg.enabled || !cfg.nextAt) return;
+    if (Date.now() >= Date.parse(cfg.nextAt)) runNow('定时');
+  } catch (e) { /* 定时器单次失败不影响服务 */ }
+}
+
+function start() {
+  if (timer) return timer;
+  const cfg = readConfig();
+  console.log('[自动扩容] 已排期：每天 ' + String(cfg.hour).padStart(2, '0') + ':' + String(cfg.minute).padStart(2, '0')
+    + (cfg.enabled ? (' · 下次 ' + new Date(cfg.nextAt).toLocaleString('zh-CN')) : ' · 已关闭'));
+  timer = setInterval(tick, 30 * 1000);
+  if (timer.unref) timer.unref();
+  return timer;
+}
+
+module.exports = { start, status, update, runNow, readConfig, parseTime, computeNext };

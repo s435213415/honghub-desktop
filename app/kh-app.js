@@ -1225,6 +1225,7 @@ els.video.addEventListener('error', function(){
   var cur = els.video.currentSrc || '';
   if(tail && cur && cur.toLowerCase().indexOf(tail.toLowerCase()) < 0) return;
   state.lastVideoErr = els.video.error ? els.video.error.code : 0;
+  if(typeof khMarkFail === 'function') khMarkFail('video-err', 'code=' + state.lastVideoErr);
   /* 1.7.126：code=4（MEDIA_ERR_SRC_NOT_SUPPORTED）几乎都是编码/容器不支持，
      开鸿侧实测常伴 PIPELINE_ERROR_EXTERNAL_RENDERER_FAILED（H.265 硬解起不来）。
      旧逻辑只默默换源，用户看到的就是「卡在缓冲里」；这里说明原因再换路。 */
@@ -1459,7 +1460,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000269;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000271;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1478,7 +1479,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.155')
+  || (window.KH_VERSION_NAME || '1.7.157')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -2313,6 +2314,18 @@ function khP2Apply(notify){
 /* 带策略的 fetch：并发上限 / 超时 / 重试都读 kh_p2（清单 35 / 36）。
    调用点与原 fetch 完全兼容；原始环境没有 KHP2 时退回原生 fetch。 */
 function khFetch(url, init){
+  init = init || {};
+  /* 统一补中枢口令头：以前 KHP2 分支直接返回，绕过了 kh-core 的 khFetchCore 注入，
+     导致设备端只要启用了 KHP2 就拉不到 /api/issues、/api/features/sync、/api/manifest/meta（401）。 */
+  try{
+    var h = {};
+    var src = init.headers || {};
+    for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) h[k] = src[k];
+    var tok = '';
+    try { tok = localStorage.getItem('khAccessToken') || localStorage.getItem('kh_access_token') || window.KH_ACCESS_TOKEN || ''; } catch (e) {}
+    if (tok) h['X-KH-Access-Token'] = tok;
+    init.headers = h;
+  }catch(e){}
   try{
     if (window.KHP2 && typeof KHP2.fetch === 'function') {
       return KHP2.fetch(url, { init: init, cfg: khP2Cfg() });
@@ -4277,6 +4290,13 @@ function khFeatureAutoUpdate(){
 function khDevicePayload(){
   var d = window.KH_DEVICE || {}, p = khPlayerProfile();
   var id = 'dev-anon';
+  /* 1.7.158（#60）：原生注入的真实 ABI / 完整版本号，优先于 UA 推断 */
+  var nativeAbi = '';
+  try{ nativeAbi = String((window.__KH_OS && window.__KH_OS.abi) || (window.__KH_CAPS && window.__KH_CAPS.abi) || ''); }catch(e){ nativeAbi = ''; }
+  /* 1.7.158（#63）：原生能力表给了真实屏幕/密度/解码档就照它报，
+     拿不到才退回 window.innerWidth（那是扣掉标题栏后的窗口，不是屏幕）。 */
+  var caps = null;
+  try{ caps = window.__KH_CAPS || null; }catch(e){ caps = null; }
   try{
     id = localStorage.getItem('khDeviceId');
     if(!id){ id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8); localStorage.setItem('khDeviceId', id); }
@@ -4285,12 +4305,48 @@ function khDevicePayload(){
     schema: 1, app: 'HongHub', kind: 'device-profile', deviceId: id,
     platform: window.KH_HARMONY ? 'harmony' : 'desktop',
     os: d.osFullName || p.os || '', osFullName: d.osFullName || '',
-    osVersion: d.osVersion || '', apiVersion: d.apiVersion || null,
-    ua: navigator.userAgent || '', marketName: d.marketName || '', abi: d.abi || '',
+    osVersion: d.osVersion || ((window.__KH_OS && (window.__KH_OS.displayVersion || window.__KH_OS.distributionOSVersion)) || ''),
+    apiVersion: d.apiVersion || ((window.__KH_OS && Number(window.__KH_OS.sdkApiVersion)) || null),
+    ua: navigator.userAgent || '', marketName: d.marketName || '', abi: d.abi || nativeAbi || '',
     tier: d.tier || '', arch: p.arch, mem: p.mem, memTier: p.memTier,
-    appCode: KH_APP_CODE, screenW: window.innerWidth || 0, screenH: window.innerHeight || 0
+    apiReal: (window.__KH_OS && Number(window.__KH_OS.sdkApiVersion)) || null,
+    osBuild: (window.__KH_OS && (window.__KH_OS.displayVersion || window.__KH_OS.osBuild)) || '',
+    appCode: KH_APP_CODE,
+    screenW: (caps && Number(caps.screenW)) || window.innerWidth || 0,
+    screenH: (caps && Number(caps.screenH)) || window.innerHeight || 0,
+    density: (caps && Number(caps.density)) || 0,
+    decode: (caps && caps.decode) || ''
   };
 }
+/* 1.7.158（#62）前后台切换：HAP 原生在 onBackground/onForeground 推 __KH_PAGE_STATE。
+   切后台立即暂停并停分片加载（以前只记 phase，最小化后仍在拉流耗流量）；
+   回前台不自动续播——由用户自己点播放，避免"切回来突然出声"。 */
+window.__KH_ON_PAGE_STATE = function(s){
+  try{
+    if(String(s) !== 'background'){ return; }
+    /* 同一次最小化会来 2~3 路通知（原生 windowStageEvent + eventHub + visibilitychange 兜底），
+       1 秒内重复的直接丢弃，避免重复 stopLoad 和三行一样的日志 */
+    var now = Date.now();
+    if(window.__KH_BG_AT && now - window.__KH_BG_AT < 1000){ return; }
+    window.__KH_BG_AT = now;
+    var v = document.querySelector('video');
+    var wasPlaying = !!(v && !v.paused);
+    if(v && !v.paused){ try{ v.pause(); }catch(e){} }
+    try{
+      var h = (window.KHPlayer && typeof window.KHPlayer.current === 'function') ? window.KHPlayer.current() : null;
+      if(h && typeof h.stopLoad === 'function') h.stopLoad();
+    }catch(e){}
+    try{ console.log('[前后台] background · 播放中=' + wasPlaying + ' · 已暂停'); }catch(e){}
+    try{ if(typeof khDiagLog === 'function'){ khDiagLog('切后台，已暂停播放'); } }catch(e){}
+  }catch(e){}
+};
+/* 兜底：原生窗口事件拿不到时，页面自己也能感知被隐藏（最小化 / 切到别的全屏应用） */
+try{
+  document.addEventListener('visibilitychange', function(){
+    try{ if(document.hidden){ window.__KH_ON_PAGE_STATE('background'); } }catch(e){}
+  });
+}catch(e){}
+
 /* 1.7.154 设备心跳：每 60 秒自动上报在线/IP/版本/型号，设备面板实时显示在线离线，换 IP 自动更新 */
 function khHeartbeat(){
   if(!window.fetch) return;
@@ -4365,7 +4421,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.155-desktop', appCode: 1000269
+      densityDPI: 96, appVersion: '1.7.157-desktop', appCode: 1000271
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5486,6 +5542,7 @@ function khPlayLogText(){
     var t = '';
     try{ t = new Date(it.at).toLocaleString('zh-CN', { hour12: false }); }catch(e){}
     return [t + '  code=' + (it.code == null ? '无' : it.code) + (it.hls ? ('  hls=' + it.hls) : '') +
+      (it.kind ? ('  kind=' + it.kind) : '') + (it.detail ? ('  detail=' + it.detail) : '') +
       (it.watchdog ? ('  timeout=' + it.watchdog) : '') + (it.online === false ? '  offline' : ''),
       '  ' + (it.reason || ''), '  ' + (it.src || '')].join('\n');
   }).join('\n');
@@ -5552,4 +5609,16 @@ function khPlayLogCopy(){
   }
   setTimeout(function(){ once(0); }, 8000);
   window.addEventListener('load', function(){ setTimeout(function(){ once(0); }, 12000); });
+})();
+
+/* 1.7.158 修：顶栏副标题原来在 index.html 里写死「KaihongOS · 点击即播」，
+   Windows 客户版也照抄，客户机顶栏出现开鸿品牌。改为按运行平台出文案：
+   开鸿/ArkWeb 设备端保留 KaihongOS，桌面端（Windows/macOS）显示「桌面版」。 */
+(function(){
+  try{
+    var ua = navigator.userAgent || '';
+    var isHarmony = !!window.KH_HARMONY || /ArkWeb|OpenHarmony|HarmonyOS|KaihongOS/i.test(ua);
+    var el = document.querySelector('.brand-sub');
+    if(el) el.textContent = isHarmony ? 'KaihongOS · 点击即播' : '桌面版 · 点击即播';
+  }catch(e){}
 })();

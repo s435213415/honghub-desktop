@@ -151,7 +151,8 @@
         var cur = (k === curV) ? ' <span class="muted">当前版</span>' : '';
         return '<div class="kv"><span>' + k + cur + '</span><b>' + dv.byVersion[k] + ' 台</b></div>';
       }).join('');
-      $('devs').innerHTML = '<div class="kv"><span>设备总数</span><b>' + (dv.total || 0) + '</b></div>' + (rows || '<div class="muted">暂无回传</div>');
+      $('devs').innerHTML = '<div class="kv"><span>设备总数</span><b>' + (dv.total || 0) + '</b></div>' +
+        '<div class="muted">' + (dv.note || '按真实客户端去重，不含测试、浏览器探活和系统模板') + '</div>' + (rows || '<div class="muted">暂无回传</div>');
 
       var a = d.artifacts || {};
       var list = [

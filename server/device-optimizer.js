@@ -132,6 +132,36 @@ function fingerprintOf(x) {
   if (x.family === 'kaihongos') return 'k:' + x.osVersion + ':' + (x.screenW || '') + 'x' + (x.screenH || '');
   return 'id:' + x.deviceId;
 }
+/* 只把「真正装了客户端且真正上报的物理设备」算进设备总数：
+   - 排除 baseline-* 系统模板、verify-* / harmony-pc 等内测假 ID
+   - 排除 HeadlessChrome / Playwright / Puppeteer 等自动化探活
+   - 排除浏览器页面访问（没有 appCode 或不是桌面客户端 / 开鸿 HAP）
+   历史上这些行仍保留在 devices.jsonl，但不再把设备数撑大。 */
+function isRealClient(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  const id = String(rec.deviceId || rec.id || rec.fp || rec.machine || '');
+  if (!id) return false;
+  if (/^(baseline-|verify-|harmony-pc$|unknown-unknown-)/i.test(id)) return false;
+  if (rec.baseline === true || rec.kind === 'ua-auto-detect' || rec.platform === 'auto') return false;
+  const ua = String(rec.ua || rec.userAgent || rec.os || rec.osFullName || '');
+  if (/HeadlessChrome|PhantomJS|Puppeteer|Playwright|jsdom|bot|crawler|spider/i.test(ua)) return false;
+  const code = Number(rec.appCode || rec.versionCode || 0);
+  if (!code) return false;
+  const family = familyOf(rec);
+  if (family === 'kaihongos') {
+    return /KaihongOS|OpenHarmony|ArkWeb|HarmonyOS|harmony/i.test(String(rec.platform || '') + ' ' + ua);
+  }
+  return /鸿汇影桌面版|Electron\//i.test(ua);
+}
+function physicalKeyOf(rec, family, version) {
+  const fam = family || familyOf(rec);
+  const ver = version || detectVersion(rec, fam);
+  if (fam === 'kaihongos') {
+    const w = Number(rec.screenW) || 0, h = Number(rec.screenH) || 0;
+    if (w > 0 && h > 0) return 'k:' + ver + ':' + w + 'x' + h;
+  }
+  return 'id:' + String(rec.deviceId || rec.id || rec.fp || rec.machine || '');
+}
 /* 设备形态：caps 里报的优先，其次看屏幕尺寸，最后才信 UA。
    深开鸿 ArkWeb 的 UA 固定是 "(Phone; OpenHarmony x.y)"，连 1366×685 的 PC 也这么报，
    直接采信会把 PC 当成手机套手机布局，所以屏幕能判就先按屏幕判。 */
@@ -171,7 +201,7 @@ function optimize(rec) {
   }
   const ctx = { family, osVersion: version, tier, plan, compat };
   const fixes = autoFix(rec, ctx);
-  return {
+  const out = {
     deviceId: rec.deviceId || rec.id || (family + '-' + version + '-' + tier),
     baseline: rec.baseline === true,
     family, familyLabel: (FAMILIES.find(f => f.key === family) || {}).label || family,
@@ -192,6 +222,10 @@ function optimize(rec) {
     fixes, auto: true, noReview: true,
     update: plan.update, guarantee: plan.guarantee
   };
+  /* 只供 run() 计数使用：不写进 JSON / 接口，避免把历史噪声带给客户端 */
+  Object.defineProperty(out, '_realClient', { value: isRealClient(rec), enumerable: false });
+  Object.defineProperty(out, '_physKey', { value: physicalKeyOf(rec, family, version), enumerable: false });
+  return out;
 }
 /* 单台设备即时优化（供 /api/delivery/plan 直接附带，不写盘） */
 function forDevice(q) { return optimize(normalizeQuery(q || {})); }
@@ -243,7 +277,7 @@ function run(opts) {
      baseline-* 的含义是「这个系统版本即使没有设备也提前给一套策略」，
      单独记 baselines，永远不进设备数。 */
   const profiles = {}, families = {}, devSets = {}, famSets = {}, lastReal = {};
-  const activeIds = new Set(), activeFp = new Set();
+  const activeIds = new Set(), activePhys = new Set(), realPhys = new Set();
   const DAY = 86400000, now = Date.now();
   let baselineCount = 0, reportCount = 0;
   optimized.forEach(x => {
@@ -257,27 +291,25 @@ function run(opts) {
     ff.reports += 1;
     if (isBase) { baselineCount += 1; profiles[key].baselineOnly = true; return; }
     reportCount += 1;
+    if (!x._realClient) return;
     lastReal[key] = x;
-    (devSets[key] || (devSets[key] = new Set())).add(x.deviceId);
-    (famSets[x.family] || (famSets[x.family] = new Set())).add(x.deviceId);
+    realPhys.add(x._physKey);
+    (devSets[key] || (devSets[key] = new Set())).add(x._physKey);
+    (famSets[x.family] || (famSets[x.family] = new Set())).add(x._physKey);
     if (x.at && (now - x.at) < DAY) {
       activeIds.add(x.deviceId);
-      /* 自动化与探活不算「在用」：无头浏览器、脚本跑一次就留一个 ID，
-         混进台数里会让「有多少人在用」永远偏高。 */
-      if (!/HeadlessChrome|PhantomJS|Puppeteer|Playwright|jsdom/i.test(String(x.osName || ''))) {
-        activeFp.add(fingerprintOf(x));
-      }
+      activePhys.add(x._physKey);
     }
   });
-  /* 详情以真实设备为准：baseline 排在 recs 末尾，旧实现会让模板详情盖掉真机画像
-     （面板上 windows-6.1 显示的 deviceId 一直是 baseline-windows-6.1 就是这个原因）。 */
+  /* 详情以真实设备为准：baseline / 探活噪声排在后面，旧实现会让模板或测试记录盖掉真机画像。 */
   Object.keys(profiles).forEach(k => {
     const base = profiles[k];
     const real = lastReal[k];
     profiles[k] = Object.assign({}, real || base, {
       devices: devSets[k] ? devSets[k].size : 0,
       reports: base.reports,
-      baselineOnly: !real
+      baselineOnly: !real,
+      realClient: !!real
     });
   });
   Object.keys(families).forEach(k => { families[k].devices = famSets[k] ? famSets[k].size : 0; });
@@ -287,13 +319,13 @@ function run(opts) {
     startedAt, finishedAt: Date.now(),
     followAllOSVersions: true,
     summary: {
-      /* devices       = 出现过的不同 deviceId 数（重装/换会变，只能当上限看）
-         activeDevices = 近 24 小时按「系统+屏幕+机型」指纹归并后的物理台数（最接近真实台数）
-         activeDeviceIds = 近 24 小时的 deviceId 数（同一台重装几次就算几个）
+      /* devices       = 真实客户端按物理机指纹去重后的台数（不含测试、浏览器探活、系统模板）
+         activeDevices = 近 24 小时真实客户端按指纹归并后的物理台数
+         activeDeviceIds = 近 24 小时真实客户端的 deviceId 数（同一台重装会变多，仅作排障）
          reports       = 上报条数（realReports 是旧字段名，保留兼容）
          baselines     = 兜底模板条数，不是设备 */
-      devices: new Set(optimized.filter(x => !x.baseline).map(x => x.deviceId)).size,
-      activeDevices: activeFp.size,
+      devices: realPhys.size,
+      activeDevices: activePhys.size,
       activeDeviceIds: activeIds.size,
       reports: reportCount,
       baselines: baselineCount,
@@ -344,5 +376,5 @@ function appendReport(rec) {
 
 module.exports = {
   run, latest, optimize, forDevice, osProfiles, applyToDelivery, appendReport,
-  FAMILIES, familyOf, detectVersion, compatFor
+  FAMILIES, familyOf, detectVersion, compatFor, isRealClient, physicalKeyOf
 };

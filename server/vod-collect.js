@@ -51,6 +51,14 @@ const CAT_MAP = [
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) HongHub-Collector/1.0';
 
+/* 1.7.158b：首分片耗时上限。清单 200 但分片要拉十几秒的源（实测 vN.ppqrrs 系的
+   分片站 https 通道整段淘汰：TCP 能连、15s 零字节、换 http 才通），用户点开就是
+   「缓冲中」。与其让它占着首页推荐位，不如入库阶段就判不可用。 */
+const FRAG_SLOW_MS = 12000;
+/* 清单体积上限：单集 158 分钟 / 4743 片 / 507KB 的清单，hls.js 首次解析要 8.7 秒，
+   用户侧就是白屏。超限只降权（heavy 标记）不删库，重活交给排序。 */
+const LIST_HEAVY_KB = 200;
+
 function argVal(name, def) {
   const argv = process.argv.slice(2);
   /* 兼容三种写法：--dry / --limit=50 / --limit 50
@@ -70,16 +78,50 @@ function argVal(name, def) {
   return def;
 }
 
-async function getText(url, timeout) {
+/* 采集请求头：默认带 UA/Accept，站点可在 vod-sources.json 里单独配 headers / referer / ua。
+   有些采集 API 会校验 Referer/Origin/自定义 Header，统一从站点配置读取，接口换鉴权时只改清单不改代码。 */
+function headersFor(site) {
+  const h = { 'User-Agent': UA, Accept: '*/*' };
+  if (site && typeof site === 'object') {
+    if (site.ua) h['User-Agent'] = String(site.ua);
+    if (site.referer) {
+      h.Referer = String(site.referer);
+      try { h.Origin = new URL(String(site.referer)).origin; } catch (e) {}
+    }
+    if (site.headers && typeof site.headers === 'object') {
+      for (const k of Object.keys(site.headers)) {
+        if (site.headers[k] != null) h[k] = String(site.headers[k]);
+      }
+    }
+  }
+  return h;
+}
+
+async function getText(url, timeout, site) {
   let lastErr = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await fetch(url, { headers: headersFor(site), signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
+      if (!res.ok) {
+        const err = new Error('HTTP ' + res.status);
+        /* 429/503：优先听 Retry-After，限流时退避更久，避免越采越封；其它 4xx 不重试（401/403/404 重试也没用） */
+        if (res.status === 429 || res.status === 503) {
+          if (attempt < 2) {
+            const ra = Number(res.headers.get('retry-after'));
+            const wait = isFinite(ra) && ra > 0 ? Math.min(5000, ra * 1000) : 1200 * (attempt + 1);
+            await new Promise((r) => setTimeout(r, wait));
+            continue;
+          }
+        } else if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+          err.noRetry = true;
+        }
+        throw err;
+      }
       return await res.text();
     } catch (e) {
       lastErr = e;
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 500 + attempt * 700));
+      if (e && e.noRetry) break;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 600 + attempt * 900));
     }
   }
   throw lastErr;
@@ -137,25 +179,30 @@ function scoreOf(v) {
   return isFinite(n) && n > 0 ? Math.min(10, Math.round(n * 10) / 10) : 0;
 }
 
-async function fetchPage(api, page, typeId) {
+async function fetchPage(api, page, typeId, site) {
   const sep = api.indexOf('?') >= 0 ? '&' : '?';
   const t = (typeId == null || typeId === '') ? '' : '&t=' + encodeURIComponent(typeId);
-  const txt = await getText(api + sep + 'ac=videolist&pg=' + page + t, 15000);
+  const txt = await getText(api + sep + 'ac=videolist&pg=' + page + t, 15000, site);
   let data;
   try { data = JSON.parse(txt); } catch (e) { throw new Error('不是合法 JSON'); }
-  const list = Array.isArray(data.list) ? data.list : Array.isArray(data.data) ? data.data : [];
+  /* 接口结构校验：HTTP 200 但返回 HTML 验证页 / 错误 JSON 时直接报错，
+     让站点健康打分记失败并自动下线，而不是当作「本轮 0 条」静默漏掉。 */
+  if (!data || typeof data !== 'object') throw new Error('接口返回为空');
+  const hasList = Array.isArray(data.list) || Array.isArray(data.data);
+  if (!hasList) throw new Error('接口返回结构异常（缺少 list/data）');
+  const list = Array.isArray(data.list) ? data.list : data.data;
   return { list, total: Number(data.total) || 0, pagecount: Number(data.pagecount) || 0 };
 }
 
 /* 1.7.141：站点自己声明的分类表（苹果CMS 的 class 字段），用来给「缺口类别」定向发请求。
    站点各自的 type_id 编号五花八门，只能按分类名回推，不能写死 1/2/3/4。 */
 const classCache = new Map();
-async function classIds(api, cat) {
+async function classIds(api, cat, site) {
   let list = classCache.get(api);
   if (!list) {
     try {
       const sep = api.indexOf('?') >= 0 ? '&' : '?';
-      const txt = await getText(api + sep + 'ac=list', 12000);
+      const txt = await getText(api + sep + 'ac=list', 12000, site);
       const j = JSON.parse(txt);
       const arr = Array.isArray(j.class) ? j.class : Array.isArray(j.data && j.data.class) ? j.data.class : [];
       list = arr.map((x) => ({ id: String(x.type_id == null ? '' : x.type_id), name: String(x.type_name || '') }))
@@ -173,6 +220,22 @@ async function classIds(api, cat) {
    1.7.126 之前把前三段直接当「三路备用」，于是剧集类片源永远只有第 1 集、选集入口无从谈起
    （真机表现：播放页只显示「更新第10集」，点了也没有别的集可换）。
    现在按组分集解析：挑可用集数最多的那一组，逐集收 名称 + 最多 3 路地址。 */
+/* 1.7.158：非凡2 这类站把「分享页」和「真 m3u8」拆成两组（vod_play_from = feifan$$$ffm3u8），
+   两组集数一样多。原来按「组内集数最多」选，平手时取到第一组 → 采进片库的是
+   https://vod.ffzy-bofang.com/share/<hash> 这种分享页，播放器直接
+   MEDIA_ERR_SRC_NOT_SUPPORTED（实测客户机首页推荐「超正的我们」就是这条）。
+   现在先按「可播性」打分再比集数：/share/ 记 -10，.m3u8 记 +3，其它记 +1。 */
+function groupPlayability(eps) {
+  let sc = 0;
+  for (const e of eps) {
+    for (const u of (e.urls || [])) {
+      if (/\/share\//i.test(u)) sc -= 10;
+      else if (/\.m3u8(\?|$)/i.test(u)) sc += 3;
+      else sc += 1;
+    }
+  }
+  return sc;
+}
 function parseEpisodes(v) {
   const raw = String(v.vod_play_url || '');
   let best = null;
@@ -194,13 +257,21 @@ function parseEpisodes(v) {
         if (urls.length >= 3) break;
       }
       if (!urls.length) continue;
+      /* 同一集里若既有分享页又有直链，把能播的排前面 */
+      if (urls.length > 1) {
+        const playable = urls.filter((u) => !/\/share\//i.test(u));
+        if (playable.length) urls.splice(0, urls.length, ...playable.concat(urls.filter((u) => /\/share\//i.test(u))));
+      }
       eps.push({ name: name.slice(0, 20) || ('第' + (eps.length + 1) + '集'), urls });
       if (eps.length >= 300) break;
     }
-    if (eps.length && (!best || eps.length > best.length)) best = eps;
+    if (eps.length) {
+      const sc = groupPlayability(eps);
+      if (!best || sc > best.score || (sc === best.score && eps.length > best.eps.length)) best = { eps, score: sc };
+    }
   }
   if (!best) return { eps: [], urls: [] };
-  return { eps: best, urls: best[0].urls.slice(0, 3) };
+  return { eps: best.eps, urls: best.eps[0].urls.slice(0, 3) };
 }
 /* 兼容旧调用点：只要首集的三路地址 */
 function playUrls(v) {
@@ -264,7 +335,9 @@ async function probeOne(url, timeout) {  try {
         if (!child) return { ok: false, why: 'master 清单没有子清单' };
         try {
           const sub = await probeOne(new URL(child, url).href, timeout);
-          return sub.ok ? { ok: true, why: 'master→' + sub.why } : { ok: false, why: '子清单不可用：' + sub.why };
+          return sub.ok
+            ? { ok: true, why: 'master→' + sub.why, fragMs: sub.fragMs, fragHost: sub.fragHost, hostDiff: sub.hostDiff, listKB: sub.listKB, segs: sub.segs, heavy: sub.heavy }
+            : { ok: false, why: '子清单不可用：' + sub.why };
         } catch (e) {
           return { ok: false, why: '子清单地址异常' };
         }
@@ -276,22 +349,40 @@ async function probeOne(url, timeout) {  try {
         if (pic) return { ok: false, why: '伪 m3u8（分片是图片）' };
         if (!/#EXTINF/i.test(txt)) return { ok: false, why: '空清单（没有分片）' };
       }
-      /* 首分片真取一段：清单能下 ≠ 分片能下，跨域/防盗链往往卡在这一层 */
+      /* 首分片真取一段：清单能下 ≠ 分片能下，跨域/防盗链往往卡在这一层。
+         1.7.158：只判状态码不够 —— 源站限速时 200 也会拖 8 秒，用户点开就是转圈。
+         这里把首分片耗时一并带回（fragMs），多路源由 probeItem 选最快的先给。 */
       const seg = (segLine || '').trim();
+      const listKB = Math.round(Buffer.byteLength(txt, 'utf8') / 1024);
+      const segCount = segs.length;
+      const meta = { listKB: listKB, segs: segCount, heavy: listKB > LIST_HEAVY_KB || segCount > 2000 };
       if (seg) {
         try {
           const segUrl = new URL(seg, url).href;
+          const t0 = Date.now();
           const sr = await fetch(segUrl, {
             headers: { 'User-Agent': UA, Range: 'bytes=0-1023' },
             signal: AbortSignal.timeout(timeout || 8000),
             redirect: 'follow'
           });
-          if (sr.status !== 200 && sr.status !== 206) return { ok: false, why: '首分片 HTTP ' + sr.status };
+          const fragMs = Date.now() - t0;
+          if (sr.status !== 200 && sr.status !== 206) return { ok: false, why: '首分片 HTTP ' + sr.status, fragMs: fragMs };
+          /* 1.7.158b：分片域与清单域不同时单独记一笔。vN.ppqrrs → vN.wujintsbf 这一批
+             就是靠这个特征整批失效的：清单常年 200，分片域 https 早已不通。 */
+          let fragHost = '';
+          let listHost = '';
+          try { fragHost = new URL(segUrl).host; listHost = new URL(url).host; } catch (e2) {}
+          const hostDiff = !!fragHost && fragHost !== listHost;
+          /* 1.7.158b：分片 200 但十几秒才回第一个字节，等于起播必卡 —— 按不可用处理 */
+          if (fragMs > FRAG_SLOW_MS) {
+            return { ok: false, why: '首分片过慢 ' + fragMs + 'ms（阈值 ' + FRAG_SLOW_MS + '）', fragMs: fragMs, fragHost: fragHost, hostDiff: hostDiff, listKB: listKB, segs: segCount };
+          }
+          return Object.assign({ ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : ''), fragMs: fragMs, fragHost: fragHost, hostDiff: hostDiff }, meta);
         } catch (e) {
-          return { ok: false, why: '首分片取不到：' + String((e && e.message) || e).slice(0, 30) };
+          return Object.assign({ ok: false, why: '首分片取不到：' + String((e && e.message) || e).slice(0, 30) }, meta);
         }
       }
-      return { ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : '') };
+      return Object.assign({ ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : '') }, meta);
     }
     /* 1.7.155：以前非 m3u8 只看 HTTP 200 就标成 mp4，293 条 share 网页因此混进「视频」。
        现在按 Content-Type / 文件头判定；遇到网页先抠里面的 m3u8 升级，抠不到就拒收。 */
@@ -320,18 +411,34 @@ async function probeOne(url, timeout) {  try {
    其余线路原样保留当备用，可用片数量直接上一次台阶。 */
 async function probeItem(c, timeout) {
   const urls = Array.isArray(c.urls) ? c.urls.slice(0, 3) : [];
+  const passed = [];
   let firstWhy = '没有可用线路';
   for (let i = 0; i < urls.length; i++) {
     const pr = await probeOne(urls[i], timeout);
-    if (pr.ok) {
-      /* 1.7.155：网页入口抠出了真实 m3u8，就用直链替换原网页地址 */
-      if (pr.resolvedUrl) { urls[i] = pr.resolvedUrl; c.urls = urls.slice(); }
-      if (i > 0) c.urls = [urls[i]].concat(urls.filter((u) => u !== urls[i] && u !== pr.resolvedUrl));
-      return { ok: true, why: pr.why, url: urls[i] };
-    }
-    if (i === 0) firstWhy = pr.why;
+    if (pr.ok) passed.push({ i: i, pr: pr, url: pr.resolvedUrl || urls[i] });
+    else if (i === 0) firstWhy = pr.why;
   }
-  return { ok: false, why: urls.length > 1 ? ('全部 ' + urls.length + ' 路都不可用（' + firstWhy + '）') : firstWhy };
+  if (!passed.length) {
+    return { ok: false, why: urls.length > 1 ? ('全部 ' + urls.length + ' 路都不可用（' + firstWhy + '）') : firstWhy };
+  }
+  /* 1.7.158：多路都能通时，选「首分片最快」的那路打头。
+     以前是谁先谁上，遇到状态码 200、片段却要拉 7~8 秒的源，用户点开就是转圈。
+     没有 fragMs 的（mp4 直链、未取分片）按最慢处理，但仍可作为唯一可用路。 */
+  passed.sort(function (a, b) {
+    /* 1.7.158b：超长清单（>200KB / >2000 片）先排后面 —— 首次解析要 8 秒，起播体感最差 */
+    const ha = a.pr.heavy ? 1 : 0;
+    const hb = b.pr.heavy ? 1 : 0;
+    if (ha !== hb) return ha - hb;
+    const ma = Number.isFinite(a.pr.fragMs) ? a.pr.fragMs : 999999;
+    const mb = Number.isFinite(b.pr.fragMs) ? b.pr.fragMs : 999999;
+    return ma - mb;
+  });
+  const win = passed[0];
+  /* 网页入口抠出了真实 m3u8，就用直链替换原网页地址；选中路提到首位，其余保留当备用 */
+  const winUrl = win.url;
+  urls[win.i] = winUrl;
+  c.urls = [winUrl].concat(urls.filter(function (u) { return u !== winUrl; }));
+  return { ok: true, why: win.pr.why, url: winUrl, fragMs: win.pr.fragMs, fragHost: win.pr.fragHost, hostDiff: win.pr.hostDiff, listKB: win.pr.listKB, segs: win.pr.segs, heavy: !!win.pr.heavy };
 }
 
 /* 1.7.133：从标题/备注里读「更新至第 20 集」「20 集全」这类标称集数，用来判断列表给的分集是不是被截断了 */
@@ -343,14 +450,14 @@ function declaredEps(c) {
 
 /* 用苹果CMS 详情接口回捞全量分集。各站实现不统一（videodetail / detail / videolist + ids），
    依次试三种口径，谁先返回 vod_play_url 就用谁。 */
-async function fetchDetail(api, ids, timeout) {
+async function fetchDetail(api, ids, timeout, site) {
   const sep = api.indexOf('?') >= 0 ? '&' : '?';
   /* 1.7.143：实测 videodetail 对这批站只回骨架（有 vod_play_url 字段但为空/空串），
      排在第一位会白跑一整轮，所以 detail 优先。 */
   const acts = ['detail', 'videodetail', 'videolist'];
   for (const ac of acts) {
     try {
-      const txt = await getText(api + sep + 'ac=' + ac + '&ids=' + encodeURIComponent(ids), timeout || 12000);
+      const txt = await getText(api + sep + 'ac=' + ac + '&ids=' + encodeURIComponent(ids), timeout || 12000, site);
       let data;
       try { data = JSON.parse(txt); } catch (e) { continue; }
       const list = Array.isArray(data.list) ? data.list : Array.isArray(data.data) ? data.data : [];
@@ -364,7 +471,7 @@ async function fetchDetail(api, ids, timeout) {
 }
 
 /* 列表接口给的分集不全时补一次详情；最多补 80 条、并发 4，避免拖垮采集节奏 */
-async function fillEpisodes(items, timeout, limit) {
+async function fillEpisodes(items, timeout, limit, siteMap) {
   const need = [];
   for (const c of items) {
     if (!c.api || !c.vid) continue;
@@ -381,7 +488,7 @@ async function fillEpisodes(items, timeout, limit) {
   let filled = 0;
   await mapLimit(need, 4, async (c) => {
     try {
-      const pe = await fetchDetail(c.api, c.vid, timeout);
+      const pe = await fetchDetail(c.api, c.vid, timeout, siteMap && siteMap.get(c.api));
       if (!pe || !pe.eps || !pe.eps.length) return;
       const have = Array.isArray(c.eps) ? c.eps.length : 1;
       if (pe.eps.length > have) {
@@ -431,21 +538,27 @@ async function run(opt) {
     offSkipped: skipped, perSite: [], picked: 0, probed: 0, alive: 0, imported: null };
   if (!active.length) {
     report.ok = false;
-    report.error = '全部采集站都已下线（连续 ' + siteScore.OFF_STREAK + ' 轮 0 产出）；用 --sites-status 查看，--enable <站名> 恢复';
+    report.error = '全部采集站都已下线（连续 ' + siteScore.OFF_STREAK + ' 轮 0 产出）；用 --sites-status 查看，--enable <站名> 恢复，或等 ' + Math.round(siteScore.OFF_COOLDOWN_MS / 60000) + ' 分钟冷却后自动复检';
     return report;
   }
+  const siteByApi = new Map(active.map((s) => [s.api, s]));
   const cands = [];
   const seen = new Set();
+  const existingTitles = new Set((vod.readAll() || []).map((x) => vod.titleKey(x.title)).filter(Boolean));
   const bucket = {};
   const quota = Math.max(4, Number(o.perCategory) || 40);
 
-  /* 1.7.141：入库判据统一走 take()，按品类配额收，而不是「前 N 条收满就停」 */
+  /* 1.7.141：入库判据统一走 take()，按品类配额收，而不是「前 N 条收满就停」。
+     2026-12-17：默认跳过片库里已有同名剧，把探活名额留给真正的新片（多站同剧不再重复占额度；
+     想刷新老片地址时传 refreshExisting:true）。 */
   function take(v, rec, forceCat) {
     const pe = parseEpisodes(v);
     const urls = pe.urls;
     if (!urls.length) return false;
     const title = String(v.vod_name || '').trim();
     if (!title || seen.has(title)) return false;
+    const tk = vod.titleKey(title);
+    if (!o.refreshExisting && tk && existingTitles.has(tk)) return false;
     const category = forceCat || catOf(v);
     if ((bucket[category] || 0) >= quota) return false;
     seen.add(title);
@@ -476,7 +589,7 @@ async function run(opt) {
    后面的站（火狐/金鹰）被记成 0 产出而被自动下线 */
   const recOf = new Map();
   for (const site of active) {
-    const rec = { name: site.name || site.api, api: site.api, pages: 0, got: 0, usable: 0, dead: 0, error: '' };
+    const rec = { name: site.name || site.api, api: site.api, pages: 0, got: 0, usable: 0, alive: 0, dead: 0, error: '' };
     recOf.set(site.api, rec);
     report.perSite.push(rec);
   }
@@ -485,7 +598,7 @@ async function run(opt) {
     for (const site of active) {
       const rec = recOf.get(site.api);
       try {
-        const page = await fetchPage(site.api, p);
+        const page = await fetchPage(site.api, p, null, site);
         rec.pages++;
         for (const v of page.list) {
           const pe = parseEpisodes(v);
@@ -511,7 +624,7 @@ async function run(opt) {
     for (const cat of gaps) {
       for (const site of active) {
         if ((bucket[cat] || 0) >= quota) break;
-        const ids = await classIds(site.api, cat);
+        const ids = await classIds(site.api, cat, site);
         if (!ids.length) continue;
         const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
         let added = 0;
@@ -519,7 +632,7 @@ async function run(opt) {
           const pure = String(cid.name).trim() === cat;
           for (let p = 1; p <= 2 && (bucket[cat] || 0) < quota; p++) {
             let page;
-            try { page = await fetchPage(site.api, p, cid.id); } catch (e) { break; }
+            try { page = await fetchPage(site.api, p, cid.id, site); } catch (e) { break; }
             for (const v of page.list) {
               const vc = catOf(v);
               if (!pure && vc !== cat) continue;   /* 混合分类里仍按片名判类 */
@@ -553,8 +666,11 @@ async function run(opt) {
     report.probed = results.length;
     report.alive = results.filter((x) => x.pr.ok).length;
     results.forEach((r) => {
-      if (r.pr.ok) return;
       const s = report.perSite.find((x) => x.name === r.c.from);
+      if (r.pr.ok) {
+        if (s) s.alive = (s.alive || 0) + 1;
+        return;
+      }
       if (s) s.dead = (s.dead || 0) + 1;
       /* 死因归类：加密 / 时长 / 首分片 / HTTP / 其它 —— 只看「死链 N」分不清该放宽哪一条 */
       const why = String(r.pr.why || '未知');
@@ -564,7 +680,20 @@ async function run(opt) {
       report.reasons = report.reasons || {};
       report.reasons[key] = (report.reasons[key] || 0) + 1;
     });
-    final = results.filter((x) => x.pr.ok).map((x) => x.c);
+    /* 1.7.158b：把体检结论一起落库 —— 有了 fragMs/heavy，排序与首页推荐才有依据挑源，
+       否则库里只有「能进/不能进」两种状态，死源和慢源在列表上看起来一模一样。 */
+    final = results.filter((x) => x.pr.ok).map((x) => {
+      const c = x.c;
+      try {
+        if (Number.isFinite(x.pr.fragMs)) c.fragMs = x.pr.fragMs;
+        if (x.pr.heavy) c.heavy = true;
+        if (x.pr.hostDiff) c.hostDiff = true;
+        if (Number.isFinite(x.pr.listKB)) c.listKB = x.pr.listKB;
+        if (Number.isFinite(x.pr.segs)) c.segs = x.pr.segs;
+        c.probedAt = Date.now();
+      } catch (e) { /* 字段回写失败不影响入库 */ }
+      return c;
+    });
   }
 
   // 1.7.141：类别优先轮转（保证每一类都进最终清单），类内再按来源轮转，避免全来自同一个站
@@ -592,7 +721,7 @@ async function run(opt) {
 
   /* 1.7.133：分集补齐 —— 列表接口只给前几集时，回捞详情把整季分集补齐 */
   if (!o.dry && picked.length && o.epsFill !== false) {
-    try { report.epsFill = await fillEpisodes(picked, o.probeTimeout, 80); }
+    try { report.epsFill = await fillEpisodes(picked, o.probeTimeout, 80, siteByApi); }
     catch (e) { report.epsFill = { error: String((e && e.message) || e) }; }
   }
 
@@ -601,19 +730,34 @@ async function run(opt) {
     const snap = vod.snapshot();
     report.snapshot = { v: snap.v, count: snap.count };
   }
-  /* 本轮结果落健康度记录：连续 3 轮 0 产出/报错 → 自动下线，下一轮不再占用时间 */
-  try {
-    const d = siteScore.record(report.perSite);
-    report.health = {
-      recorded: report.perSite.length,
-      off: Object.keys(d.sites).filter(function (k) { return d.sites[k].status === 'off'; })
-    };
-  } catch (e) { report.healthError = String((e && e.message) || e); }
+  /* 本轮结果落健康度记录：连续 3 轮接口异常/0 返回/探活全死 → 自动下线，下一轮不再占用时间。
+     - --dry 只验证不写任何状态（避免演练把好站记成失败）；
+     - 接口正常但本轮没有「新片」可收（库里已有/配额满）不算失败，只看接口是否返回了数据、探活是否全死。 */
+  if (!o.dry) {
+    try {
+      report.perSite.forEach((rec) => {
+        const got = Number(rec.got || 0);
+        const dead = Number(rec.dead || 0);
+        const alive = Number(rec.alive || 0);
+        let healthy = !rec.error && got > 0;
+        if (healthy && o.probe && dead > 0 && alive === 0) healthy = false;
+        rec.healthy = healthy;
+        if (!healthy && !rec.error) {
+          rec.error = (got <= 0) ? '本轮站点 0 条返回' : ('本轮探活全部失败（死链 ' + dead + ' 条）');
+        }
+      });
+      const d = siteScore.record(report.perSite);
+      report.health = {
+        recorded: report.perSite.length,
+        off: Object.keys(d.sites).filter(function (k) { return d.sites[k].status === 'off'; })
+      };
+    } catch (e) { report.healthError = String((e && e.message) || e); }
+  }
 
   return report;
 }
 
-module.exports = { run, probeOne, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
+module.exports = { run, probeOne, probeItem, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */
@@ -623,6 +767,7 @@ if (require.main === module) {
     s.sites.forEach(function (x) {
       console.log('  ' + (x.status === 'off' ? '⛔' : '✅') + ' ' + x.name + ' · 得分 ' + x.score +
         ' · 成功 ' + x.okRuns + '/' + x.runs + ' 轮' + (x.failStreak ? (' · 连续失败 ' + x.failStreak) : '') +
+        (x.retryAt ? (' · 冷却到 ' + x.retryAt) : '') +
         (x.lastWhy ? (' · ' + x.lastWhy) : ''));
     });
     process.exit(0);

@@ -39,7 +39,9 @@ class KHNativeBridge {
       'distributionOSName': String(deviceInfo.distributionOSName || ''),
       'distributionOSVersion': String(deviceInfo.distributionOSVersion || ''),
       'sdkApiVersion': String(deviceInfo.sdkApiVersion || 0),
-      'deviceType': String(deviceInfo.deviceType || '')
+      'deviceType': String(deviceInfo.deviceType || ''),
+      'abi': String(deviceInfo.abiList || ''),
+      'displayVersion': String(deviceInfo.displayVersion || '')
     };
     return JSON.stringify(info);
   }
@@ -857,6 +859,10 @@ struct Index {
           } catch (e) {
           }
         });
+        /* 1.7.158（#62）：前后台切换推给页面，页面据此暂停/恢复播放 */
+        this.uiCtx.eventHub.on('khPageState', (data: string) => {
+          this.injectPageState(String(data));
+        });
       }
     } catch (e) {
     }
@@ -867,6 +873,7 @@ struct Index {
       if (this.uiCtx) {
         this.uiCtx.eventHub.off('khAvoidArea');
         this.uiCtx.eventHub.off('khBack');
+        this.uiCtx.eventHub.off('khPageState');
       }
     } catch (e) {
     }
@@ -889,7 +896,11 @@ struct Index {
       'distributionOSName': String(deviceInfo.distributionOSName || ''),
       'distributionOSVersion': String(deviceInfo.distributionOSVersion || ''),
       'sdkApiVersion': String(deviceInfo.sdkApiVersion || 0),
-      'deviceType': String(deviceInfo.deviceType || '')
+      'deviceType': String(deviceInfo.deviceType || ''),
+      /* 1.7.158（#60）：架构 / 完整版本号由原生给出，网页不再按 UA 猜 */
+      'abi': String(deviceInfo.abiList || ''),
+      'displayVersion': String(deviceInfo.displayVersion || ''),
+      'osBuild': String(deviceInfo.osFullName || '')
     };
     try {
       this.controller.runJavaScript(
@@ -906,6 +917,17 @@ struct Index {
       this.controller.runJavaScript(
         'window.__KH_AVOID=' + areaJson + ';' +
         'try{if(window.applySafeArea)applySafeArea(window.__KH_AVOID);}catch(e){}'
+      );
+    } catch (e) {
+    }
+  }
+
+  /* 前后台状态：'background' / 'foreground'（#62 页面据此暂停播放） */
+  injectPageState(state: string) {
+    try {
+      this.controller.runJavaScript(
+        'window.__KH_PAGE_STATE=' + JSON.stringify(state) + ';' +
+        'try{if(window.__KH_ON_PAGE_STATE)window.__KH_ON_PAGE_STATE(' + JSON.stringify(state) + ');}catch(e){}'
       );
     } catch (e) {
     }

@@ -51,7 +51,7 @@
 </div>
 
 <div class="cards">
-  <div class="card"><div class="k">设备条目</div><div class="v" id="cCount">-</div><div class="d" id="dCount">—</div></div>
+  <div class="card"><div class="k">实体设备</div><div class="v" id="cCount">-</div><div class="d" id="dCount">—</div></div>
   <div class="card"><div class="k">深开鸿设备</div><div class="v" id="cKai">-</div><div class="d" id="dKai">—</div></div>
   <div class="card"><div class="k">跟随全部系统版本</div><div class="v" id="cFollow">-</div><div class="d" id="dFollow">—</div></div>
   <div class="card"><div class="k">最近上报</div><div class="v" id="cLast">-</div><div class="d" id="dLast">—</div></div>
@@ -171,10 +171,15 @@ function load(){
   el('state').textContent = '读取中…';
   fetch('/api/devices', { cache: 'no-store', headers: h }).then(function(r){ return r.json(); }).then(function(d){
     var ds = d.devices || {};
-    var ids = Object.keys(ds).sort();
+    var summary = d.summary || {};
+    var allIds = Object.keys(ds).sort();
+    /* 只列真实客户端画像：系统基线模板和 HeadlessChrome 探活不再冒充设备 */
+    var ids = allIds.filter(function(x){ return ds[x] && ds[x].realClient === true; });
     var kai = ids.filter(function(x){ return /kaihong|harmony|openharmony/i.test(x); });
-    el('cCount').textContent = ids.length;
-    el('dCount').textContent = ids.length ? ('含深开鸿 ' + kai.length + ' 条') : '还没有设备上报';
+    var baseCount = summary.baselines != null ? summary.baselines : 0;
+    var hiddenCount = allIds.length - ids.length;
+    el('cCount').textContent = summary.devices != null ? summary.devices : ids.length;
+    el('dCount').textContent = '真实客户端去重 · 系统模板 ' + baseCount + ' 条不计入';
     el('cKai').textContent = kai.length;
     el('dKai').textContent = kai.length ? kai.slice(0, 2).join(' · ') : '等真机启动上报';
     el('cFollow').textContent = d.followAllOSVersions ? '是' : '否';
@@ -183,8 +188,8 @@ function load(){
     ids.forEach(function(id){ var a = ds[id] && (ds[id].at || ds[id].lastSeen); if (a && (!lastAt || String(a) > String(lastAt))) lastAt = a; });
     el('cLast').textContent = lastAt ? fmt(lastAt) : '—';
     el('dLast').textContent = lastAt ? '最新一次设备上报时间' : '暂无上报记录';
-    el('state').textContent = '共 ' + ids.length + ' 条（跟随 OS 版本：' + (d.followAllOSVersions ? '是' : '否') + '）';
-    if (!ids.length) { el('list').className = 'empty'; el('list').innerHTML = '还没有设备上报。先在深开鸿设备上装并启动客户端，或在 /admin 用模拟上报试一条。'; return; }
+    el('state').textContent = '实体设备 ' + (summary.devices != null ? summary.devices : ids.length) + ' 台，列出 ' + ids.length + ' 条真实画像（另隐藏 ' + hiddenCount + ' 条系统模板 / 探活噪声）';
+    if (!ids.length) { el('list').className = 'empty'; el('list').innerHTML = '还没有真实设备上报。先在深开鸿设备上装并启动客户端，或在 /admin 用模拟上报试一条。'; return; }
     el('list').className = '';
     el('list').innerHTML = ids.map(function(id){
       var e = ds[id] || {};
@@ -200,7 +205,9 @@ function load(){
       return '<div class="dev"><div class="top"><input type="checkbox" class="qp" value="' + esc(id) + '" style="width:auto;margin-right:8px"><span class="id">' + esc(id) + '</span>' +
         '<span class="meta">OS ' + esc(e.osVersion || '—') + ' · API ' + esc(e.apiVersion || '—') +
         ' · 形态 ' + esc(e.deviceType || '—') + ' · 平台 ' + esc(e.platform || '—') +
-        ' · 最后上报 ' + esc(fmt(e.at || e.lastSeen)) + '</span></div>' +
+        ' · 最后上报 ' + esc(fmt(e.at || e.lastSeen)) + '</span>' +
+        (e.real && e.real.ok ? '<span class="meta" style="color:#7dd3a8">实机 ' + esc(e.real.version || '—') + ' / API' + esc(e.real.api || '—') + '（hdc 直读）</span>' : '') +
+        '</div>' +
         '<div class="chips">' + chips + '</div></div>';
     }).join('');
     loadQueue();

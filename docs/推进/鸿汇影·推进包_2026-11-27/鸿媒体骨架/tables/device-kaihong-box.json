@@ -2,15 +2,48 @@
   "schema": "device-capabilities/1",
   "id": "kaihong-box-6.1",
   "name": "开鸿备机 KaihongOS 6.1.0（系统播放器 / KaihongMovie HAP）",
-  "source": "鸿汇影·后期排期表.xlsx / 设备能力表；只有 MP4 一条实测，其余待实测",
-  "measured": "pending",
-  "containers": { "mp4": "ok" },
+  "source": "鸿汇影·后期排期表.xlsx / 设备能力表；2026-12-17 Kaihong 浏览器实测更新",
+  "measured": "2026-12-17",
+  "containers": {
+    "mp4": "ok",
+    "mkv": "ok",
+    "webm": "ok",
+    "ts": "fail",
+    "avi": "fail"
+  },
   "vcodecs": {
-    "h264": { "profiles": ["Constrained Baseline", "Baseline", "Main"], "pix": ["yuv420p"] }
+    "h264": {
+      "profiles": [
+        "Constrained Baseline",
+        "Baseline",
+        "Main",
+        "High"
+      ],
+      "pix": [
+        "yuv420p"
+      ]
+    },
+    "vp9": {
+      "profiles": null,
+      "pix": null
+    }
   },
   "maxBitrate": 12000000,
-  "maxRes": [1920, 1080],
-  "acodecs": { "aac": "ok" },
-  "subtitles": ["mov_text"],
-  "notes": ["MKV 曾失败，未列入容器", "HEVC/AV1 未测，未列入", "接设备实测后逐条改 measured"]
+  "maxRes": [
+    1920,
+    1080
+  ],
+  "acodecs": {
+    "aac": "ok",
+    "opus": "ok"
+  },
+  "subtitles": [
+    "mov_text"
+  ],
+  "notes": [
+    "2026-12-17 Kaihong 浏览器实测：MP4/MKV/WebM 均可出画；TS/AVI 无法解复用（DEMUXER_ERROR_COULD_NOT_OPEN）",
+    "H.264 Baseline/Main/High 与 VP9 实测有画面",
+    "HEVC 与 AV1 实测 stage=loadeddata 且 currentTime 走动，但 videoWidth=0，只有声音无画面 → 不列入，命中判转码",
+    "MP3 仅在 AVI 测试中随容器失败，未测独立 MP3，暂不列入"
+  ]
 }

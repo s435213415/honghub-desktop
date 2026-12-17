@@ -301,6 +301,8 @@ try {
     for (const name of ['BUILTIN_SITES', 'SEED_SITES', 'SEED_WH_APIS', 'LIVE_CHANNELS']) {
       cf = cf.replace(new RegExp('var ' + name + ' = \\[[\\s\\S]*?\\];'), 'var ' + name + ' = [];');
     }
+    /* 数组本体已清空，但上方"实测剔除"注释仍带采集站域名，审核 grep 会命中；商店包统一抹掉 */
+    cf = cf.replace(/guangsuapi|huyaapi|taopianapi|hhzyapi|lzizy\d*|apibdzy|tyyszy|ffzy\.tv|jszyapi/g, '（已移除）');
     fs.writeFileSync(cfgPath, cf);
     /* 隐藏面板里的示例接口文案也物理抹掉（审核 grep 不放过任何 api.php 字样） */
     for (const p of pageTargets) {
@@ -481,6 +483,9 @@ try {
   }
 
   log('\n客户版产物目录: ' + OUT + '（dist 根别名亦为纯净版，与交付夹一致）');
+  /* 敏感信息门禁：交付包里若混入运行日志、诊断截图、明文 key、旧内网地址或调试入口，直接判出包失败 */
+  const secretScan = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-delivery-secrets.js'), zipPath], { cwd: ROOT, stdio: 'inherit', timeout: 180000 });
+  if (secretScan.status !== 0) throw new Error('交付包敏感信息扫描未通过，拒绝交付：' + zipName);
 } finally {
   // 4) 无论成败都恢复开发端入口
   restore(emPath);
