@@ -1785,6 +1785,59 @@ function khEditionBanner(){
   else return '';
   return '<div style="margin:16px 18px 0;padding:10px 14px;border:1px solid ' + color + ';border-radius:10px;font-size:13px;color:' + color + ';max-width:744px">' + txt + '</div>';
 }
+/* 1.7.158b：首页推荐位挑源。
+   旧版盲取片库第一条 —— 库里第一条若是「清单活、分片死」的源（vN.ppqrrs 的分片域
+   vN.wujintsbf 已被整段淘汰，实测 TCP 通、15s 零字节），用户第一次打开就撞转圈。
+   现在按体检结论挑：首片快、清单不臃肿、分片没换域的优先；已知整批失效的源直接跳过。
+   1.7.158：再加一条 —— /share/<hash> 是采集站的分享页（HTML），不是媒体文件，
+   播放器一加载就 MEDIA_ERR_SRC_NOT_SUPPORTED（实测「超正的我们」）。这类也不进首屏。 */
+var KH_DEAD_SRC = /ppqrrs\.com|maowushi\.com|wujintsbf\.com/i;
+var KH_SHARE_SRC = /\/share\/[^/?#]+/i;
+function khPlayable(u){ return !!u && !/\/share\//i.test(u); }
+function khSrcUrlOf(m){
+  try{
+    if(!m) return '';
+    if(m.sources && m.sources.length){
+      for(var k = 0; k < m.sources.length; k++){
+        var su = String((m.sources[k] || {}).url || '');
+        if(khPlayable(su)) return su;
+      }
+      return String((m.sources[0] || {}).url || '');
+    }
+    if(m.urls && m.urls.length){
+      for(var j = 0; j < m.urls.length; j++){
+        var uu = String(m.urls[j] || '');
+        if(khPlayable(uu)) return uu;
+      }
+      return String(m.urls[0] || '');
+    }
+    if(m.url) return String(m.url);
+    if(typeof currentSources === 'function'){ var s = currentSources(m) || []; if(s.length) return String(s[0].url || ''); }
+  }catch(e){}
+  return '';
+}
+function khPickHero(list){
+  if(!list || !list.length) return null;
+  var n = Math.min(list.length, 200);
+  var best = null, bestScore = -1e9;
+  for(var i = 0; i < n; i++){
+    var m = list[i];
+    if(!m) continue;
+    var u = khSrcUrlOf(m);
+    if(u && KH_DEAD_SRC.test(u)) continue;          /* 已知整批失效的源不进首屏 */
+    if(u && KH_SHARE_SRC.test(u)) continue;         /* 只剩分享页的条目也不进首屏 */
+    var s = 0;
+    if(m.heavy) s -= 4;                              /* 清单 >200KB / >2000 片，首解析要 8 秒 */
+    if(m.hostDiff) s -= 2;                           /* 分片与清单换域，风险高 */
+    if(typeof m.fragMs === 'number'){
+      s += 3;
+      if(m.fragMs <= 2500) s += 2; else if(m.fragMs > 8000) s -= 3;
+    }
+    if(i === 0) s += 1;                              /* 原有排序仍给一点权重 */
+    if(s > bestScore){ bestScore = s; best = m; }
+  }
+  return best || list[0];
+}
 function render(){
   state.renderCount++;
   state.renderPending = 0;
@@ -1804,7 +1857,7 @@ function render(){
   } else if(state.view === 'home'){
     var allM = allMovies();
     if(allM.length){
-      var hero = allM[0];
+      var hero = khPickHero(allM) || allM[0];
       html += '<div class="hero"><div class="hero-inner">' +
         '<div class="hero-tag">今日推荐 · 点击即播</div>' +
         '<h1>' + esc(hero.title) + '</h1>' +
@@ -1827,7 +1880,7 @@ function render(){
       '</div></div>' +
       '<div class="section-head"><h2>第一次用？按这个顺序</h2><span>不连中枢也能做完</span></div>' +
       '<div class="sitebox"><p>' +
-      '<b>1. 有接口站</b>：到「网站」页 → 影视仓，粘贴或导入站点配置（形如 https://…/（接口示例已移除）/），保存后片名能直接搜到。<br>' +
+      '<b>1. 有接口站</b>：到「网站」页 → 影视仓，粘贴或导入站点配置（形如 https://…/api.php/provide/vod/），保存后片名能直接搜到。<br>' +
       '<b>2. 有直链</b>：到「资源」页填一条 mp4 / m3u8，保存后立刻出现在首页、分类、搜索与收藏。<br>' +
       '<b>3. 什么都没有</b>：先看直播（' + LIVE_CHANNELS.length + ' 个频道实测可播），桌面端点「打开本机视频」选本地文件。' +
       '</p></div>';
@@ -2273,7 +2326,7 @@ function render(){
         '<button class="qbtn" data-act="wh-pick-file">📂 选择本机配置文件</button>' +
       '</div>' +
       '<p style="margin:8px 0 6px;font-size:13px;line-height:1.5">或<strong>粘贴仓配置内容直接导入</strong>（免跨域，立即可用；支持明文 JSON 与 base64 串）：</p>' +
-      '<textarea id="whPaste" style="width:100%;min-height:90px;box-sizing:border-box;background:#0f1422;color:#e7ecf5;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font:13px/1.5 monospace" placeholder="在此粘贴仓内容，例如：{&quot;sites&quot;:[{&quot;key&quot;:&quot;demo&quot;,&quot;name&quot;:&quot;示例站&quot;,&quot;api&quot;:&quot;https://example.com/（接口示例已移除）/&quot;,&quot;type&quot;:1}]}" aria-label="仓配置内容"></textarea>' +
+      '<textarea id="whPaste" style="width:100%;min-height:90px;box-sizing:border-box;background:#0f1422;color:#e7ecf5;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font:13px/1.5 monospace" placeholder="在此粘贴仓内容，例如：{&quot;sites&quot;:[{&quot;key&quot;:&quot;demo&quot;,&quot;name&quot;:&quot;示例站&quot;,&quot;api&quot;:&quot;https://example.com/api.php/provide/vod/&quot;,&quot;type&quot;:1}]}" aria-label="仓配置内容"></textarea>' +
       '<div class="sitetools" style="margin-top:8px">' +
         '<select id="whPasteTarget" aria-label="导入目标仓">' +
           '<option value="">＋ 新建「粘贴导入」仓</option>' +
@@ -2453,7 +2506,7 @@ function render(){
       '<div class="sitebox"><h3>跨仓搜片</h3>' +
       '<p>向启用仓里带 <strong>api</strong> 的站点同时搜索片名，结果按站点汇总；点「线路」拉取该片可直接播放的地址。' +
       '<strong>官网入口类站点没有 api，不参与搜索</strong>。搜索结果与播放地址都来自第三方站点，能否播放取决于站点自身。</p>' +
-      (_apiCnt ? '' : '<p class="platnote">当前启用仓里没有带 api 的接口站。导入仓时请填站点配置接口地址（通常形如 .../（接口示例已移除）/），而不是站点首页网址。</p>') +
+      (_apiCnt ? '' : '<p class="platnote">当前启用仓里没有带 api 的接口站。导入仓时请填站点配置接口地址（通常形如 .../api.php/provide/vod/），而不是站点首页网址。</p>') +
       '<div class="siteform">' +
         '<input id="whSrcKw" class="n" type="search" placeholder="片名，如：庆余年" maxlength="30" autocomplete="off" aria-label="搜片关键词">' +
         '<button class="btn-ghost" data-act="wh-src-go"' + (_apiCnt ? '' : ' disabled') + '>🔍 跨仓搜片</button>' +

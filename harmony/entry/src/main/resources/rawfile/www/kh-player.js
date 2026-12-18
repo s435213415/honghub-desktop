@@ -134,6 +134,28 @@ function openPlayer(m, startIndex){
   state.lastFailKind = '';
   state.lastFailDetail = '';
   state.playStats = { startMs: Date.now(), firstFrameMs: 0, buffering: 0, downgrades: 0, sourceSwitches: 0 };
+  /* 1.7.158b：补正向回传。原来只有 fail 一条上报，中枢收不到「这部其实播出来了」，
+     问题单开了永远关不掉、成功率也没样本。首帧（currentTime 过 0.2s 且 readyState>=2）
+     回传一次 firstFrame，每部每会话一次（kh-core 的 _khPlaySent 去重）。
+     1.7.158c：标记原来挂在 state 上（会话级），播放页 DOM 一旦重绘重建 video，
+     监听器就跟着元素一起没了，之后再也不会报 —— 实测客户机起播正常但 play.jsonl 里
+     一条 firstFrame 都没有。改挂在 video 元素自身，元素换了会重新绑，元素没换只绑一次。 */
+  try{
+    var _ffv = els.video;
+    if(_ffv && !_ffv._khFfBound){
+      _ffv._khFfBound = 1;
+      _ffv.addEventListener('timeupdate', function(){
+        try{
+          var v = els.video, ps = state.playStats;
+          if(!ps || ps.firstFrameMs) return;
+          if(v.currentTime > 0.2 && v.readyState >= 2){
+            ps.firstFrameMs = Math.max(1, Date.now() - ps.startMs);
+            khPlayReport(khVideoCatalogId(state.movie), 'firstFrame', '', ps.firstFrameMs);
+          }
+        }catch(e){}
+      });
+    }
+  }catch(e){}
   state.seekDragging = false;
   /* 换片/换集：弱网提示条与全屏控制条状态都归零，避免上一部的「已关掉」带到这一部 */
   try{ khSlowNetReset(); }catch(e){}
@@ -377,6 +399,10 @@ function loadSource(index, keepPos){
   if(s && s.url){ var _nu = khNormalizeSrcUrl(s.url); if(_nu && _nu !== s.url) s.url = _nu; }
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
+  /* 1.7.158b：每换到一路新片源，允许看门狗「证据充分时」自动换一次。
+     之前只提示不换源，是为了避免慢源被误杀反复重开；但遇上分片站整段淘汰
+     （清单 200、分片域 https 15 秒零字节）时，只提示等于让用户一直盯着转圈。 */
+  state.autoQuickSwitch = false;
   els.msg.textContent = '';
   setDiag('source', s.url);
   setDiag('state','loading');
@@ -501,7 +527,13 @@ function destroyHls(){
 }
 /* HLS 播放器组件加载器：本地 lib/hls.min.js 优先（不依赖外网 CDN），CDN 兜底；这是播放器组件，不是影视资源。
    抽成独立函数便于自检直接调用，也保证「原生不支持 HLS」的设备上组件一定可用。 */
-var HLS_LIB_URLS = ['lib/hls.min.js', 'https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js'];
+/* 1.7.158b：原第二兜底写的是 jsdelivr，本机实测 8 秒只下 82KB/415KB（同源 6ms 完整），
+   等于没有兜底。改为国内镜像优先：npmmirror 实测 0.87s / 415,253 B 完整；unpkg 4.3s 排最后。 */
+var HLS_LIB_URLS = [
+  'lib/hls.min.js',
+  'https://registry.npmmirror.com/hls.js/1.5.20/files/dist/hls.min.js',
+  'https://unpkg.com/hls.js@1.5.20/dist/hls.min.js'
+];
 var hlsLibLoading = false;
 var hlsLibWaiters = [];
 function ensureHlsLib(cb){
@@ -1209,6 +1241,27 @@ function armWatchdog(s){
     w.fired++;
     state.watchdogFired++;
     setDiag('watchdog', state.watchdogFired);
+    /* 1.7.158b：分片从来没到手过（lastNetOkAt 全程空 / 是 20 秒前的旧值），说明不是「慢」，
+       是这条源根本给不出数据（典型：清单在 A 域正常、分片在 B 域 https 已废弃）。
+       这种情况自动换下一路，别让用户对着「正在加载」干等。 */
+    var noFrag = !state.lastNetOkAt || (Date.now() - state.lastNetOkAt > 20000);
+    if(noFrag && state.autoQuickSwitch !== true){
+      var _srcs = [];
+      try{ _srcs = currentSources(state.movie) || []; }catch(e){ _srcs = []; }
+      if(_srcs.length > 1){
+        state.autoQuickSwitch = true;
+        try{ khMarkFail('nostream', why); }catch(e){}
+        try{
+          if(window.__khIssue) window.__khIssue('播放', '源站无数据，自动换源 · ' + why,
+            {code: 'NO-STREAM', url: String((state.movie && state.movie.sources && state.movie.sources[state.srcIndex] && state.movie.sources[state.srcIndex].url) || '')});
+        }catch(e){}
+        khShowBuffering('这个源站没有数据，正在自动换一路…');
+        toast('这个源站连不上（' + why + '），已自动换下一路');
+        destroyHls();
+        nextSource();
+        return;
+      }
+    }
     khShowBuffering('还没加载出来 · ' + why + ' · 点「重试」或右侧换一路');
     toast('片源还没加载出来（' + why + '），未自动切源；可点重试或换一路');
     w.lastProgressAt = Date.now();
@@ -1281,7 +1334,7 @@ function failReasonText(){
      改为先按错误码判，只有网络类失败（code 0/2）或无其它线索时才落到 E-OFFLINE；
      本机 file:/docs: 源一律不算断网。 */
   if(code === 1) r = 'E-ABORT · 播放被中断（页面切换或线路中止）：点重试继续播放';
-  else if(code === 4) r = 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换台并等中枢换源';
+  else if(code === 4) r = 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换一条线路，中枢会在源体检时把它降权';
   else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
   else if(code === 2) r = offline ? 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试' : 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
   else if(fk === 'hevc') r = 'E-HEVC · 片源是 H.265 编码，本机硬件解码不支持：已试过其他线路仍失败，请换台或换低清线路' + (fd ? '（' + fd + '）' : '');
@@ -1298,7 +1351,10 @@ function failReasonText(){
   /* 2026-12-16：明确「慢」而不是「坏」——这类源点重试往往就能播，别再让人以为片子废了 */
   else if(state.stalls > 0) r = 'E-SLOW · 片源太慢（缓冲一直供不上）：点重试，通常能接着播；反复这样的话就换台';
   else if(offline && !isLocalSrc) r = 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试';
-  else r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台，中枢会自动收到失败上报并换源';
+  /* 1.7.158b：原句「中枢会自动换源」对点播是虚的 —— 点播没有自动换源动作，
+     真实闭环是：上报 → 同一部连败 3 次中枢建单 → 源体检按失败给这条线路降权。
+     文案按真实行为写，不再承诺做不到的事。 */
+  else r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台。已上报中枢自动登记，源体检会降权这条线路';
   try{ khPlayLog(code, r, v); }catch(e){}
   return r;
 }
@@ -1638,7 +1694,7 @@ function khSlowNetShow(){
   if(els.slowNetTxt){
     els.slowNetTxt.textContent = multi
       ? '网络有点慢，已经卡了一会儿。建议先降一档清晰度。'
-      : (nsrc > 1 ? '网络有点慢，已经卡了一会儿。可以换一路片源试试。' : '网络有点慢，已经卡了一会儿。源站可能在限速，稍等或返回换片。');
+      : (nsrc > 1 ? '这个源站响应很慢或已失效。可以换一路片源试试。' : '这个源站响应很慢或已失效，稍等或返回换片。');
   }
   els.slowNet.classList.add('show');
   /* 单档/单源时把用不上的按钮变灰，避免点了没反应 */

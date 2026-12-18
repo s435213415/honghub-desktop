@@ -477,7 +477,7 @@ function startPush(opt) {
     plan.push({ pkg: P, hap: hap });
   }
   const manual = String(opt.ip || '').trim();
-  if (manual && !isLanIp(normIp(manual))) return { ok: false, error: '设备 IP 格式不对，应像 192.168.1.9' };
+  if (manual && !isLanIp(normIp(manual))) return { ok: false, error: '设备 IP 格式不对，应像 192.168.x.x' };
   const ips = candidates(manual);
   const job = newJob();
   jobs[job.id] = job;
@@ -583,7 +583,7 @@ function startDiag(opt) {
   const hdc = findHdc();
   if (!hdc) return { ok: false, error: '这台电脑上没找到 hdc（开鸿 SDK 命令行工具）' };
   const manual = String(opt.ip || '').trim();
-  if (manual && !isLanIp(normIp(manual))) return { ok: false, error: '设备 IP 格式不对，应像 192.168.1.9' };
+  if (manual && !isLanIp(normIp(manual))) return { ok: false, error: '设备 IP 格式不对，应像 192.168.x.x' };
   const job = { id: 'dc' + Date.now().toString(36) + Math.floor(Math.random() * 900 + 100), state: 'running', startedAt: Date.now(), finishedAt: 0, steps: [], result: null };
   diagJobs[job.id] = job;
   diagCurrentId = job.id;
@@ -676,7 +676,7 @@ async function createDiagPack(opt) {
   const hdc = findHdc();
   if (!hdc) throw new Error('这台电脑上没找到 hdc，无法生成诊断包');
   const manual = String(opt.ip || '').trim();
-  if (manual && !isLanIp(normIp(manual))) throw new Error('设备 IP 格式不对，应像 192.168.1.9');
+  if (manual && !isLanIp(normIp(manual))) throw new Error('设备 IP 格式不对，应像 192.168.x.x');
   packBusy = true;
   const steps = [];
   const work = path.join(DIAG_PACK_DIR, '_work-' + Date.now());
