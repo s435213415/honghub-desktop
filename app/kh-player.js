@@ -127,6 +127,8 @@ function openPlayer(m, startIndex){
   state.freezeFired = 0;
   state.freezeByUrl = {};
   state.fireTimes = [];
+  state.freezeTotal = 0;
+  state.rsLowAt = 0;
   state.totalSwitch = 0;
   state.retryPos = 0; state.retryPosId = 0;
   state.lastHlsErr = '';
@@ -423,6 +425,27 @@ function loadSource(index, keepPos){
   armWatchdog(s);
   if(/\.m3u8(\?|$)/i.test(s.url)){
     setupHls(s.url, _keepPos);
+    /* 1.7.158m：断点续播兜底。清单可 seek 区间不足时，hls.js 会把 startPosition 夹到
+       能播的位置（长跑实测 100.9s 的断点被带回 14s）。12 秒后再校验一次，
+       真掉回更早的位置就补一次 seek，避免客户看到「看着看着突然倒回前面」。 */
+    if(_keepPos > 0){
+      (function(){
+        var _tok = state.hlsToken, _pos = _keepPos;
+        setTimeout(function(){
+          try{
+            if(state.hlsToken !== _tok) return;
+            var vv = els.video;
+            if(!vv || vv.seeking || vv.ended) return;
+            if(vv.readyState >= 2 && vv.currentTime < _pos - 15){
+              var _dd = (vv.duration && isFinite(vv.duration)) ? vv.duration : 0;
+              var _tgt = (_dd > 0 && _pos > _dd - 5) ? Math.max(0, _dd - 5) : _pos;
+              vv.currentTime = _tgt;
+              toast('已回到上次位置 · ' + fmtTime(_tgt));
+            }
+          }catch(e){}
+        }, 12000);
+      })();
+    }
   } else {
     v.src = s.url;
     v.load();
@@ -1121,7 +1144,21 @@ function khArmFreezeWatch(){
     state.pauseRevive = 0;
     state.pausedAt = 0;
     state.pausedAt = 0;
-    if(vv.readyState < 2){ state.freezeLastAt = Date.now(); return; }
+    /* 1.7.158m：缓冲耗尽兜底。旧版 readyState<2 时直接把计时往后推，
+       于是一旦卡在「无缓冲可拉」的状态（20 分钟长跑实测 t=100.9 冻住 90 秒不恢复、
+       随后被别的重载带回 14 秒），冻结判据永远触发不了。这里单独计「缓冲耗尽」时长，
+       超过 10 秒走一次 stall 自救（内部仍有 3 分钟最多 2 次的闸门，不会连环重开）。 */
+    if(vv.readyState < 2){
+      var _ahead0 = 0;
+      try{ if(vv.buffered && vv.buffered.length) _ahead0 = vv.buffered.end(vv.buffered.length - 1) - vv.currentTime; }catch(e){}
+      if(_ahead0 < 0.6){
+        if(!state.rsLowAt) state.rsLowAt = Date.now();
+        else if(Date.now() - state.rsLowAt > 10000){ state.rsLowAt = 0; khFreezeFire('stall'); }
+      } else { state.rsLowAt = 0; }
+      state.freezeLastAt = Date.now();
+      return;
+    }
+    state.rsLowAt = 0;
     state.freezeNoSignal = false;
     /* 1.7.130：既拿不到解码帧数、也没有 rVFC 时，这台机器的「进展信号」只剩 currentTime，
        而 ArkWeb 实测 currentTime 会失真（停摆 / 回退 00:13→00:07）。拿它判死就会出现
@@ -1152,15 +1189,25 @@ function khFreezeFire(kind){
   /* 暂停也不是故障：暂停态下换源自愈 = 从头播，直接制造「一直重复」 */
   try{ if(els && els.video && els.video.paused) return; }catch(e){}
   state.freezeFired = (state.freezeFired || 0) + 1;
+  state.freezeTotal = (state.freezeTotal || 0) + 1;
   setDiag('freeze', state.freezeFired);
   /* 1.7.130：loadSource 每次重载都会把 freezeFired 清零，只靠计数会无限「重开→从头播」。
-     这里再加一层墙钟闸：3 分钟内最多自动重开 2 次，超了就停手，交给用户手动重试。 */
+     这里再加一层墙钟闸：3 分钟内最多自动重开 2 次。
+     1.7.158m：旧版闸门一到就 khClearFreezeWatch() 彻底停手，长跑实测画面就永久冻结在
+     t=5.5s 再也没恢复（客户理解成「软件死了」）。改成退避而不是放弃：
+     闸门满后 60 秒内静默等待，过了再给一次机会；总次数超过 6 次才真正停手。 */
+  if(state.freezeTotal > 6){
+    toast('这条线路多次卡死，已停止自动重连；请点「重试全部线路」或换一路');
+    khClearFreezeWatch();
+    return;
+  }
   var _nowFire = Date.now();
   state.fireTimes = (state.fireTimes || []).filter(function(t){ return _nowFire - t < 180000; });
   if(state.fireTimes.length >= 2){
-    toast('这条线路反复卡顿，已停止自动重连；可点「重试全部线路」或换一路');
-    khClearFreezeWatch();
-    return;
+    var _lastFire = state.fireTimes[state.fireTimes.length - 1] || 0;
+    if(_nowFire - _lastFire < 60000) return;   // 退避期：保持监视，不再打扰
+    state.fireTimes = [_nowFire];
+    toast('线路反复卡顿，再做一次重连；仍不行请点「重试全部线路」');
   }
   state.fireTimes.push(_nowFire);
   state.freezeLastAt = Date.now();
@@ -1245,7 +1292,11 @@ function armWatchdog(s){
        是这条源根本给不出数据（典型：清单在 A 域正常、分片在 B 域 https 已废弃）。
        这种情况自动换下一路，别让用户对着「正在加载」干等。 */
     var noFrag = !state.lastNetOkAt || (Date.now() - state.lastNetOkAt > 20000);
-    if(noFrag && state.autoQuickSwitch !== true){
+    /* 1.7.158c：清单解析成功 = 源站活着，只是分片下得慢（实测国内市场源首片 3.5~28 秒）。
+       这种「慢」不能按「死」处理：换下一路大概率还是慢，用户看到的就是一路一路跳、
+       每路都提示「源站连不上」。清单在手就只提示、不自动切，把选择权留给用户。 */
+    var manifestOk = !!(w.manifestAt && (Date.now() - w.manifestAt < 25000));
+    if(noFrag && !manifestOk && state.autoQuickSwitch !== true){
       var _srcs = [];
       try{ _srcs = currentSources(state.movie) || []; }catch(e){ _srcs = []; }
       if(_srcs.length > 1){
@@ -1262,8 +1313,14 @@ function armWatchdog(s){
         return;
       }
     }
-    khShowBuffering('还没加载出来 · ' + why + ' · 点「重试」或右侧换一路');
-    toast('片源还没加载出来（' + why + '），未自动切源；可点重试或换一路');
+    /* 1.7.158c：清单已通但分片慢，和「这条源没数据」是两回事，提示要给出不同动作 */
+    if(manifestOk){
+      khShowBuffering('这路源下载很慢 · ' + why + ' · 可点右侧「换个源」');
+      toast('这路源很慢（清单已通、分片慢），还在缓冲；建议点右侧换一路');
+    } else {
+      khShowBuffering('还没加载出来 · ' + why + ' · 点「重试」或右侧换一路');
+      toast('片源还没加载出来（' + why + '），未自动切源；可点重试或换一路');
+    }
     w.lastProgressAt = Date.now();
   };
 
@@ -1294,9 +1351,13 @@ function armWatchdog(s){
       hit = '分片已到但画面不出帧（解码层）';
     } else {
       /* ② 网络层：清单/分片阶段长时间零进展 */
+      /* 1.7.158c：清单已解析（manifestAt 有值）说明网络层是通的，只是分片还没下完，
+         给足 22 秒；真拉不到清单的仍按 12 秒判，快速跳到下一路。 */
       var limit = (w.phase === 'frag') ? 15000 : 12000;
+      if(w.manifestAt) limit = 22000;
       if(s && s.local) limit = 6000;
-      if(silence > limit) hit = (w.phase === 'frag') ? '已拉到分片但未能起播' : '网络层未拉到清单/分片';
+      if(silence > limit) hit = (w.phase === 'frag') ? '已拉到分片但未能起播'
+        : (w.manifestAt ? '清单已拉到，分片下载很慢' : '网络层未拉到清单/分片');
     }
     if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit); }
   }, 1000);
@@ -1649,15 +1710,34 @@ function syncSeek(){
     els.timeText.textContent += ' · 缓冲 ' + bufPct + '%';
   }
 }
-/* 缓冲遮罩：统一文案与显隐；text 为空时保留现有文案 */
+/* 缓冲遮罩：统一文案与显隐；text 为空时保留现有文案
+   1.7.158j：卡住时每秒刷新「已缓存 X 秒」，让客户看见它确实在动 —— 以前只有一行静态小字，
+   黑屏时根本分不清是在缓冲还是已经死了。转圈动画在 index.html 的 .buffering::before 里。 */
+var _bufTick = 0, _bufBase = '';
 function khShowBuffering(text){
   if(!els.buffering) return;
-  if(text) els.buffering.textContent = text;
+  if(text){ els.buffering.textContent = text; _bufBase = text; }
   els.buffering.classList.add('show');
   khSlowNetArm();
+  if(!_bufTick){
+    _bufTick = setInterval(function(){
+      try{
+        if(!els.buffering || !els.buffering.classList.contains('show')){ clearInterval(_bufTick); _bufTick = 0; return; }
+        var v = els.video;
+        if(!v || !v.buffered || !v.buffered.length) return;
+        var end = v.buffered.end(v.buffered.length - 1);
+        var ahead = end - (v.currentTime || 0);
+        var tip = _bufBase || '缓冲中…';
+        if(isFinite(ahead) && ahead >= 0){
+          els.buffering.textContent = tip + ' · 已缓存 ' + Math.round(ahead) + ' 秒';
+        }
+      }catch(e){}
+    }, 1000);
+  }
 }
 function khHideBuffering(){
-  if(els.buffering) els.buffering.classList.remove('show');
+  if(els.buffering){ els.buffering.classList.remove('show'); els.buffering.textContent = '正在缓冲…'; }
+  if(_bufTick){ clearInterval(_bufTick); _bufTick = 0; }
   khSlowNetDisarm();
   khSlowNetHide();
 }

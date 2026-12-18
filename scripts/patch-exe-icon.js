@@ -103,9 +103,28 @@ function main() {
   ]) {
     metaArgs.push('--set-version-string', k, v);
   }
-  const r = spawnSync(rcedit, [exe, '--set-icon', icon, ...metaArgs], { encoding: 'utf8' });
-  if (r.status !== 0) {
-    console.error('[图标] rcedit 失败：' + (r.stderr || r.stdout || r.error));
+  /* rcedit 改写 200MB 级 exe 时会偶发 "Unable to commit changes"：杀软实时扫描或刚由
+     electron-builder 写完的文件句柄还没释放。这是瞬时锁，不是构建错误——1.7.158 出包时
+     就因此整条构建链中断过一次，手动重跑立刻通过。这里重试 3 次（2s/5s 退避），
+     三次都失败才判定真失败。 */
+  const sleepSync = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) {} };
+  const RETRY_WAITS = [0, 2000, 5000];
+  let r = null;
+  for (let attempt = 0; attempt < RETRY_WAITS.length; attempt++) {
+    if (RETRY_WAITS[attempt]) {
+      console.error(`[图标] ${RETRY_WAITS[attempt] / 1000}s 后重试（第 ${attempt + 1}/${RETRY_WAITS.length} 次）`);
+      sleepSync(RETRY_WAITS[attempt]);
+    }
+    r = spawnSync(rcedit, [exe, '--set-icon', icon, ...metaArgs], { encoding: 'utf8' });
+    if (r.status === 0) {
+      if (attempt > 0) console.error('[图标] 重试成功（原因为文件瞬时被占用）');
+      break;
+    }
+    const msg = String(r.stderr || r.stdout || r.error || '').trim().slice(0, 160);
+    console.error(`[图标] 第 ${attempt + 1} 次改写失败：${msg}`);
+  }
+  if (!r || r.status !== 0) {
+    console.error('[图标] rcedit 连续 ' + RETRY_WAITS.length + ' 次失败，已放弃');
     console.error('[图标] 若 exe 正被运行中的进程占用，请先停止程序和本地服务再执行');
     process.exit(1);
   }

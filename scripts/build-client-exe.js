@@ -49,7 +49,50 @@ const SEVEN = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const log = (...a) => console.log(...a);
 
+/* 1.7.158n 构建序号：一个 1.7.158 下曾藏了 a~j 十轮改动、包号永远是 #1000272，
+   客户报障时根本没法判断他装的是哪一轮。这里每次打包递增 buildNo，并把
+   git 提交号与「工作区是否脏」一起写进 build-info.json（随 dist 归档，不进 git）。 */
+function writeBuildInfo() {
+  const f = path.join(DIST, 'build-info.json');
+  let prev = {};
+  try { prev = JSON.parse(fs.readFileSync(f, 'utf8')) || {}; } catch (e) { prev = {}; }
+  let gitSha = '', dirty = false;
+  try {
+    gitSha = String(spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT }).stdout || '').trim();
+    dirty = String(spawnSync('git', ['status', '--porcelain'], { cwd: ROOT }).stdout || '').trim().length > 0;
+  } catch (e) { /* 没有 git 也能打包，只是溯源信息缺失 */ }
+  const info = {
+    buildNo: (Number(prev.buildNo) || 0) + 1,
+    version: VER,
+    edition: EDITION,
+    arch: ARCH,
+    suffix: SUFFIX,
+    gitSha: gitSha || 'unknown',
+    dirty,
+    at: new Date().toISOString()
+  };
+  try { fs.mkdirSync(DIST, { recursive: true }); fs.writeFileSync(f, JSON.stringify(info, null, 2) + '\n', 'utf8'); } catch (e) {}
+  return info;
+}
+const BUILD_INFO = writeBuildInfo();
+log('[构建] #' + BUILD_INFO.buildNo + ' · v' + VER + SUFFIX + ' · ' + BUILD_INFO.gitSha + (BUILD_INFO.dirty ? ' · 工作区有未提交改动' : ''));
+
 function sha(p) { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); }
+
+/* 1.7.158n 安装包完整性闸门：体积 + PE 头（MZ）。
+   被打断的 electron-builder 会在 dist/ 留下同名小残包（实测 411,303 B），
+   旧版只判「文件存在」就一路复制到 OUT 与 dist 别名，公网下载差点指向坏包。 */
+const MIN_SETUP_BYTES = 60 * 1024 * 1024;
+function assertSetupPayload(p) {
+  const st = fs.statSync(p);
+  if (st.size < MIN_SETUP_BYTES) {
+    throw new Error('安装包体积异常（' + st.size + ' B < ' + MIN_SETUP_BYTES + ' B），疑似打包被中断：' + p);
+  }
+  const fd = fs.openSync(p, 'r');
+  const head = Buffer.alloc(2);
+  try { fs.readSync(fd, head, 0, 2, 0); } finally { fs.closeSync(fd); }
+  if (head[0] !== 0x4D || head[1] !== 0x5A) throw new Error('安装包不是有效 PE 文件（缺 MZ 头）：' + p);
+}
 /* 代码签名（1.7.80 接通）：交给 scripts/sign-windows.js 统一处理多目标。
    没有配置 WIN_CSC_FILE 时它写 skipped 并且 exit 0，绝不阻断出包；
    配了证书就必须在打 zip / 复制别名之前签完，因为签名会改字节。 */
@@ -426,9 +469,14 @@ try {
     }
   }
   if (!fs.existsSync(built)) throw new Error('Setup 产物不存在');
+  assertSetupPayload(built);                       // 体积 + PE 头，残包直接中止
   const dest = path.join(OUT, setupName);
+  /* 原子落盘：先写 .part 再 rename，中途被打断也不会在 OUT 留下半个安装包 */
+  const destTmp = dest + '.part';
+  try { if (fs.existsSync(destTmp)) fs.unlinkSync(destTmp); } catch (e) {}
+  fs.copyFileSync(built, destTmp);
   if (fs.existsSync(dest)) fs.unlinkSync(dest);
-  fs.copyFileSync(built, dest);                    // 先存客户版
+  fs.renameSync(destTmp, dest);                    // 先存客户版
   if (devSetupBak && fs.existsSync(devSetupBak)) { // 再还原开发端
     /* electron-builder 刚写完的 exe 句柄可能尚未释放（杀软索引 / Windows 搜索），
        copyFileSync 会报 UNKNOWN errno -4094 / EPERM。等待 + 重试；客户版已存入 OUT，

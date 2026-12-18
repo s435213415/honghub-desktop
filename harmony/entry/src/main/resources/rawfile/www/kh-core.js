@@ -1322,14 +1322,18 @@ function poster(m, kw){
   var c1 = (m.color && /^#[0-9a-fA-F]{6}$/.test(m.color)) ? m.color : '#3B456B';
   var c2 = (m.accent && /^#[0-9a-fA-F]{6}$/.test(m.accent)) ? m.accent : '#5B7BC4';
   var bg = 'linear-gradient(155deg,' + c1 + ' 0%,' + c2 + ' 130%)';
-  var cover = coverSrc ? '<img class="poster-img" src="' + esc(coverSrc) + '" alt="" loading="lazy" onerror="this.remove()">' : '';
+  /* 1.7.158k 封面兜底：无论海报能不能取到，卡片本身都有一层渐变+首字占位，
+     图片加载失败只隐藏 img，绝不会出现空白/裂图（客户第一眼看不到坏图） */
+  var fallbackLayer = '<div class="poster-fallback"><b>' + esc((m.title || '片').slice(0, 1)) + '</b><i>暂无海报</i></div>';
+  var cover = fallbackLayer + (coverSrc ? '<img class="poster-img" src="' + esc(coverSrc) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '');
+  var epBadge = (m.eps && m.eps.length > 1) ? '<div class="badge" style="left:auto;right:8px;top:auto;bottom:8px;background:rgba(0,0,0,.55);color:#fff">共 ' + m.eps.length + ' 集</div>' : '';
   var html = '<div class="card" data-act="play" data-id="' + m.id + '" tabindex="0" role="button" aria-label="播放 ' + esc(m.title) + '">' +
     '<div class="poster' + (coverSrc ? ' has-cover' : '') + '" style="background:' + bg + '">' +
       cover +
       (Number(rating || 0) > 0 ? '<div class="badge">★ ' + Number(rating).toFixed(1) + '</div>' : '<div class="badge" style="opacity:.55">未评分</div>') +
       (fav ? '<div class="badge badge-fav" title="已收藏">★ 收藏</div>' : '') +
   (movieAllDead(m) ? '<div class="badge" style="left:auto;right:8px;background:#7A2323" title="本机探测：全部线路连不上">⚠ 线路不可用</div>' : '') +
-      '<div class="play-badge">▶</div>' +
+      epBadge + '<div class="play-badge">▶</div>' +
       '<div class="ptitle">' + highlight(esc(m.title), kw) + '</div>' +
       ((m.subtitle && String(m.subtitle) !== String(m.title)) ? '<div class="psub">' + esc(m.subtitle) + '</div>' : '') +
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +

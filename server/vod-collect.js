@@ -594,9 +594,13 @@ async function run(opt) {
     report.perSite.push(rec);
   }
   const t0 = Date.now();
-  for (let p = 1; p <= o.pages; p++) {
-    for (const site of active) {
-      const rec = recOf.get(site.api);
+  /* 1.7.158f：原来「页 → 站」两层全串行，30 页 × 24 站 = 720 次请求排队跑，
+     一轮 20 分钟以上，一键扩容卡死在这里。改成站间并发、站内分页串行，
+     并且某站取够 perSource 立刻停，不再白跑剩下的页。 */
+  await mapLimit(active, Math.max(1, Math.min(16, o.listConcurrency || 8)), async (site) => {
+    const rec = recOf.get(site.api);
+    for (let p = 1; p <= o.pages; p++) {
+      if (rec.usable >= o.perSource) break;
       try {
         const page = await fetchPage(site.api, p, null, site);
         rec.pages++;
@@ -604,15 +608,16 @@ async function run(opt) {
           const pe = parseEpisodes(v);
           if (!pe.urls.length) continue;
           if (String(v.vod_name || '').trim()) rec.got++;
-          if (rec.usable >= o.perSource) continue;
+          if (rec.usable >= o.perSource) break;
           take(v, rec);
         }
-        if (page.pagecount && p >= page.pagecount) rec.error = rec.error || '';
+        if (page.pagecount && p >= page.pagecount) break;
       } catch (e) {
         rec.error = String((e && e.message) || e).slice(0, 60);
+        break;
       }
     }
-  }
+  });
   report.perSite.forEach((rec) => { rec.ms = Date.now() - t0; });
 
   /* 1.7.141：缺口类别定向补采 —— 站点分类表里按类名回推 type_id，
@@ -621,11 +626,15 @@ async function run(opt) {
     const gaps = (vod.CATS || ['电影', '动画', '短剧', '剧集', '纪录片', '综艺']).filter((c) => (bucket[c] || 0) < quota);
     report.byCategoryBefore = Object.assign({}, bucket);
     report.fills = [];
+    /* 1.7.158f：缺口补采原来是「类 → 站 → 分类id → 页」四层全串行，
+       最坏 6 类 × 24 站 × 3 个 id × 2 页 = 864 次请求排队，列表段改并发后
+       它成了新的瓶颈（一键扩容还是会卡十几分钟）。这里改成类内站点并发。 */
     for (const cat of gaps) {
-      for (const site of active) {
-        if ((bucket[cat] || 0) >= quota) break;
+      if ((bucket[cat] || 0) >= quota) continue;
+      await mapLimit(active, Math.max(1, Math.min(8, o.listConcurrency || 6)), async (site) => {
+        if ((bucket[cat] || 0) >= quota) return;
         const ids = await classIds(site.api, cat, site);
-        if (!ids.length) continue;
+        if (!ids.length) return;
         const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
         let added = 0;
         for (const cid of ids.slice(0, 3)) {
@@ -643,7 +652,7 @@ async function run(opt) {
           }
         }
         if (added) report.fills.push({ cat, site: rec.name, added });
-      }
+      });
     }
   }
   report.byCategory = Object.assign({}, bucket);
@@ -740,10 +749,14 @@ async function run(opt) {
         const dead = Number(rec.dead || 0);
         const alive = Number(rec.alive || 0);
         let healthy = !rec.error && got > 0;
-        if (healthy && o.probe && dead > 0 && alive === 0) healthy = false;
+        /* 1.7.158d：判站死刑要有足够样本。原来 dead>0 && alive===0 就判不健康，
+           某些好站一轮只冒出 1~2 条新片，那 1 条恰好探活失败（源站反爬/抖动），
+           整站就被记成失败轮，连败 3 轮直接 off —— 结果百度、淘片这类分集最全的站
+           被踢出采集队列，片库里只剩虎牙/好看那种 80% 无分集的站。 */
+        if (healthy && o.probe && dead >= 3 && alive === 0) healthy = false;
         rec.healthy = healthy;
         if (!healthy && !rec.error) {
-          rec.error = (got <= 0) ? '本轮站点 0 条返回' : ('本轮探活全部失败（死链 ' + dead + ' 条）');
+          rec.error = (got <= 0) ? '本轮站点 0 条返回' : ('本轮探活全部失败（死链 ' + dead + ' 条，已达样本门槛）');
         }
       });
       const d = siteScore.record(report.perSite);
@@ -787,7 +800,11 @@ if (require.main === module) {
     balanced: argVal('no-balanced', false) ? false : true,
     probe: argVal('no-probe', false) ? false : true,
     dry: !!argVal('dry', false),
-    sourcesFile: argVal('sources', '') || ''
+    sourcesFile: argVal('sources', '') || '',
+    /* 1.7.158f：一键扩容要快，这三个参数必须能从命令行调，不然只能改代码 */
+    concurrency: Number(argVal('concurrency', DEFAULTS.concurrency)) || DEFAULTS.concurrency,
+    probeTimeout: Number(argVal('probe-timeout', DEFAULTS.probeTimeout)) || DEFAULTS.probeTimeout,
+    listConcurrency: Number(argVal('list-concurrency', 8)) || 8
   };
   run(opt).then((r) => {
     if (!r.ok) { console.error('采集失败：' + r.error); process.exit(1); }

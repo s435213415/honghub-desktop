@@ -167,11 +167,25 @@ function status() {
   });
 }
 
+const bootAt = Date.now();
+let lastAttemptAt = 0;
+
 function tick() {
   try {
     const cfg = readConfig();
-    if (!cfg.enabled || !cfg.nextAt) return;
-    if (Date.now() >= Date.parse(cfg.nextAt)) runNow('定时');
+    if (!cfg.enabled) return;
+    const now = Date.now();
+    if (cfg.nextAt && now >= Date.parse(cfg.nextAt)) { lastAttemptAt = now; return runNow('定时'); }
+    /* 1.7.158d 补跑：只在固定时刻跑，白天开机的机器永远等不到。
+       距上次采集超过 26 小时就补一轮，启动满 3 分钟后才动手（别和用户的播放抢带宽），
+       同一轮失败后 6 小时内不再重复试。 */
+    const last = cfg.lastRunAt ? Date.parse(cfg.lastRunAt) : 0;
+    const stale = !last || (now - last > 26 * 3600 * 1000);
+    if (stale && (now - Math.max(last, lastAttemptAt) > 6 * 3600 * 1000) && (now - bootAt > 3 * 60 * 1000)) {
+      lastAttemptAt = now;
+      console.log('[自动扩容] 距上次采集已超 26 小时（或从未采集），超期补跑一轮');
+      return runNow('超期补跑');
+    }
   } catch (e) { /* 定时器单次失败不影响服务 */ }
 }
 

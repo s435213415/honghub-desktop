@@ -72,7 +72,39 @@ function scoreOf(rec) {
   return Math.round((rec.okRuns || 0) / runs.length * 1000) / 10;
 }
 
-/* 按健康度倒序排：好站先跑，坏站靠后；不改变清单里的其它字段 */
+/* 1.7.158d：采集顺序同时看「分集完整率」。
+   实测各站无分集率差异极大（百度 2%、大众 5% vs 虎牙 78%、好看 83%），
+   只按存活打分会把「列表能拉但全是残缺连播」的站排在前面，片库就被灌满没有选集的条目。
+   完整率从 vod.jsonl 的 note（采集：站名（源站id））现算，5 分钟缓存。 */
+const VOD_FILE = path.join(__dirname, 'data', 'vod.jsonl');
+let _qCache = { at: 0, map: null };
+function completenessMap() {
+  if (_qCache.map && Date.now() - _qCache.at < 5 * 60 * 1000) return _qCache.map;
+  const map = {};
+  try {
+    const lines = fs.readFileSync(VOD_FILE, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l) continue;
+      let o; try { o = JSON.parse(l); } catch (e) { continue; }
+      const m = /采集：(.+?)（\d+）/.exec(o.note || '');
+      if (!m) continue;
+      const k = m[1].trim();
+      if (!map[k]) map[k] = { n: 0, noEps: 0 };
+      map[k].n++;
+      if (!o.eps || !o.eps.length) map[k].noEps++;
+    }
+  } catch (e) { /* 片库读不到就不参与排序 */ }
+  _qCache = { at: Date.now(), map };
+  return map;
+}
+function completenessOf(name) {
+  const r = completenessMap()[String(name || '').trim()];
+  if (!r || !r.n) return 0.5;   /* 没数据给中间值 */
+  return 1 - r.noEps / r.n;
+}
+
+/* 按健康度 + 分集完整率倒序排：好站先跑，坏站靠后；不改变清单里的其它字段 */
 function rank(sites) {
   const d = read();
   return (sites || []).slice().sort(function (a, b) {
@@ -80,7 +112,9 @@ function rank(sites) {
     const rb = d.sites[keyOf(b)] || null;
     const sa = ra ? scoreOf(ra) : 50;   /* 没跑过的站排中间，先给机会 */
     const sb = rb ? scoreOf(rb) : 50;
-    return sb - sa;
+    const va = sa * 0.6 + completenessOf(keyOf(a)) * 100 * 0.4;
+    const vb = sb * 0.6 + completenessOf(keyOf(b)) * 100 * 0.4;
+    return vb - va;
   });
 }
 
@@ -148,4 +182,4 @@ function snapshot() {
     total: list.length, off: list.filter(function (x) { return x.status === 'off'; }).length, sites: list };
 }
 
-module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS };
+module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, completenessOf, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS };

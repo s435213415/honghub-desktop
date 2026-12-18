@@ -56,6 +56,22 @@ const sourceProbe = require('./source-probe');       // 源主动探测：按 ma
 const vodLibrary = require('./vod-library');         // 中枢点播库：片单下发 /vod-config.json，补齐「资源 0 部」
 let lastVodFetch = null;                             // 最近一次设备来拉点播清单的记录（给 /api/vod 验证用）
 const coverCache = new Map();                        // 1.7.142：封面转存缓存（内存，最多 400 张）
+const coverFail = new Map();                         // 1.7.158k：取图失败地址的负缓存（60 秒），避免反复等 12 秒超时
+/* 1.7.158k 封面兜底图：取不到海报时返回一张 SVG，客户端永远不出现空块/裂图 */
+function coverPlaceholderSvg(name) {
+  const t = String(name || '').trim().slice(0, 12) || '无海报';
+  const ch = t.slice(0, 1);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420" viewBox="0 0 300 420">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#3B456B"/><stop offset="1" stop-color="#5B7BC4"/></linearGradient></defs>' +
+    '<rect width="300" height="420" fill="url(#g)"/>' +
+    '<text x="150" y="205" text-anchor="middle" font-family="sans-serif" font-size="76" fill="rgba(255,255,255,.42)">' + esc(ch) + '</text>' +
+    '<text x="150" y="256" text-anchor="middle" font-family="sans-serif" font-size="15" fill="rgba(255,255,255,.72)">' + esc(t) + '</text>' +
+    '<text x="150" y="282" text-anchor="middle" font-family="sans-serif" font-size="11" fill="rgba(255,255,255,.42)">暂无海报</text>' +
+    '</svg>';
+}
 const deviceQueue = require('./device-queue');      // 设备批量队列：待下发动作排期
 const hapPush = require('./hap-push');              // 开鸿设备一键推送升级（电脑端 hdc 覆盖安装 HAP）
 const logJanitor = require('./log-janitor');        // 1.7.154 日志自动清理（轮转压缩/保留最近/体积上限）
@@ -216,7 +232,13 @@ function buildId() {
   } catch (e) { __buildId = 'unknown'; }
   return __buildId;
 }
+/* 1.7.158 补：/health 顶层版本号（此前只有 buildId 前缀带版本，闸门读不到 version） */
+function appVersion() {
+  try { return String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || ''); }
+  catch (e) { return ''; }
+}
 function buildStamp() {
+
   const m = readManifest(), lat = (m && m.release && m.release.latest) || {};
   const raw = String(lat.versionCode || '') + '|' + featureStamp() + '|' + String(currentPageHash() || '').slice(0, 16);
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
@@ -2130,6 +2152,14 @@ function handleRequest(req, res) {
       || /^\/download\//.test(u.pathname)
       || /^\/vod-files\//.test(u.pathname)   /* 1.7.155 自有公版片源直链：支持 Range，设备端与公网都能播 */
       || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
+      /* 1.7.158h：白名单与上面的 _openSourcePath 对齐。此前这批接口在公网一律 404，
+         客户机上表现为「片库不更新、热补丁下不去、日志传不回来、心跳看不到」——
+         全部是通道没开，不是客户端 bug。这些接口本身有 schema 校验 + IP 限流 + 脱敏，
+         运维/发布/审计类（/diag-view、/api/diag/stats、/admin、/api/publish）依旧挡住。 */
+      || /^\/api\/(search\/hot|vod\/updates|hotpatch\/check|pair\/(request|status))$/.test(u.pathname)
+      || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)
+      || /^\/hotpatch\//.test(u.pathname)   /* 热补丁文件：只读公开小文件，检查通过后要能取到 */
+      || (u.pathname === '/api/report' && req.method === 'POST')   /* 客户问题回传：脱敏摘要，带 schema 校验 */
       || (u.pathname === '/api/diag/text' && req.method === 'POST');
     if (!_pubOpen) {
       const _dk = String(req.headers['x-kh-diag-key'] || u.searchParams.get('diagKey') || '');
@@ -2155,7 +2185,7 @@ function handleRequest(req, res) {
     const last = autoRuns.length ? autoRuns[autoRuns.length - 1] : null;
     const lastG = governRuns.length ? governRuns[governRuns.length - 1] : null;
     const lat = (function () { try { return readManifest().release.latest; } catch (e) { return {}; } })() || {};
-    send(res, 200, { ok: true, app: 'HongHub-Desktop', buildId: buildId(), diagKey: _funnel ? null : DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })(),
+    send(res, 200, { ok: true, app: 'HongHub-Desktop', version: appVersion(), buildId: buildId(), diagKey: _funnel ? null : DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })(),
         /* 1.7.158b ARM 自检：x64 包被 ARM64 机器模拟运行时 process.arch 仍是 x64，
            只有系统级 PROCESSOR_ARCHITECTURE 能看出来，这里如实报出来。 */
         arch: (function () { try { return sysinfo.archCheck(); } catch (e) { return null; } })(),
@@ -2227,7 +2257,7 @@ function handleRequest(req, res) {
       const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http');
       if (Array.isArray(body.resources)) {
         body.resources.forEach((r) => {
-          if (r && typeof r.cover === 'string' && r.cover) r.cover = proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover);
+          if (r && typeof r.cover === 'string' && r.cover) r.cover = proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover) + '&t=' + encodeURIComponent(String(r.title || r.name || ''));
         });
       }
     } catch (e) {}
@@ -2272,7 +2302,7 @@ function handleRequest(req, res) {
       const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http');
       if (Array.isArray(body.resources)) {
         body.resources.forEach((r) => {
-          if (r && typeof r.cover === 'string' && r.cover) r.cover = proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover);
+          if (r && typeof r.cover === 'string' && r.cover) r.cover = proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover) + '&t=' + encodeURIComponent(String(r.title || r.name || ''));
         });
       }
     } catch (e) {
@@ -2314,27 +2344,50 @@ function handleRequest(req, res) {
      只代理图片、只允许 http(s)、只缓存小图，避免变成任意请求的开放代理。 */
   if (u.pathname === '/cover' && req.method === 'GET') {
     const target = String(u.searchParams.get('u') || '');
+    const titleParam = String(u.searchParams.get('t') || '');
     if (!/^https?:\/\//i.test(target)) { send(res, 400, { ok: false, error: 'u 要是 http(s) 图片地址' }); return; }
     const sendImg = (buf, type) => {
       res.writeHead(200, { 'Content-Type': type || 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400' });
       res.end(buf);
     };
+    /* 1.7.158k：取不到图时回一张 SVG 占位（200），客户端只会看到「暂无海报」，不会出现裂图/空块 */
+    const sendPlaceholder = () => {
+      const buf = Buffer.from(coverPlaceholderSvg(titleParam), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=60' });
+      res.end(buf);
+    };
     const hit = coverCache.get(target);
     if (hit) { hit.hits = (hit.hits || 0) + 1; sendImg(hit.buf, hit.type); return; }
+    const badUntil = coverFail.get(target);
+    if (badUntil && badUntil > Date.now()) { sendPlaceholder(); return; }
+    if (badUntil) coverFail.delete(target);
+    const markFail = () => {
+      if (coverFail.size > 600) coverFail.delete(coverFail.keys().next().value);
+      coverFail.set(target, Date.now() + 60000);
+    };
     (async () => {
       try {
         const ac = new AbortController();
-        const tm = setTimeout(() => ac.abort(), 12000);
-        const r = await fetch(target, { signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 HongHub-Cover/1.0', 'Referer': new URL(target).origin + '/' } });
-        clearTimeout(tm);
+        const tm = setTimeout(() => ac.abort(), 8000);
+        let r;
+        try {
+          r = await fetch(target, {
+            signal: ac.signal,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+              'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+              'Referer': new URL(target).origin + '/'
+            }
+          });
+        } finally { clearTimeout(tm); }
         const type = String(r.headers.get('content-type') || '');
-        if (!r.ok || !/^image\//i.test(type)) { send(res, 502, { ok: false, error: '取图失败 HTTP ' + r.status + ' ' + type }); return; }
+        if (!r.ok || !/^image\//i.test(type)) { markFail(); sendPlaceholder(); return; }
         const buf = Buffer.from(await r.arrayBuffer());
-        if (!buf.length || buf.length > 6 * 1024 * 1024) { send(res, 502, { ok: false, error: '图片过大或为空' }); return; }
+        if (!buf.length || buf.length > 6 * 1024 * 1024) { markFail(); sendPlaceholder(); return; }
         if (coverCache.size > 400) coverCache.delete(coverCache.keys().next().value);
         coverCache.set(target, { buf, type });
         sendImg(buf, type);
-      } catch (e) { send(res, 502, { ok: false, error: '取图异常：' + String((e && e.message) || e) }); }
+      } catch (e) { markFail(); sendPlaceholder(); }
     })();
     return;
   }

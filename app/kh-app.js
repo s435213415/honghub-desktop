@@ -90,6 +90,7 @@ els.main.addEventListener('keydown', function(e){
     khCancelAutoNext(true);
     toast('已取消自动播放');
   } else if(act === 'view'){
+    khPauseOnLeave();
     state.view = node.getAttribute('data-view'); state.gridShown = 0; render();
   } else if(act === 'cat'){
     state.category = node.getAttribute('data-cat'); state.gridShown = 0; render();
@@ -776,12 +777,26 @@ els.main.addEventListener('keydown', function(e){
     openSite(surl);
   }
 }
+/* 1.7.158i 换页面自动暂停：以前只有切后台/最小化（__KH_ON_PAGE_STATE）会暂停，
+   应用内从播放页切到首页/分类/设置时，视频还在后台继续出声、继续拉分片。
+   这里统一在导航入口暂停：只 pause，不动 src 和进度，回到播放页点播放就能接着看。 */
+function khPauseOnLeave(){
+  try{
+    var v = document.querySelector('video');
+    if(v && !v.paused){
+      v.pause();
+      try{ console.log('[切页] 已自动暂停 · t=' + v.currentTime.toFixed(1)); }catch(e){}
+      try{ if(typeof saveProgress === 'function') saveProgress(true); }catch(e){}
+    }
+  }catch(e){}
+}
 els.main.addEventListener('click', khActClick);
 /* 播放层同样挂一份，播放页右栏的播放工具按钮才点得动 */
 try{ if(els.player) els.player.addEventListener('click', khActClick); }catch(e){}
 els.nav.addEventListener('click', function(e){
   var b = e.target.closest('button[data-view]');
   if(!b) return;
+  khPauseOnLeave();
   state.view = b.getAttribute('data-view');
   state.editIndex = -1;
   state.confirmClear = false;
@@ -1177,7 +1192,17 @@ els.video.addEventListener('playing', function(){
   khHideBuffering();
   /* 真出画了就把之前的失败面板收掉：E1 实测出现过"画面在播、右侧仍挂着
      E-OFFLINE / 片源不可用"的自相矛盾界面，属于误报残留。 */
-  try{ if(els.msg){ els.msg.innerHTML = ''; els.msg.classList.remove('show'); } }catch(e){}
+  /* 真出画了就把之前的失败面板收掉：E1 实测出现过"画面在播、右侧仍挂着
+     E-OFFLINE / 片源不可用"的自相矛盾界面，属于误报残留。
+     1.7.158g：这里原本无条件清空 els.msg，把同一次起来里 showResumePrompt 刚写进去的
+     「上次看到 X · 继续观看 / 从头播放」也一起抹掉了 —— 下面 L1191 那段保护根本来不及跑，
+     用户感知就是「明明看到一半，重开却从头播，也不问我」。清空前先看是不是续播提示。 */
+  try{
+    if(els.msg){
+      var keepResume = state.resumePos > 0 && els.msg.querySelector && els.msg.querySelector('[data-resume]');
+      if(!keepResume){ els.msg.innerHTML = ''; els.msg.classList.remove('show'); }
+    }
+  }catch(e){}
   if(state.movie && state.movie.live){ try{ setSrcLabel('直播主源'); }catch(e){} }
   setDiag('state','playing');
   if(state.movie && state.movie.live){

@@ -17,8 +17,14 @@ const REPORT = path.join(DATA, 'vod-refresh-report.json');
 
 /* 1.7.158b：每轮 120 → 400。旧值一小时只刷 240 条，3154 条的库一轮要 13 小时，
    日更剧最坏要等半天才出现新集 —— 这是「剧集更新跟不上」的直接原因。
-   提到 400 后一轮约 4 小时（间隔仍是 30 分钟，不动采集站压力）。上限 500 不变。 */
-const DEFAULTS = { batch: 400, intervalMs: 30 * 60 * 1000 };
+   提到 400 后一轮约 4 小时（间隔仍是 30 分钟，不动采集站压力）。上限 500 不变。
+
+   1.7.158e：再往上提「全库一起刷」没意义 —— 3050 条里真需要天天盯的只有 subtitle 带
+   「更新至第N集」的约 400 部连载剧，其余 2600 多部已完结/无标注，刷了也变不出新集。
+   改成两层：热集合（连载）每轮全量刷，冷集合（完结）走滚动游标。
+   batch 500、间隔 15 分钟 → 日更剧最坏等待从 3.6 小时降到 15 分钟；
+   每轮请求量 500 部（原 400/30 分钟），采集站总压力基本持平。 */
+const DEFAULTS = { batch: 500, intervalMs: 15 * 60 * 1000 };
 
 let running = false;
 let lastRun = { at: null, ok: null, picked: null, updated: 0, error: null };
@@ -31,20 +37,30 @@ function writeState(s) {
   try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(s, null, 2) + '\n', 'utf8'); } catch (e) {}
 }
 
-/* 只挑「采集：站名（vid）」这种能回源查询的条目 */
-function collectTitles() {
+/* 只挑「采集：站名（vid）」这种能回源查询的条目。
+   1.7.158e：按 subtitle 是否带「更新至」拆成热(n连载)/冷(完结)两组，标题去重。 */
+function collectSplit() {
   const vodLibrary = require('./vod-library');
   const autoFollow = require('./auto-follow');
   const all = vodLibrary.readAll() || [];
-  const out = [];
+  const hot = [];
+  const cold = [];
+  const seen = Object.create(null);
   for (const x of all) {
     if (!x || x.enabled === false) continue;
     const t = String(x.title || '').trim();
-    if (!t) continue;
+    if (!t || seen[t]) continue;
     if (!autoFollow.parseNote(x.note)) continue;
-    if (out.indexOf(t) < 0) out.push(t);
+    seen[t] = 1;
+    if (/更新至|更新到/.test(String(x.subtitle || ''))) hot.push(t);
+    else cold.push(t);
   }
-  return out;
+  return { hot: hot, cold: cold, total: hot.length + cold.length };
+}
+
+function collectTitles() {
+  const s = collectSplit();
+  return s.hot.concat(s.cold);
 }
 
 async function runOnce(reason) {
@@ -53,24 +69,38 @@ async function runOnce(reason) {
   const batch = Math.max(10, Math.min(500, Number(process.env.KH_VOD_REFRESH_BATCH) || DEFAULTS.batch));
   const t0 = Date.now();
   try {
-    const titles = collectTitles();
-    if (!titles.length) {
+    const split = collectSplit();
+    if (!split.total) {
       lastRun = { at: new Date().toISOString(), ok: true, picked: 0, updated: 0, error: null };
       return Object.assign({ ok: true, picked: 0, note: '片库没有带采集来源标注的条目' }, lastRun);
     }
     const st = readState();
+    /* 热集合：连载剧，每轮尽量全量刷（超过 batch 才按 hotCursor 滚动） */
+    let hotCursor = Number(st.hotCursor) || 0;
+    if (hotCursor >= split.hot.length) hotCursor = 0;
+    const hotTake = Math.min(split.hot.length, batch);
+    const hotPick = [];
+    for (let i = 0; i < hotTake; i++) hotPick.push(split.hot[(hotCursor + i) % split.hot.length]);
+    /* 冷集合：完结/无标注，用剩余额度按 cursor 滚动 */
     let cursor = Number(st.cursor) || 0;
-    if (cursor >= titles.length) cursor = 0;      /* 一轮转完，从头上再滚 */
-    const picked = [];
-    for (let i = 0; i < batch && i < titles.length; i++) {
-      picked.push(titles[(cursor + i) % titles.length]);
+    if (cursor >= split.cold.length) cursor = 0;
+    const coldTake = Math.max(0, Math.min(batch - hotPick.length, split.cold.length));
+    const coldPick = [];
+    for (let i = 0; i < coldTake; i++) coldPick.push(split.cold[(cursor + i) % split.cold.length]);
+    const picked = hotPick.concat(coldPick);
+    if (!picked.length) {
+      lastRun = { at: new Date().toISOString(), ok: true, picked: 0, updated: 0, error: null };
+      return Object.assign({ ok: true, picked: 0, note: '本轮没有可刷新的条目' }, lastRun);
     }
     const autoFollow = require('./auto-follow');
     const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000 });
     const updated = Array.isArray(rep.updated) ? rep.updated.length : 0;
-    const nextCursor = (cursor + picked.length) % titles.length;
+    const nextHot = split.hot.length ? (hotCursor + hotPick.length) % split.hot.length : 0;
+    const nextCursor = split.cold.length ? (cursor + coldTake) % split.cold.length : 0;
     const state = {
-      cursor: nextCursor, total: titles.length, batch: picked.length,
+      cursor: nextCursor, hotCursor: nextHot,
+      total: split.total, hotTotal: split.hot.length, coldTotal: split.cold.length,
+      hotPicked: hotPick.length, coldPicked: coldPick.length, batch: picked.length,
       at: new Date().toISOString(), tookMs: Date.now() - t0,
       updated: updated, checked: rep.checked || 0,
       lastUpdated: (rep.updated || []).slice(0, 20)
@@ -80,8 +110,8 @@ async function runOnce(reason) {
     /* 1.7.158c：原来 lastRun 只带 at/ok/picked/updated/error，接口里 checked 与
        tookMs 一直是空的，看板只能猜这轮跑了多久。补齐这两个字段。 */
     lastRun = { at: state.at, ok: true, picked: picked.length, checked: state.checked, updated: updated, tookMs: state.tookMs, error: null };
-    console.log('[片库增量] ' + (reason || '定时') + ' 完成：本轮 ' + picked.length + ' 部，补新集 ' + updated + ' 部，游标 ' + nextCursor + '/' + titles.length + '，' + state.tookMs + 'ms');
-    return Object.assign({ ok: true }, lastRun, { cursor: nextCursor, total: titles.length });
+    console.log('[片库增量] ' + (reason || '定时') + ' 完成：本轮 ' + picked.length + ' 部（连载 ' + hotPick.length + ' + 完结 ' + coldPick.length + '），补新集 ' + updated + ' 部，游标 ' + nextCursor + '/' + split.cold.length + '，' + state.tookMs + 'ms');
+    return Object.assign({ ok: true }, lastRun, { cursor: nextCursor, total: split.total, hotTotal: split.hot.length });
   } catch (e) {
     const msg = String((e && e.message) || e);
     lastRun = { at: new Date().toISOString(), ok: false, picked: null, updated: 0, error: msg };
@@ -99,7 +129,9 @@ function status() {
     batch: Number(process.env.KH_VOD_REFRESH_BATCH) || DEFAULTS.batch,
     intervalMs: Number(process.env.KH_VOD_REFRESH_MS) || DEFAULTS.intervalMs,
     running: running, lastRun: lastRun,
-    cursor: st.cursor || 0, total: st.total || 0, lastAt: st.at || null, lastUpdated: st.updated || 0, lastChecked: st.checked || 0
+    cursor: st.cursor || 0, hotCursor: st.hotCursor || 0,
+    total: st.total || 0, hotTotal: st.hotTotal || 0, coldTotal: st.coldTotal || 0,
+    lastAt: st.at || null, lastUpdated: st.updated || 0, lastChecked: st.checked || 0
   };
 }
 
