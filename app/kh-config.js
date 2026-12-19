@@ -1345,13 +1345,18 @@ function khVodPageFetch(opt){
   if(opt.year && opt.year !== '全部') qs += '&year=' + encodeURIComponent(opt.year);
   /* 1.7.164：二级分类（站点原生分类名，如「动作片」）由中枢侧过滤，翻页也能跨全库 */
   if(opt.tag && opt.tag !== '全部') qs += '&tag=' + encodeURIComponent(opt.tag);
-  if(opt.q) qs += '&q=' + encodeURIComponent(opt.q);
+  if(opt.q) qs += '&q=' + encodeURIComponent(opt.q) + '&merge=1';
   if(opt.sort) qs += '&sort=' + encodeURIComponent(opt.sort);
+  /* 1.7.165：搜索时同名跨站并成一张卡（线路并集），避免搜一部片出来十几条重复。
+     只对搜索生效：首页/分类保持原条目，收藏与历史的 id 不受影响。 */
+  if(opt.merge) qs += '&merge=1';
   return fetch(base + '/vod-page.json?' + qs, { cache: 'no-store' })
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .catch(function(){ return khSeedPage(opt); });   /* 中枢不通也退回内置片库 */
 }
 function khLibEnsure(key, opt){
+  /* 1.7.165：带搜索词时默认开同名合并（只影响搜索列表，首页/分类不动）。 */
+  if(opt && opt.q && !opt.merge) opt.merge = true;
   /* 1.7.161：同一个 key 正常不重拉（切分类才刷新）。但若当前列表是「内置片库兜底」
      （KH_LIB.local）——说明当时中枢不通——就限流重试：每 30 秒最多一次，通了立刻换回
      实时数据。以前中枢抖一下就永久显示旧片单，客户以为片库不更新。 */

@@ -2445,6 +2445,8 @@ function handleRequest(req, res) {
         tag: u.searchParams.get('tag') || '',
         year: u.searchParams.get('year') || '',
         q: u.searchParams.get('q') || '',
+        /* 1.7.165：merge=1 时同名跨站并成一张卡（线路并集），默认关闭不影响分页与历史 id */
+        merge: u.searchParams.get('merge') === '1',
         sort: u.searchParams.get('sort') || ''
       });
       /* 1.7.153 搜索热词：用户真搜过的词才计数（只记首页那一下，翻页不重复记） */

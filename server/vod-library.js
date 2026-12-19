@@ -286,8 +286,48 @@ function query(opt) {
   } else if (sort === 'new') {
     items = items.slice().sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)));
   }
-  const total = items.length;
-  const page = items.slice(offset, offset + limit).map(toResource);
+  /* 1.7.165 同名合并（借鉴 LibreTV 的跨源聚合卡）：同一部片在不同采集站会各存一条，
+     列表里重复十几遍、换源还得手动找。merge=1 时按「片名+年份」并成一张卡，
+     线路取并集（前端片源条直接能切），主条目用集数最多的那条。
+     默认关闭：分页总数、收藏/历史 id 都按原条目走，不开就不会被影响。 */
+  const mergeOn = o.merge === true || String(o.merge || '') === '1' || String(o.merge || '') === 'true';
+  let page;
+  let total = items.length;
+  let mergedGroups = 0;
+  if (mergeOn) {
+    const groups = new Map();
+    const keyOf = (x) => {
+      const t = String(x.title || '').toLowerCase()
+        .replace(/[（(\[【][^）)\]】]*[）)\]】]/g, '')
+        .replace(/第[一二三四五六七八九十百\d]+季/g, '')
+        .replace(/[\s·:：\-—_.,，。!！?？'"“”‘’|/\\]/g, '');
+      return t + '|' + String(x.year || '');
+    };
+    for (const x of items) {
+      const k = keyOf(x);
+      const g = groups.get(k);
+      const epsN = (Array.isArray(x.eps) && x.eps.length > 1) ? x.eps.length : ((epInfo(x) || {}).n || 0);
+      if (!g) {
+        groups.set(k, { head: x, epsN, n: 1, urls: (x.urls || []).slice(0, 4) });
+      } else {
+        g.n++;
+        (x.urls || []).forEach((u) => { if (u && g.urls.indexOf(u) < 0 && g.urls.length < 6) g.urls.push(u); });
+        if (epsN > g.epsN) { g.epsN = epsN; g.head = x; }
+      }
+    }
+    mergedGroups = groups.size;
+    const glist = Array.from(groups.values());
+    total = glist.length;
+    page = glist.slice(offset, offset + limit).map((g) => {
+      const head = Object.assign({}, g.head);
+      head.urls = g.urls;
+      const r = toResource(head);
+      if (g.n > 1) r.srcCount = g.n;
+      return r;
+    });
+  } else {
+    page = items.slice(offset, offset + limit).map(toResource);
+  }
   return {
     schema: 1,
     app: 'HongHubMovie',
@@ -298,6 +338,8 @@ function query(opt) {
     limit,
     count: page.length,
     total,
+    merged: mergeOn ? 1 : 0,
+    groups: mergeOn ? mergedGroups : 0,
     totalAll: all.length,
     max: MAX,
     categories: CATS,
