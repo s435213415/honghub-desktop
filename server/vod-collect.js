@@ -536,6 +536,16 @@ function loadSources(file) {
   return { file: null, sites: [] };
 }
 
+/* 1.7.165：采集进度落盘。以前全量采集只在结束时写一次日志，跑到一半既看不到
+   跑没跑、也不知道卡在哪一阶段（今天 25 分钟无输出就是这个问题）。
+   现在每完成一个站、每探活 200 条、每个阶段结束都追加一行，可直接 tail 看进度。 */
+const PROGRESS_FILE = path.join(__dirname, 'data', 'collect-progress.log');
+function progress(msg) {
+  const line = new Date().toISOString().slice(11, 19) + ' ' + msg;
+  try { fs.appendFileSync(PROGRESS_FILE, line + '\n'); } catch (e) { /* 写在只读盘上也不影响采集 */ }
+  try { process.stdout.write(line + '\n'); } catch (e) {}
+}
+
 async function run(opt) {
   const o = Object.assign({}, DEFAULTS, opt || {});
   const src = loadSources(o.sourcesFile);
@@ -638,6 +648,7 @@ async function run(opt) {
         break;
       }
     }
+    progress('站点完成 ' + (site.name || site.api) + ' 页=' + rec.pages + ' 命中=' + rec.got + ' 可用=' + rec.usable + (rec.error ? (' 错误=' + rec.error) : ''));
   });
   report.perSite.forEach((rec) => { rec.ms = Date.now() - t0; });
 
@@ -727,8 +738,15 @@ async function run(opt) {
   }
 
   let final = pool;
+  progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）');
   if (o.probe) {
-    const results = await mapLimit(pool, o.concurrency, async (c) => ({ c, pr: await probeItem(c, o.probeTimeout) }));
+    let _pn = 0;
+    const results = await mapLimit(pool, o.concurrency, async (c) => {
+      const r = { c, pr: await probeItem(c, o.probeTimeout) };
+      _pn++;
+      if (_pn % 200 === 0) progress('探活进度 ' + _pn + '/' + pool.length + ' 可用=' + report.alive);
+      return r;
+    });
     report.probed = results.length;
     report.alive = results.filter((x) => x.pr.ok).length;
     results.forEach((r) => {
