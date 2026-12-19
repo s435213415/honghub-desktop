@@ -106,3 +106,9 @@ server/data/*.jsonl.*.gz
 run-cycle-frag.js
 
 harmony/entry/src/main/resources/rawfile/www/seed/
+
+# ---------- 运行期生成物（2026-12-19 补） ----------
+# 采集站清单：首次启动从 server/seed/vod-sources.json 自举，不入库
+server/data/vod-sources.json
+# 自愈报告：每次巡检重写，只作本地诊断用
+server/data/自愈报告.txt
