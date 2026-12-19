@@ -90,6 +90,24 @@ function khSpeedSet(url, t){
     setStore(KH_SPEED_KEY, m);
   }catch(e){}
 }
+/* 1.7.165：片头标记（只存本机，不上传）。散客每集都要手动拖过 30~90 秒片头，
+   右键设一次，之后同一条片每次起播自动跳过。 */
+function khIntroMap(){
+  try{ var o = getStore('kh_intro', {}); return (o && typeof o === 'object') ? o : {}; }catch(e){ return {}; }
+}
+function khIntroGet(id){
+  if(!id) return 0;
+  var v = khIntroMap()[id];
+  return isFinite(v) ? Number(v) : 0;
+}
+function khIntroSet(id, sec){
+  if(!id) return;
+  try{
+    var m = khIntroMap();
+    if(sec > 0) m[id] = Math.round(sec); else delete m[id];
+    setStore('kh_intro', m);
+  }catch(e){}
+}
 function khProbeOne(url){
   return new Promise(function(resolve){
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
@@ -1213,6 +1231,37 @@ function startHls(url, startPos){
     els.video.addEventListener('durationchange', syncSeek);
     els.video.addEventListener('loadedmetadata', syncSeek);
     els.video.addEventListener('seeked', syncSeek);
+    /* 1.7.165：片头自动跳过。用户右键「把当前位置设为片头」后，同一条片每次起播
+       只要还停在片头区间内就自动跳到标记位置；每路片源只跳一次，避免和拖动打架。 */
+    els.video.addEventListener('timeupdate', function(){
+      try{
+        if(!state.movie || state.movie.live) return;
+        var intro = khIntroGet(state.movie.id);
+        if(!(intro > 3)) return;
+        var ct = els.video.currentTime || 0;
+        var key = String(state.srcIndex) + '@' + String(state.movie.id);
+        if(ct > 0.2 && ct < intro - 1.5 && state._introApplied !== key){
+          state._introApplied = key;
+          els.video.currentTime = intro;
+          try{ toast('已跳过片头 ' + Math.round(intro) + ' 秒'); }catch(e){}
+        }
+      }catch(e){}
+    });
+    els.video.addEventListener('contextmenu', function(e){
+      try{
+        if(!state.movie) return;
+        e.preventDefault();
+        var cur = Math.round((els.video && els.video.currentTime) || 0);
+        var has = khIntroGet(state.movie.id) > 0;
+        khCtxData = [
+          { icon:'⏱', label:'把当前位置设为片头（' + cur + ' 秒）', act:'intro-set', __sec:cur },
+          { icon:'↺', label: has ? ('清除片头标记（现 ' + Math.round(khIntroGet(state.movie.id)) + ' 秒）') : '清除片头标记', act:'intro-clear', disabled: !has },
+          { sep:true },
+          { icon:'⧉', label:'复制本片链接', act:'copy', __m: state.movie }
+        ];
+        khOpenCtxMenu(e.clientX, e.clientY, khCtxData);
+      }catch(err){}
+    });
     if (!window.__khTimeTick) {
       window.__khTimeTick = setInterval(function () { try { syncSeek(); } catch (e) {} }, 1000);
     }
@@ -2256,6 +2305,16 @@ function khCtxRun(it){
   else if(it.act === 'fav'){ if(it.__m) khToggleFavId(it.__m.id); else if(it.__lv) toggleLiveFav(it.__lv.id); }
   else if(it.act === 'watchlater'){ if(it.__m) khToggleWatchLaterId(it.__m.id); }
   else if(it.act === 'copy'){ khCopyText(it.__m ? khMovieFirstUrl(it.__m) : ((it.__lv && it.__lv.sources && it.__lv.sources[0]) ? it.__lv.sources[0].url : ''), '链接'); }
+  else if(it.act === 'intro-set'){
+    var _m2 = state.movie;
+    if(!_m2 || !(it.__sec > 3)){ toast('先播到片头结束处再设（要大于 3 秒）'); return; }
+    khIntroSet(_m2.id, it.__sec);
+    toast('已记住片头 ' + it.__sec + ' 秒，下次起播自动跳过');
+  }
+  else if(it.act === 'intro-clear'){
+    if(state.movie) khIntroSet(state.movie.id, 0);
+    toast('已清除片头标记');
+  }
 }
 function khCtxHighlight(idx){
   khCtxIdx = idx;
