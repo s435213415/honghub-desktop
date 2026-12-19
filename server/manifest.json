@@ -1,7 +1,7 @@
 {
   "sources": {
     "v": 46,
-    "updatedAt": "2026-12-19T05:26:13.960Z",
+    "updatedAt": "2026-12-19T05:26:13.96Z",
     "count": 31,
     "channels": [
       {
@@ -14,7 +14,7 @@
             "url": "http://58.57.40.22:9901/tsfile/live/0001_1.m3u8",
             "status": "ok",
             "addedBy": "domestic-feed",
-            "addedAt": "2026-12-15T08:18:52.960Z"
+            "addedAt": "2026-12-15T08:18:52.96Z"
           },
           {
             "label": "CCTV-1 综合 · 新源2",
@@ -1761,11 +1761,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-19T09:31:04.550Z",
+    "generatedAt": "2026-12-19T11:07:09.391Z",
     "latest": {
-      "versionName": "1.7.161",
-      "versionCode": 1000275,
-      "publishedAt": "2026-12-19T09:31:04.550Z",
+      "versionName": "1.7.165",
+      "versionCode": 1000281,
+      "publishedAt": "2026-12-19T11:07:09.391Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1820,14 +1820,14 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-19T05:37:42.486Z",
+      "generatedAt": "2026-12-19T11:07:09.391Z",
       "contentVersion": 254
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.161",
-      "versionCode": 1000275,
+      "versionName": "1.7.165",
+      "versionCode": 1000281,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",
@@ -1844,8 +1844,8 @@
       "updatedAt": "2026-12-08T13:30:20+08:00"
     },
     "desktop": {
-      "versionName": "1.7.121",
-      "versionCode": 1000235,
+      "versionName": "1.7.165",
+      "versionCode": 1000281,
       "downloadUrl": "/download/desktop-setup.exe",
       "note": "桌面端独立版本段：只改这里即可单独发 Windows 包",
       "updatedAt": "2026-12-08T13:30:20+08:00"

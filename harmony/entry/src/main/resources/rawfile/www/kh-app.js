@@ -370,6 +370,16 @@ els.main.addEventListener('keydown', function(e){
     khAdminOpsRun('collect');
   } else if(act === 'ops-backfill'){
     khAdminOpsRun('backfill');
+  } else if(act === 'ops-health'){
+    /* 1.7.164：片库体检。全库逐条探活，出死链清单；不自动剔除，先看报告再决定。 */
+    toast('片库体检开始（全库真实探活，别关窗口）…');
+    khFetch('/api/vod/health/run', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ concurrency: 20 }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok) toast('没启动：' + ((d && d.error) || '未知原因'));
+        else setTimeout(khAdminOpsRefresh, 2000);
+      })
+      .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
   } else if(act === 'ops-sites'){
     khAdminOpsRefresh();
     toast('正在重新读取站点状态…');
@@ -2353,7 +2363,7 @@ window.KH_NO_LANSCAN = true;
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000280;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000281;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -2372,7 +2382,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.164')
+  || (window.KH_VERSION_NAME || '1.7.165')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -2491,7 +2501,7 @@ function khShowUpdateBanner(lat) {
 /* 功能快照：发版时由 harmony/build_hap.py 注入真实功能清单，
    开发者端 / 深开鸿设备端即使中枢离线也能看到自动添加的新功能；在线清单随后覆盖。 */
 var KH_FEATURE_SNAPSHOT = [{"id": "board", "name": "远程问题看板", "desc": "查看所有用户自动上报的脱敏问题摘要与高频类别 Top", "action": "open", "url": "/"}, {"id": "report", "name": "生成诊断报告", "desc": "汇总设备 / 源清单 / 问题明细并复制到剪贴板，便于反馈", "action": "builtin:report"}, {"id": "sourcespeed", "name": "源线路排行", "desc": "按可用线路数对所有直播频道排序，快速定位弱信号频道", "action": "builtin:sourcespeed"}, {"id": "fix", "name": "一键自愈", "desc": "触发源体检重排并刷新线上清单（修复坏源 / 降级失效线路）", "action": "builtin:fix"}, {"id": "updatepublish", "name": "同步更新发布", "desc": "一键同时重排源（更新）+ 升级版本号（发布），所有桌面端实时拉取新版本", "action": "builtin:updatepublish"}, {"id": "automation", "name": "自动化运行", "desc": "查看定时更新+发布状态、运行历史，并立即触发一次自动化（与看板「⚙️ 自动化运行」一致）", "action": "builtin:automation"}, {"id": "updatecheck", "name": "检查新版本", "desc": "立即向服务查询是否有新版本，若有则弹出「下载并安装」横幅（自动更新）", "action": "builtin:updatecheck"}, {"id": "govern", "name": "智能自治", "desc": "一键运行自治循环：提取问题→修复坏源→优化清单→发布新版本→自动补装缺失的预设功能", "action": "builtin:govern"}, {"id": "preset-open-dashboard", "name": "打开在线看板", "desc": "一键打开远程问题看板（收集 / 自愈 / 自动化 / 功能管理），免记地址", "action": "open", "icon": "📊", "enabled": false, "confirm": false, "url": "/"}, {"id": "preset-dingtalk", "name": "钉钉通知", "desc": "向钉钉群机器人推送「自治完成 / 问题告警」消息。点「编辑」把机器人地址里的“在此粘贴”换成你的 Webhook 即可用。", "action": "webhook", "icon": "📨", "enabled": false, "confirm": false, "url": "https://oapi.dingtalk.com/robot/send?access_token=在此粘贴", "payload": {"msgtype": "text", "text": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-wecom", "name": "企业微信通知", "desc": "向企业微信群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 key。", "action": "webhook", "icon": "💬", "enabled": false, "confirm": false, "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=在此粘贴", "payload": {"msgtype": "text", "content": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-feishu", "name": "飞书通知", "desc": "向飞书群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 Webhook。", "action": "webhook", "icon": "📲", "enabled": false, "confirm": false, "url": "https://open.feishu.cn/open-apis/bot/v2/hook/在此粘贴", "payload": {"msg_type": "text", "content": {"text": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-backup", "name": "每日自动备份清单", "desc": "运行一条命令把当前 manifest 源清单备份到 server/backup/（建议配合「自动化运行」一起用）。", "action": "script", "icon": "💾", "enabled": false, "confirm": true, "cmd": "node -e \"const fs=require('fs');fs.mkdirSync('server/backup',{recursive:true});fs.copyFileSync('server/manifest.json','server/backup/manifest.'+Date.now()+'.json');console.log('已备份清单到 server/backup')\""}, {"id": "preset-broadcast", "name": "定时播报可看内容", "desc": "运行命令生成本次可播放频道数摘要（可接自动化，或改成推到你自己的通知渠道）。", "action": "script", "icon": "📣", "enabled": false, "confirm": true, "cmd": "node -e \"const m=require('./server/manifest.json');const c=m.sources.channels.length;const s=m.sources.channels.reduce((a,b)=>a+(b.sources?b.sources.length:0),0);console.log('可播放：'+c+' 频道 / '+s+' 条线路')\""}, {"id": "feature-mine", "name": "反馈建议自动提取新功能", "desc": "自动从反馈 / 建议 / 上报里提取新功能诉求，去重后自动加入功能清单并随发版同步", "action": "builtin:mine", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.574Z"}, {"id": "auto-batch", "name": "自动批量下发", "desc": "自动生成本次发版的批量分发清单（多架构安装包 / 开鸿 HAP / 校验值），两端自动按架构取包", "action": "builtin:batch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "arch-adaptive", "name": "全架构自适应", "desc": "自动识别 x64 / ia32 / arm64 并选择对应安装包；无原生包时回退通用包，弱机自动降档播放", "action": "builtin:arch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "play-smooth", "name": "自适应流畅播放", "desc": "按 CPU / 内存 / 架构自动调整缓冲与码率上限，卡顿自动降档与切换备用源", "action": "builtin:playback", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "mem-adaptive", "name": "不限内存大小都能看", "desc": "自动下发按内存档选免安装轻量版或完整安装包；播放缓冲字节数与码率按内存设硬上限，小内存机器也能流畅看", "action": "builtin:memory", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "auto-update", "name": "成品自动更新", "desc": "两端启动自动比对版本，自动拉取最新功能 / 播放档位 / 成品校验值；低内存免安装通道永远最新，不制造假更新", "action": "builtin:update", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "os-follow", "name": "跟随所有操作系统版本", "desc": "自动检测并回传 OS 版本 / API / 架构 / 内存，按系统版本自动优化兼容策略、自动修复漂移后下发同步更新", "action": "builtin:os", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:19:13.749Z"}, {"id": "ops-audit", "name": "开发者端审计日志", "desc": "自愈 / 发布 / 功能增删 / 回滚 / 自动化全部留痕，可按条数与结果查询", "action": "builtin:audit", "enabled": true}, {"id": "ops-trend", "name": "数据趋势报表", "desc": "按天累积源可用率、更新成功率、设备回传与失败 Top，趋势面板直读", "action": "builtin:trend", "enabled": true}, {"id": "ops-rollout", "name": "灰度分批放量", "desc": "按匿名设备 ID 稳定落组（权重切片），失败率超阈值自动暂停，人工确认后恢复", "action": "builtin:rollout", "enabled": true}, {"id": "ops-publish", "name": "发布并校验闭环", "desc": "上传（配置上传命令才真传）→ 回读远端清单核对版本与 SHA256，不一致明确报「仅本地就绪」", "action": "builtin:publish", "enabled": true}, {"id": "ops-smoke", "name": "真机冒烟结果", "desc": "读取真机冒烟与热插拔巡检结果；没跑过就明确报 no-run，绝不假装通过", "action": "builtin:smoke", "enabled": true}, {"id": "ops-alerts", "name": "告警分级", "desc": "critical / warn / info 归并去重，同码同窗口合并计数，不再重复播报", "action": "builtin:alerts", "enabled": true}, {"id": "ops-catalog", "name": "全量资源目录与自动探测", "desc": "频道 + 网络平台统一成带版本号的目录，定时探测可达性；客户端按增量热更新，源修好不用发新版", "action": "builtin:catalog", "enabled": true}, {"id": "ops-play", "name": "播放回传与失败聚合", "desc": "客户端播放失败自动回传（只记资源与结果，不记内容与 IP），按资源聚合失败率与错误码", "action": "builtin:play", "enabled": true}, {"id": "ops-issues", "name": "问题自动建单与自动修复", "desc": "探测失败或失败率超阈值自动建单 → 频道自动换可用源 → 复检通过自动关单，全程无人工", "action": "builtin:issues", "enabled": true}, {"id": "kid-mode", "name": "儿童时段模式", "desc": "按时段屏蔽成人分组，带 4 位解锁码，家长可随时关闭", "action": "builtin:kidmode"}, {"id": "handoff", "name": "双端接力·推送", "desc": "把桌面端收藏打包成 6 位接力码，开鸿设备输码即可取回", "action": "builtin:handoff"}, {"id": "handoff-take", "name": "双端接力·接收", "desc": "输入接力码取回另一台设备推送的收藏，一次性 10 分钟有效", "action": "builtin:handofftake"}, {"id": "search-all", "name": "全网聚合搜索", "desc": "一个框搜遍 300+ 条目与 200+ 平台的远端全目录，可直开线路", "action": "builtin:searchall"}, {"id": "rank-sources", "name": "智能选源", "desc": "按成功率 60% + 时延 40% 给每条线路评分，首选线路自动置顶", "action": "builtin:rank"}, {"id": "upgrade-telemetry", "name": "升级状态上报", "desc": "检查/安装升级的结果自动上报，后台可看谁升成功谁卡住", "action": "builtin:updatecheck"}];
-var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.163", "versionCode": 1000279, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
+var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.165", "versionCode": 1000281, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
 
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
@@ -3618,9 +3628,11 @@ function khAdminOpsPanel(){
       '<button class="qbtn" data-act="ops-refill">立即追更</button>' +
       '<button class="qbtn" data-act="ops-collect">立即扩容片库</button>' +
       '<button class="qbtn" data-act="ops-backfill">补全分集</button>' +
+      '<button class="qbtn" data-act="ops-health">🩺 片库体检（查死链）</button>' +
     '</div>' +
     '<p class="platnote">追更＝回源站查已有剧的新集（每 15 分钟一批）。扩容＝从采集站拉新片（默认 03:30）。' +
-    '补全分集＝只补「标称集数多于实际分集」的条目，不动封面。<br>三者都在客户端本地跑，不依赖开发端，这里只是把状态和补跑入口暴露出来。</p>' +
+    '补全分集＝只补「标称集数多于实际分集」的条目，不动封面。<br>片库体检＝逐条真实探活、列死链清单，' +
+    '<b>外发客户版前必须跑一遍</b>（20 路并发，约 4000 部 3-6 分钟）。<br>三者都在客户端本地跑，不依赖开发端，这里只是把状态和补跑入口暴露出来。</p>' +
     '</div>' +
     '<div class="sitebox"><h3>采集站健康度 <span class="pill" id="khOpsSiteSum">—</span></h3>' +
     '<div id="khOpsSites"><p class="platnote">正在读取站点状态…</p></div>' +
@@ -3634,8 +3646,8 @@ function khAdminOpsRefresh(){
   var box = document.getElementById('khOpsBody');
   if(!box) return;
   var J = function(u){ return khFetch(u, {cache:'no-store'}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
-  Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status')]).then(function(a){
-    var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {};
+  Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status'), J('/api/vod/health')]).then(function(a){
+    var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {}, hl = a[3] || {};
     function fmt(ts){ if(!ts) return '—'; try{ return new Date(ts).toLocaleString('zh-CN'); }catch(e){ return String(ts); } }
     function ago(ts){
       if(!ts) return '从未';
@@ -3653,7 +3665,8 @@ function khAdminOpsRefresh(){
           (rf.running ? ' · <b style="color:#7ee0a0">正在跑</b>' : '') +
           ' · 每 ' + Math.round(Number(rf.intervalMs || 900000) / 60000) + ' 分钟一批 ' + (rf.batch || 500) + ' 部' +
           '<br>上次 ' + ago(rf.lastAt) + '：查了 ' + (rf.lastChecked || 0) + ' 部，更新 ' + (rf.lastUpdated || 0) + ' 部' +
-          ' · 全库进度 ' + (rf.cursor || 0) + ' / ' + (rf.total || 0) + '<br>' +
+          ' · 全库进度 ' + (rf.cursor || 0) + ' / ' + (rf.total || 0) +
+          ((rf.capped || rf.lineupd) ? ('（已满上限 ' + (rf.capped || 0) + ' · 末集/线路变化 ' + (rf.lineupd || 0) + '）') : '') + '<br>' +
         '新增片库：<b>' + (ac.enabled ? '开启' : '关闭') + '</b>' +
           ' · 每天 ' + String(ac.hour).padStart(2, '0') + ':' + String(ac.minute).padStart(2, '0') +
           ' · 上次 ' + ago(ac.lastRunAt) + '，入库 ' + (ac.lastPicked || 0) + ' 部' +
@@ -3661,7 +3674,10 @@ function khAdminOpsRefresh(){
           '<br>下次定时：' + fmt(ac.nextAt) + '<br>' +
         '补全分集：' + (bf.running ? '<b style="color:#7ee0a0">正在跑</b>' : (bf.exit === 0 ? '上次成功' : (bf.exit === null || bf.exit === undefined ? '未跑过' : '<b style="color:#ff8a8a">上次 exit ' + bf.exit + '</b>'))) +
           (bf.at ? ' · ' + ago(bf.at) : '') +
-          (bf.msg ? '<br><span style="opacity:.8">' + esc(String(bf.msg).slice(0, 160)) + '</span>' : '') +
+          (bf.msg ? '<br><span style="opacity:.8">' + esc(String(bf.msg).slice(0, 160)) + '</span>' : '') + '<br>' +
+        '片库体检：' + (hl.running ? '<b style="color:#7ee0a0">正在跑</b>' : (hl.at ? ('上次 ' + ago(hl.at)) : '从未跑过')) +
+          (hl.at ? (' · 抽检 ' + (hl.total || 0) + ' 部 · 死链 ' + (hl.dead || 0) + ' 部（' + (hl.deadRate || 0) + '%）· 耗时 ' + Math.round((hl.tookMs || 0) / 1000) + 's') : '') +
+          (hl.at ? '<br><span style="opacity:.75">死链清单：server/data/片库体检报告.txt</span>' : '') +
       '</div>';
   }).catch(function(){
     box.innerHTML = '<p class="platnote">读取失败（中枢连不上）。</p>';
@@ -4234,7 +4250,7 @@ function khScanLibrary(){
       });
       have[it.url] = 1; added++;
     }
-    setStore('kh_vod_res', res);
+    khSaveResList(res);
     try{ if(typeof posterCache!=='undefined') posterCache = {}; }catch(e){}
     toast('媒体库已入库 ' + added + ' 部（共扫到 ' + r.count + '）· ' + r.dir);
     render();
@@ -4348,7 +4364,7 @@ function khShareImport(){
     var added = 0; var incoming = data.res || [];
     for(var j=0;j<incoming.length;j++){ var it = incoming[j]; var u=(it.sources||[])[0]; if(!u||!u.url||have[u.url]) continue;
       it.id = it.id || ('sh_' + Date.now() + '_' + j); res.push(it); have[u.url]=1; added++; }
-    setStore('kh_vod_res', res);
+    khSaveResList(res);
     toast('已导入 ' + added + ' 条订阅源'); render();
   }).catch(function(e){ toast('导入失败：' + ((e && e.message) || e)); });
 }
@@ -5573,7 +5589,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.164-desktop', appCode: 1000280
+      densityDPI: 96, appVersion: '1.7.165-desktop', appCode: 1000281
     });
   } catch (e) {}
   function deskUpdate() {
@@ -6437,7 +6453,11 @@ function khDiagRun(){
       });
       try{ v.src = st.url; v.load(); }catch(e){ fin(false, '设置 src 失败'); }
     }
-    timer = setTimeout(function(){ fin(false, '超时 12 秒'); }, 12000);
+    /* 1.7.164：HLS 清单+首个分片要过代理（/api/hlsp）再解析，12 秒对慢源偏紧；
+       分片流给 20 秒，直链（mp4/webm）保持 12 秒 —— 直链慢就是真慢，没必要等。 */
+    var isHlsStream = st.id === 'hls_h264' || /\.m3u8(\?|#|$)/i.test(String(st.url || ''));
+    var limitMs = isHlsStream ? 20000 : 12000;
+    timer = setTimeout(function(){ fin(false, '超时 ' + Math.round(limitMs / 1000) + ' 秒'); }, limitMs);
     if(isHls && window.KaihongHls && typeof window.KaihongHls.ensure === 'function'){
       window.KaihongHls.ensure(function(ready){
         if(finished) return;

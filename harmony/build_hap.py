@@ -367,11 +367,18 @@ def inject_edition(www_dir):
         print('   [档位] index.html 已有 edition 旗标，跳过重复注入')
         return edition, customer
     anchor = '<script src="kh-hap-bridge.js"></script>'
-    if anchor not in html:
-        sys.exit('档位注入失败：index.html 里找不到 kh-hap-bridge.js 锚点')
+    if anchor in html:
+        pos = html.index(anchor)
+    else:
+        # 1.7.165：前端脚本统一切成 defer 加载后，锚点带 defer；两种写法都要认，
+        # 否则档位注入直接退出，整个 HAP 签名链跟着失败。
+        m = re.search(r'<script\s+(?:defer\s+)?src="kh-hap-bridge\.js"></script>', html)
+        if not m:
+            sys.exit('档位注入失败：index.html 里找不到 kh-hap-bridge.js 锚点')
+        pos = m.start()
     flag = ('<script>window.KH_EDITION=' + json.dumps(edition) +
             ';window.KH_EDITION_CUSTOMER=' + json.dumps(customer) + ';</script>\n')
-    html = html.replace(anchor, flag + anchor, 1)
+    html = html[:pos] + flag + html[pos:]
     if 'window.KH_EDITION=' not in html:
         sys.exit('档位注入失败：写回后仍无旗标')
     with open(idx, 'w', encoding='utf-8') as f:

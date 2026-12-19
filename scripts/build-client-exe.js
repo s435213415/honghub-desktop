@@ -373,6 +373,12 @@ try {
     const reportHub = (typeof process.env.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(process.env.KH_REPORT_HUB)) ? process.env.KH_REPORT_HUB : '';
     const flag = '<script>window.KH_EDITION=' + JSON.stringify(EDITION) + ';window.KH_EDITION_CUSTOMER=' + JSON.stringify(EDITION_CUSTOMER) + (reportHub ? ';window.KH_REPORT_HUB=' + JSON.stringify(reportHub) : '') + ';</script>';
     pg2 = pg2.replace('<script src="kh-hap-bridge.js"></script>', flag + '\n<script src="kh-hap-bridge.js"></script>');
+    if (!pg2.includes('window.KH_EDITION=')) {
+      /* 1.7.165：前端脚本统一切 defer 后锚点变了，老字符串替换会静默失配；
+         这里按正则认 `defer src="kh-hap-bridge.js"`，仍然找不到才报错。 */
+      pg2 = pg2.replace(/<script\s+(?:defer\s+)?src="kh-hap-bridge\.js"><\/script>/,
+        function (m0) { return flag + '\n' + m0; });
+    }
     if (!pg2.includes('window.KH_EDITION=')) throw new Error('edition 旗标注入失败');
     fs.writeFileSync(pagePath, pg2);
   }
