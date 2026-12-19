@@ -361,9 +361,86 @@ ipcMain.handle('kh:http-get', async (event, arg) => {
   }
 });
 
+/* 1.7.161 硬件画像：CPU / 核数 / 内存总量 / 物理屏幕 / 磁盘总量 / GPU / 厂商机型 / 主板 BIOS 序列号。
+   主进程一次采集、进程内缓存（WMI 走 powershell 只查一次，约 0.5~2 秒），任何一项失败只缺该项。
+   前端 khDevicePayload() 把它并进 /api/device/report，中枢设备表就能按真实品牌/硬件做能力归档。 */
+let _hwCache = null, _hwPending = null;
+function hwCollectSync() {
+  const out = { ok: true };
+  try {
+    const cpus = os.cpus() || [];
+    out.cpu = String((cpus[0] && cpus[0].model) || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    out.cores = cpus.length || 0;
+    out.totalMemGB = Math.round((os.totalmem() / 1073741824) * 10) / 10;
+    out.freeMemGB = Math.round((os.freemem() / 1073741824) * 10) / 10;
+    out.osRelease = os.release();
+    try { out.osName = typeof os.version === 'function' ? String(os.version()) : ''; } catch (e2) { out.osName = ''; }
+    out.processArch = process.arch;
+    out.sysArch = String(process.env.PROCESSOR_ARCHITECTURE || process.env.PROCESSOR_ARCHITEW6432 || '');
+  } catch (e) {}
+  try {
+    const disp = screen.getPrimaryDisplay();
+    out.displayW = disp.size.width; out.displayH = disp.size.height;
+    out.scaleFactor = disp.scaleFactor || 1;
+    out.densityDPI = Math.round(96 * (disp.scaleFactor || 1));
+    out.allDisplays = screen.getAllDisplays().map(function (d) { return { w: d.size.width, h: d.size.height, sf: d.scaleFactor || 1 }; });
+  } catch (e) {}
+  try {
+    const st = fs.statfsSync(app.getPath('userData'));
+    out.diskTotalGB = Math.round((st.blocks * st.bsize) / 1073741824);
+    out.diskFreeGB = Math.round((st.bavail * st.bsize) / 1073741824);
+  } catch (e) {}
+  return out;
+}
+function hwCollect() {
+  if (_hwCache) return Promise.resolve(_hwCache);
+  if (_hwPending) return _hwPending;
+  let resolveP; const p = new Promise(function (r) { resolveP = r; });
+  const out = hwCollectSync();
+  let need = (process.platform === 'win32') ? 2 : 1;
+  let finished = false;
+  function done() {
+    if (finished) return; finished = true;
+    _hwCache = out; _hwPending = null; resolveP(out);
+  }
+  function tick() { need--; if (need <= 0) done(); }
+  try {
+    app.getGPUInfo('basic').then(function (g) {
+      try {
+        const ds = (g && g.gpuDevice) || [];
+        out.gpu = ds.map(function (d) {
+          return { vendorId: d.vendorId, deviceId: d.deviceId, vendor: d.vendorString || '', device: d.deviceString || '', driverVendor: d.driverVendor || '', driverVersion: d.driverVersion || '' };
+        });
+      } catch (e) {}
+      tick();
+    }).catch(function () { tick(); });
+  } catch (e) { tick(); }
+  if (process.platform === 'win32') {
+    try {
+      const ps = "$ErrorActionPreference='SilentlyContinue'; $cs=Get-CimInstance Win32_ComputerSystem; $bb=Get-CimInstance Win32_BaseBoard; $bio=Get-CimInstance Win32_BIOS; $vc=Get-CimInstance Win32_VideoController; $ds=Get-CimInstance Win32_DiskDrive; [pscustomobject]@{ vendor=$cs.Manufacturer; model=$cs.Model; boardVendor=$bb.Manufacturer; boardProduct=$bb.Product; boardSerial=$bb.SerialNumber; biosSerial=$bio.SerialNumber; biosVersion=$bio.SMBIOSBIOSVersion; gpuNames=@($vc | ForEach-Object { $_.Name }); disks=@($ds | ForEach-Object { @{ model=$_.Model; sizeGB=[math]::Round($_.Size/1GB) } }) } | ConvertTo-Json -Compress -Depth 4";
+      require('child_process').execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 10000, windowsHide: true }, function (err, stdout) {
+        if (!err && stdout) {
+          try {
+            const w = JSON.parse(String(stdout).trim());
+            ['vendor', 'model', 'boardVendor', 'boardProduct', 'boardSerial', 'biosSerial', 'biosVersion'].forEach(function (k) { if (w[k]) out[k] = String(w[k]).trim(); });
+            if (Array.isArray(w.gpuNames) && w.gpuNames.filter(Boolean).length) out.gpuNames = w.gpuNames.filter(Boolean);
+            if (Array.isArray(w.disks)) out.disks = w.disks;
+          } catch (e2) {}
+        }
+        tick();
+      });
+    } catch (e) { tick(); }
+  }
+  _hwPending = p;
+  return p;
+}
+
 // 环境兜底信息（#62）：关闭硬件加速状态、数据目录可写探测、端口是否耗尽，供诊断报告如实标注
-ipcMain.handle('kh:env-info', () => {
+ipcMain.handle('kh:env-info', async () => {
+  let hw = null;
+  try { hw = await hwCollect(); } catch (e) { hw = null; }
   return {
+    hw: hw,
     disableGpu: !!KH_DISABLE_GPU,
     writeOk: writeProbe ? !!writeProbe.ok : null,
     writeDir: writeProbe ? writeProbe.dir : '',

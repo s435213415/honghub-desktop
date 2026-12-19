@@ -4730,6 +4730,9 @@ function khDevicePayload(){
      拿不到才退回 window.innerWidth（那是扣掉标题栏后的窗口，不是屏幕）。 */
   var caps = null;
   try{ caps = window.__KH_CAPS || null; }catch(e){ caps = null; }
+  /* 1.7.161 桌面端硬件画像（主进程采集）：CPU/核数/内存总量/物理屏/磁盘/GPU/厂商机型/主板 BIOS 序列号 */
+  var hw = null;
+  try{ hw = window.__KH_HW || JSON.parse(localStorage.getItem('kh_hw_info') || 'null'); }catch(e){ hw = null; }
   try{
     id = localStorage.getItem('khDeviceId');
     if(!id){ id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8); localStorage.setItem('khDeviceId', id); }
@@ -4746,12 +4749,18 @@ function khDevicePayload(){
        会被并成一档，没法解释「同样的档位为什么有的机器解码卡」。 */
     cores: Number(p.cores) || (navigator.hardwareConcurrency || 0),
     apiReal: (window.__KH_OS && Number(window.__KH_OS.sdkApiVersion)) || null,
-    osBuild: (window.__KH_OS && (window.__KH_OS.displayVersion || window.__KH_OS.osBuild)) || '',
+    osBuild: (window.__KH_OS && (window.__KH_OS.displayVersion || window.__KH_OS.osBuild)) || (hw && hw.osRelease) || '',
     appCode: KH_APP_CODE,
     screenW: (caps && Number(caps.screenW)) || window.innerWidth || 0,
     screenH: (caps && Number(caps.screenH)) || window.innerHeight || 0,
     density: (caps && Number(caps.density)) || 0,
-    decode: (caps && caps.decode) || ''
+    decode: (caps && caps.decode) || '',
+    /* 1.7.161 桌面硬件画像：顶层常用字段便于筛选，hw 保留完整结构；开鸿端沿用原生能力表，无 hw */
+    cpu: (hw && hw.cpu) || undefined,
+    vendor: (hw && hw.vendor) || undefined,
+    model: (hw && hw.model) || undefined,
+    totalMemGB: (hw && hw.totalMemGB) || undefined,
+    hw: hw || undefined
   };
 }
 /* 1.7.158（#62）前后台切换：HAP 原生在 onBackground/onForeground 推 __KH_PAGE_STATE。
@@ -4857,6 +4866,17 @@ function khFeatureOS(){
 
 (function () {
   if (!window.KH_DESKTOP) return;
+  /* 1.7.161 硬件画像预热：主进程采集 CPU/内存/GPU/物理屏/磁盘/主板序列号，落本地缓存，设备上报时带上 */
+  try {
+    if (window.khEnvInfo && window.khEnvInfo.get) {
+      window.khEnvInfo.get().then(function (info) {
+        if (info && info.hw) {
+          window.__KH_HW = info.hw;
+          try { localStorage.setItem('kh_hw_info', JSON.stringify(info.hw)); } catch (e) {}
+        }
+      }).catch(function () {});
+    }
+  } catch (e) {}
   try {
     window.__khSetDeviceProfile({
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
@@ -5626,6 +5646,7 @@ function khSelfCheck(){
     try{
       window.khEnvInfo.get().then(function(info){
         r.env = info || {};
+        try{ if(info && info.hw){ window.__KH_HW = info.hw; localStorage.setItem('kh_hw_info', JSON.stringify(info.hw)); } }catch(e){}
         setStore('kh_selfcheck', r);
         if(state.view === 'issues') render();
       }).catch(function(e){
