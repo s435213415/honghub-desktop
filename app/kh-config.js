@@ -2523,11 +2523,78 @@ function khLiveGroups(){ var out=[], seen={}; for(var i=0;i<LIVE_CHANNELS.length
 var LIVE_GROUPS = ["全部", "央视频道", "卫视频道", "中国港澳台地区", "体育竞技", "新闻资讯", "影视剧场", "少儿动画", "纪录科教", "音乐娱乐", "财经生活", "网络直播", "我添加的", "已收藏"];
 
 function epgFor(ch, d){
+  /* 1.7.166 有央视真实节目单时用真实当前/下一档；没拉到或非央视台继续用内置参考表 */
+  try {
+    var real = khEpgReal(ch);
+    if (real && real.now) {
+      return { now: real.now, next: real.next || '—', pct: typeof real.pct === 'number' ? real.pct : 0, real: true };
+    }
+  } catch (e) {}
   var pool = ch.epg && ch.epg.length ? ch.epg : EPG_NEWS;
   var mins = d.getHours() * 60 + d.getMinutes();
   var slot = Math.floor(mins / 30);
   var i = ((slot + ch.no * 3) % pool.length + pool.length) % pool.length;
   return {now:pool[i], next:pool[(i + 1) % pool.length], pct:((mins % 30) / 30) * 100};
+}
+/* 真实 EPG：内存 + 当天 localStorage。只存当前/下一档，避免几十个台把存储撑大。 */
+var KH_EPG_MEM = null, KH_EPG_PENDING = {};
+function khEpgDay() { var d = new Date(); return d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0'); }
+function khEpgStore() {
+  if (KH_EPG_MEM) return KH_EPG_MEM;
+  try {
+    var s = getStore('kh_epg_v1', null);
+    if (s && s.date === khEpgDay() && s.items) { KH_EPG_MEM = s.items; return KH_EPG_MEM; }
+  } catch (e) {}
+  KH_EPG_MEM = {};
+  return KH_EPG_MEM;
+}
+function khEpgKey(name) { return String(name || '').replace(/[\s·\-—_()（）]/g, '').toLowerCase(); }
+function khEpgCctvId(name) {
+  var s = String(name || '').toUpperCase();
+  if (!/CCTV|中央/.test(s)) return '';
+  if (/5\s*\+/.test(s)) return 'cctv5plus';
+  var m = s.match(/(\d{1,2})/);
+  if (!m) return '';
+  var n = Number(m[1]);
+  return (n >= 1 && n <= 17) ? ('cctv' + n) : '';
+}
+function khEpgReal(ch) {
+  if (!ch || !ch.name) return null;
+  var it = khEpgStore()[khEpgKey(ch.name)];
+  if (!it || !it.now) return null;
+  /* 缓存的是拉取时刻的时间戳，跨档后即使没刷新也别继续显示旧档：超过 90 分钟视为过期 */
+  if (it.at && Date.now() - it.at > 90 * 60 * 1000) return null;
+  return it;
+}
+function khEnsureEpg(ch) {
+  if (!ch || !ch.name) return;
+  var id = khEpgCctvId(ch.name);
+  if (!id) return;
+  var key = khEpgKey(ch.name);
+  var cached = khEpgStore()[key];
+  if (cached && cached.now && Date.now() - cached.at < 10 * 60 * 1000) return;
+  if (KH_EPG_PENDING[key]) return;
+  var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+  if (!base || typeof fetch !== 'function') return;
+  KH_EPG_PENDING[key] = 1;
+  fetch(base + '/api/epg?c=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
+    delete KH_EPG_PENDING[key];
+    if (!j || !j.ok || !j.now) return;
+    var items = khEpgStore();
+    items[key] = {
+      at: Date.now(),
+      now: j.now.title, next: j.next ? j.next.title : '',
+      pct: j.now.pct || 0, channel: j.channel || ''
+    };
+    try { setStore('kh_epg_v1', { date: khEpgDay(), items: items }); } catch (e) {}
+    /* 正在看这个台：直接刷新播放条；频道列表下次打开时自然读到缓存 */
+    try {
+      if (state.movie && state.movie.live && state.movie.channel &&
+          khEpgKey(state.movie.channel.name) === key && typeof updateLiveBar === 'function') {
+        updateLiveBar(state.movie.channel);
+      }
+    } catch (e) {}
+  }).catch(function () { delete KH_EPG_PENDING[key]; });
 }
 function getLive(){
   var v = getStore('kh_live', []);
@@ -3494,7 +3561,8 @@ function updateLiveBar(ch){
   if(!ch) return;
   var e = epgFor(ch, new Date());
   els.lbCh.textContent = 'CH ' + String(ch.no).padStart(2,'0') + ' · ' + ch.name;
-  els.lbEpg.textContent = '正在直播：' + e.now + '　｜　接下来：' + e.next;
+  els.lbEpg.textContent = (e.real ? '● ' : '') + '正在直播：' + e.now + '　｜　接下来：' + e.next;
+  try { khEnsureEpg(ch); } catch (e2) {}
   var fav = getLiveFav().indexOf(ch.id) >= 0;
   els.lbFav.textContent = fav ? '★ 已收藏' : '☆ 收藏';
   els.lbFav.classList.toggle('on', fav);

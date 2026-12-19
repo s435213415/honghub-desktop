@@ -2288,6 +2288,7 @@ function handleRequest(req, res) {
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
     || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
     || /^\/api\/live\/(clbug|all)$/.test(u.pathname)   // 1.7.166 直播源清单：只读、无用户数据，开屏就要用，不能卡口令
+    || /^\/api\/epg$/.test(u.pathname)   // 1.7.166 节目单：公开只读代理
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
   /* 只读诊断令牌只放行「写诊断」，别的 /api 一律不认 */
@@ -2522,6 +2523,14 @@ function handleRequest(req, res) {
   if (u.pathname === '/api/live/clbug' || u.pathname === '/api/live/all') {
     cors(res);
     try { require('./live').handle(req, res, u, send); }
+    catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    return;
+  }
+
+  /* 1.7.166 真实节目单（央视 cntv），失败时前端回退内置参考 EPG */
+  if (u.pathname === '/api/epg') {
+    cors(res);
+    try { require('./epg').handle(req, res, u, send); }
     catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
     return;
   }
