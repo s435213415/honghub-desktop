@@ -5609,7 +5609,12 @@ setInterval(function(){
 
 /* ---------------- 1.7.103 环境自检 ---------------- */
 function khSelfCheck(){
-  var r = { at: Date.now(), ua: (navigator.userAgent || ''), ver: ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || ''), build: ((window.KH_SERVICE && (window.KH_SERVICE.hubBuildId || window.KH_SERVICE.buildId)) || ''), desktop: false, env: null, storage: null, hub: null };
+  /* 1.7.161：版本号优先取页面自身的 KH_APP_VERSION（与顶栏/诊断包同源）。此前取 KH_SERVICE.release，
+     客户机升级后内嵌中枢的 release 还是上一次的缓存（显示 1.7.157），与实际版本对不上。 */
+  var _ver = '';
+  try{ _ver = String(window.KH_APP_VERSION || '') || ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || ''); }
+  catch(e){ _ver = ((window.KH_SERVICE && window.KH_SERVICE.release && window.KH_SERVICE.release.versionName) || ''); }
+  var r = { at: Date.now(), ua: (navigator.userAgent || ''), ver: _ver, build: ((window.KH_SERVICE && (window.KH_SERVICE.hubBuildId || window.KH_SERVICE.buildId)) || ''), desktop: false, env: null, storage: null, hub: null };
   try{
     var k = 'kh_probe_' + Date.now();
     localStorage.setItem(k, '1'); localStorage.removeItem(k);
@@ -5648,7 +5653,15 @@ function khHubProbe(r){
   }catch(e){ r.hub = { ok: false, msg: 'fetch 不可用' }; }
 }
 function khFirstCheck(){
-  if(getStore('kh_selfcheck_at', 0)) return;
+  var _at = getStore('kh_selfcheck_at', 0);
+  if(_at){
+    /* 1.7.161：升级后旧版自检缓存还挂着（版本号 / 环境项都是上一次的），版本对不上就重跑一次 */
+    try{
+      var _sc = getStore('kh_selfcheck', null), _cur = String(window.KH_APP_VERSION || '');
+      if(_sc && _cur && _sc.ver && String(_sc.ver) !== _cur){ khSelfCheck(); }
+    }catch(e){}
+    return;
+  }
   try{ khSelfCheck(); }catch(e){}
 }
 /* ---------------- 1.7.103 播放诊断 ---------------- */
@@ -5674,7 +5687,7 @@ function khDiagRun(){
     var st = streams[i];
     var v = document.createElement('video');
     var rec = { id: st.id, label: st.label, url: st.url, ok: false, code: null, msg: '', rs: null, ns: null, ms: 0 };
-    var t0 = Date.now(), finished = false, timer = null;
+    var t0 = Date.now(), finished = false, timer = null, hls = null;
     v.muted = true; v.preload = 'metadata'; v.setAttribute('playsinline', '');
     v.style.position = 'absolute'; v.style.width = '1px'; v.style.height = '1px'; v.style.opacity = '0'; v.style.pointerEvents = 'none';
     try{ document.body.appendChild(v); }catch(e){}
@@ -5685,19 +5698,47 @@ function khDiagRun(){
       rec.ok = ok; rec.msg = msg || ''; rec.ms = Date.now() - t0;
       try{ rec.rs = v.readyState; rec.ns = v.networkState; }catch(e){}
       try{ if(v.error) rec.code = v.error.code; }catch(e){}
+      try{ if(hls){ hls.destroy(); hls = null; } }catch(e){}
       try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(e){}
       try{ if(v.parentNode) v.parentNode.removeChild(v); }catch(e){}
       out.push(rec); paint(); i++; setTimeout(step, 250);
     }
-    v.addEventListener('loadedmetadata', function(){ fin(true, '元数据已加载'); });
-    v.addEventListener('canplay', function(){ if(!finished) fin(true, '可开始播放'); });
-    v.addEventListener('error', function(){
-      var c = 0;
-      try{ c = v.error ? v.error.code : 0; }catch(e){}
-      fin(false, c ? ('媒体错误 code ' + c) : '媒体错误（无 code）');
-    });
+    /* 1.7.161：HLS 分片流不能拿原生 <video src=m3u8> 直接试 —— 桌面端 Electron/Chromium 内核不支持
+       原生 HLS，这一条必然「超时 12 秒」，把能正常播的机器误报成 HLS 失败（实际播放走的是 hls.js + MSE，
+       经 /api/hlsp 代理）。这里对 m3u8 改走与播放器同一套 KaihongHls.ensure + Hls，按清单解析判成败。 */
+    var isHls = st.id === 'hls_h264' || /\.m3u8(\?|#|$)/i.test(String(st.url || ''));
+    function runNative(){
+      v.addEventListener('loadedmetadata', function(){ fin(true, '元数据已加载'); });
+      v.addEventListener('canplay', function(){ if(!finished) fin(true, '可开始播放'); });
+      v.addEventListener('error', function(){
+        var c = 0;
+        try{ c = v.error ? v.error.code : 0; }catch(e){}
+        fin(false, c ? ('媒体错误 code ' + c) : '媒体错误（无 code）');
+      });
+      try{ v.src = st.url; v.load(); }catch(e){ fin(false, '设置 src 失败'); }
+    }
     timer = setTimeout(function(){ fin(false, '超时 12 秒'); }, 12000);
-    try{ v.src = st.url; v.load(); }catch(e){ fin(false, '设置 src 失败'); }
+    if(isHls && window.KaihongHls && typeof window.KaihongHls.ensure === 'function'){
+      window.KaihongHls.ensure(function(ready){
+        if(finished) return;
+        if(!ready || !window.Hls || !window.Hls.isSupported()){
+          if(v.canPlayType && v.canPlayType('application/vnd.apple.mpegurl')){ runNative(); return; }
+          fin(false, 'HLS 组件不可用（hls.js 未加载），无法测分片流');
+          return;
+        }
+        try{
+          hls = new window.Hls({ maxBufferLength: 4 });
+          hls.on(window.Hls.Events.MANIFEST_PARSED, function(){ fin(true, '清单已解析（hls.js · MSE）'); });
+          hls.on(window.Hls.Events.ERROR, function(ev, data){
+            if(data && data.fatal){ fin(false, 'HLS 致命错误：' + String((data && (data.details || data.type)) || '未知')); }
+          });
+          hls.loadSource(st.url);
+          hls.attachMedia(v);
+        }catch(e){ fin(false, 'hls.js 初始化失败：' + ((e && e.message) || e)); }
+      });
+      return;
+    }
+    runNative();
   }
   step();
 }

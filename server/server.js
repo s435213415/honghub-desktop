@@ -2233,7 +2233,7 @@ function handleRequest(req, res) {
      运维页 /diag-view、设备台账 /api/diag/stats、发布与审计一律不对外；
      你要远程看，就带上 diagKey 或访问口令，两者都不给就按不存在处理。 */
   if (_funnel) {
-    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|vod-seed\.jsonl|favicon\.ico|get|hap-guide|remote-manifest\.json)$/.test(u.pathname)
+    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|vod-seed\.jsonl|favicon\.ico|get|hap-guide|remote-manifest\.json|honghub\/private\/remote-manifest\.json)$/.test(u.pathname)
       || /^\/download\//.test(u.pathname)
       || /^\/vod-files\//.test(u.pathname)   /* 1.7.155 自有公版片源直链：支持 Range，设备端与公网都能播 */
       || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
@@ -2545,20 +2545,63 @@ function handleRequest(req, res) {
 
   /* 1.7.153 热补丁：设备带指纹查询匹配的 Web 层小补丁；文件走 /hotpatch/<id>/<file>；发布/列表/停用仅开发端 */
   if (u.pathname === '/api/hotpatch/check' && req.method === 'GET') {
+    const fp = {
+      platform: u.searchParams.get('platform') || '',
+      arch: u.searchParams.get('arch') || '',
+      version: u.searchParams.get('version') || '',
+      appCode: u.searchParams.get('appCode') || '',
+      tier: u.searchParams.get('tier') || ''
+    };
+    const reply = function (data) {
+      cors(res);
+      const b = JSON.stringify(data);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(b) });
+      res.end(b);
+    };
     let data;
-    try {
-      data = hotpatch.check({
-        platform: u.searchParams.get('platform') || '',
-        arch: u.searchParams.get('arch') || '',
-        version: u.searchParams.get('version') || '',
-        appCode: u.searchParams.get('appCode') || '',
-        tier: u.searchParams.get('tier') || ''
-      });
-    } catch (e) { data = { ok: false, error: String((e && e.message) || e), patch: null }; }
-    cors(res);
-    const b = JSON.stringify(data);
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(b) });
-    res.end(b);
+    try { data = hotpatch.check(fp); } catch (e) { data = { ok: false, error: String((e && e.message) || e), patch: null }; }
+    /* 1.7.161：独立客户包自带的中枢没有补丁库（server/data/hotpatch 不随客户包分发），
+       以前客户模式下这里恒返回 patch:null —— 热补丁根本到不了客户机。现在本地无匹配时，
+       带同样的指纹向发行源（public-endpoint.json 的 baseUrl）问一次；补丁仍由客户端内置公钥验签，
+       文件地址由客户端按同源补全为「本机中枢 /hotpatch/...」——本机中枢同样没有补丁文件，所以
+       这里把补丁文件 url 改写成发行源绝对地址，客户端 fetch 时直接用。 */
+    if (!data || !data.patch) {
+      let c = null;
+      try { c = require('./distribute').config(); } catch (e) { c = null; }
+      const srcs = (c && c.mirrors && c.mirrors.length) ? c.mirrors : [{ baseUrl: c && c.baseUrl, shareQuery: (c && c.shareQuery) || '' }];
+      let done = false;
+      const finish = function (d) { if (done) return; done = true; reply(d || data); };
+      /* 仅客户模式且非公网入口（避免中枢自己走 Funnel 回来时死循环） */
+      if (!DEV_MODE && !_funnel) {
+        (function next(i) {
+          if (done) return;
+          if (i >= srcs.length) { finish(null); return; }
+          const src = srcs[i];
+          const base = String((src && src.baseUrl) || '').replace(/\/+$/, '');
+          if (!/^https?:\/\//i.test(base)) { next(i + 1); return; }
+          const q = String(src.shareQuery || '').replace(/^\?/, '');
+          httpGet(base + '/api/hotpatch/check?platform=' + encodeURIComponent(fp.platform) + '&arch=' + encodeURIComponent(fp.arch) +
+            '&version=' + encodeURIComponent(fp.version) + '&appCode=' + encodeURIComponent(fp.appCode) + '&tier=' + encodeURIComponent(fp.tier) +
+            (q ? '&' + q : ''),
+            function (mb) {
+              if (done) return;
+              if (!mb) { next(i + 1); return; }
+              let d = null; try { d = JSON.parse(mb.toString('utf8')); } catch (e) { d = null; }
+              if (d && d.patch && Array.isArray(d.patch.files)) {
+                d.patch.files.forEach(function (f) {
+                  if (f && typeof f.url === 'string' && f.url.charAt(0) === '/') f.url = base + f.url;
+                });
+                finish(d); return;
+              }
+              next(i + 1);
+            });
+        })(0);
+        return;
+      }
+      reply(data);
+      return;
+    }
+    reply(data);
     return;
   }
   if (u.pathname.indexOf('/hotpatch/') === 0 && req.method === 'GET') {
@@ -2852,7 +2895,25 @@ function handleRequest(req, res) {
     send(res, 200, dm);
     return;
   }
-  if (u.pathname === '/remote-manifest.json' && req.method === 'GET') {
+  /* 1.7.161：私发通道清单 /honghub/private/remote-manifest.json。
+     客户包（A 档）edition.json 写的是 channel:"private"，客户端只认这个路径；此前中枢没有该路由、
+     Funnel 白名单也没放行，客户机自动更新拿到 404。规则：
+       - dist/public/honghub/private/remote-manifest.json 有正式私发清单（hold !== true）→ 原样发（B/C 水印包通道）；
+       - 否则与 /remote-manifest.json 同源生成、只把 channel 改为 private —— A 档客户包与公共包同版本同包，
+         客户机拿到「已是最新」而不是 404；后续升版也能顺着这条通道拿到 A 档包。 */
+  if ((u.pathname === '/remote-manifest.json' || u.pathname === '/honghub/private/remote-manifest.json') && req.method === 'GET') {
+    if (u.pathname === '/honghub/private/remote-manifest.json') {
+      let pmf = null;
+      try { pmf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'dist', 'public', 'honghub', 'private', 'remote-manifest.json'), 'utf8')); } catch (e) { pmf = null; }
+      if (pmf && pmf.hold !== true && pmf.versionName) {
+        if (!pmf.channel) pmf.channel = 'private';
+        const pjson = JSON.stringify(pmf);
+        cors(res);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(pjson) });
+        res.end(pjson);
+        return;
+      }
+    }
     /* 更新清单按随包端点动态生成：自建隧道（distribution: direct-*）指向本机 /download/，
        第三方站点仍走 /honghub/v<版本>/。这样换分发方式只要改 public-endpoint.json，不用重出包。 */
     let mf0 = {};
@@ -2865,7 +2926,8 @@ function handleRequest(req, res) {
     const dl0 = base0 ? (direct0 ? base0 + '/download/' : base0 + '/honghub/v' + ver0 + '/') : '';
     const body = {
       schema: 1,
-      channel: 'stable',
+      /* 私发通道没有正式 B/C 清单时按公共包同源生成：channel 必须是客户端本机通道 private，否则被通道硬闸拦下 */
+      channel: u.pathname === '/honghub/private/remote-manifest.json' ? 'private' : 'stable',
       versionName: mf0.versionName || null,
       versionCode: mf0.versionCode || null,
       publishedAt: mf0.publishedAt || null,

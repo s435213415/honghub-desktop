@@ -658,6 +658,19 @@ function issueUrlUsable(u){
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
    口令统一读 kh_access_token，与 kh-core 的 khFetch 同源；本机回环模式为空，不影响使用。 */
 function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
+/* 1.7.161：默认上报地址解析。桌面客户版的页面本身就由本机内嵌中枢提供（同源），
+   ISSUE_REMOTE_DEFAULT 写的是相对路径 /api/report，之前这里只认绝对 http(s) 地址，
+   相对路径被当成「没有地址」→ 客户纯净版拿到空 url，「立即上报」提示「请先填写远程收集地址」，
+   后台循环报 Failed to fetch。这里把相对默认地址补成同源绝对地址；非桌面端（开鸿 / 浏览器）维持原口径。 */
+function issueDefaultUrl(){
+  var d = (typeof ISSUE_REMOTE_DEFAULT === 'string') ? ISSUE_REMOTE_DEFAULT : '';
+  if(/^https?:\/\//i.test(d)) return d;
+  if(d.charAt(0) !== '/') return '';
+  if(window.KH_DESKTOP){
+    try{ if(/^https?:$/i.test(location.protocol)) return String(location.origin).replace(/\/+$/, '') + d; }catch(e){}
+  }
+  return window.KH_UI_CLEAN ? '' : d;
+}
 function issueRemoteCfg(){
   var c = getStore(ISSUE_REMOTE_KEY, null);
   if(!c || typeof c !== 'object') c = {};
@@ -674,8 +687,7 @@ function issueRemoteCfg(){
     url: (issueUrlUsable(c.url)) ? c.url
        : (window.KH_STORE ? ''
           : (typeof window.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(window.KH_REPORT_HUB)) ? window.KH_REPORT_HUB
-          : (/^https?:\/\//i.test(ISSUE_REMOTE_DEFAULT) ? ISSUE_REMOTE_DEFAULT
-             : (window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT))),
+          : issueDefaultUrl()),
     lastAt: c.lastAt || 0, sent: c.sent || 0, fails: c.fails || 0,
     err: typeof c.err === 'string' ? c.err : ''
   };
