@@ -55,6 +55,8 @@ const sourceHealth = require('./source-health');    // 源体检与补备源：�
 const sourceProbe = require('./source-probe');       // 源主动探测：按 manifest 实线路并发实测，结果给设备端消费
 const vodLibrary = require('./vod-library');         // 中枢点播库：片单下发 /vod-config.json，补齐「资源 0 部」
 let lastVodFetch = null;                             // 最近一次设备来拉点播清单的记录（给 /api/vod 验证用）
+/* 分集回捞子进程的内存状态：以前只能命令行跑 vod-backfill.js，界面看不到跑没跑、上次结果如何 */
+let bfState = { running: false, at: null, startedAt: null, exit: null, msg: '' };
 const coverCache = new Map();                        // 1.7.142：封面转存缓存（内存，最多 400 张）
 const coverFail = new Map();                         // 1.7.158k：取图失败地址的负缓存（60 秒），避免反复等 12 秒超时
 /* 1.7.158k 封面兜底图：取不到海报时返回一张 SVG，客户端永远不出现空块/裂图 */
@@ -1262,9 +1264,34 @@ function launchSetup(fp, res, extra) {
 
 // 版本归档：releases/index.json 由 npm run archive 生成，回滚端点与下载都读它
 const RELEASES_DIR = path.join(__dirname, '..', 'releases');
+/* 1.7.160 修正：安装后的实例里 server.js 在 dist\win-unpacked\resources\app\server，
+   RELEASES_DIR 就指向一个不存在的目录，回滚清单永远是空的（实测 available:[]）。
+   这里从当前目录逐级向上找 releases/index.json，开发态（工程根）与实例态（dist 内）都能找到。 */
+function findReleaseIndex() {
+  const tried = [];
+  let cur = __dirname;
+  for (let i = 0; i < 6; i++) {
+    const p = path.join(cur, 'releases', 'index.json');
+    tried.push(p);
+    try { if (fs.existsSync(p)) return { file: p, dir: path.join(cur, 'releases') }; } catch (e) {}
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  try {
+    if (process.resourcesPath) {
+      const p = path.join(process.resourcesPath, 'releases', 'index.json');
+      tried.push(p);
+      if (fs.existsSync(p)) return { file: p, dir: path.join(process.resourcesPath, 'releases') };
+    }
+  } catch (e) {}
+  return { file: '', dir: RELEASES_DIR, tried: tried };
+}
+const RELEASES_FOUND = findReleaseIndex();
+const RELEASES_ROOT = RELEASES_FOUND.dir;
 function readReleaseIndex() {
-  try { return JSON.parse(fs.readFileSync(path.join(RELEASES_DIR, 'index.json'), 'utf8')); }
-  catch (e) { return { schema: 1, versions: [], latest: null }; }
+  try { return JSON.parse(fs.readFileSync(RELEASES_FOUND.file || path.join(RELEASES_DIR, 'index.json'), 'utf8')); }
+  catch (e) { return { schema: 1, versions: [], latest: null, _err: String((e && e.message) || e), _tried: RELEASES_FOUND.tried || [] }; }
 }
 /* 归档客户 Setup 的真实落盘路径：索引路径缺失时回退同目录 desktop-setup.exe 别名；
    含「开发端」的路径一律拒收（客户回滚绝不能装开发端）；错包由 launchSetup 的 SHA256 闸兜底。 */
@@ -1272,10 +1299,15 @@ function archiveDesktopPath(hit) {
   const d = hit && hit.artifacts && hit.artifacts.desktop;
   const rel = d && String(d.path || '');
   if (!rel || rel.indexOf('..') >= 0 || path.isAbsolute(rel) || rel.indexOf('开发端') >= 0) return null;
-  const fp = path.join(__dirname, '..', rel);
-  try { if (fs.existsSync(fp)) return fp; } catch (e) {}
-  const alias = path.join(path.dirname(fp), 'desktop-setup.exe');
-  try { if (fs.existsSync(alias)) return alias; } catch (e) {}
+  /* rel 是相对「工程根」的路径；工程根 = 找到的 releases 目录的上一级。
+     以前写死 __dirname/..，在 dist 实例里会算到 resources/app 下面去，永远找不到包。 */
+  const root = path.dirname(RELEASES_ROOT);
+  const cands = [path.join(root, rel), path.join(__dirname, '..', rel)];
+  for (const fp of cands) {
+    try { if (fs.existsSync(fp)) return fp; } catch (e) {}
+    const alias = path.join(path.dirname(fp), 'desktop-setup.exe');
+    try { if (fs.existsSync(alias)) return alias; } catch (e) {}
+  }
   return null;
 }
 function findArchive(file) {
@@ -1731,6 +1763,7 @@ const BOARD = [
   '<button class="pub" onclick="updatePublish()">🚀 一键同时更新发布</button>',
   // 顶层上传按钮：与下方「发布并校验」同一接口，放在首屏便于开发端直接上传成品
   '<button class="pub" onclick="opsPublish()">📤 上传成品（发布校验）</button>',
+  '<button onclick="location.href=\'/admin/hotpatch\'">🧩 热补丁</button>',
   '<button onclick="setAccessToken()">🔑 口令</button>',
   '<button onclick="aiPing()"><span id="aiLamp">🧠 AI 检测中…</span></button>',
   '<span class="note" id="upd"></span></div>',
@@ -2338,6 +2371,31 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 1.7.158o 离线下载：
+     /api/dl 控制面（list / start / progress / remove），
+     /dl/<片ID>/e<集号>/<文件> 数据面（本地 index.m3u8、seg_*.ts 或 video.mp4）。
+     片源 3551/3553 是 m3u8，整片下载只能靠「分片拉到本地 + 本地清单回放」；
+     直链 mp4 走单文件流式落盘，两条路统一在同一个下载目录里。 */
+  /* 1.7.160 HLS 分片加速：97.4% 的点播只有一条源，换源救不了；慢源把片子切成 2 秒一片、
+     单片响应 3~5 秒，hls.js 顺序拉片必然追不上。这里由中枢并发预取分片并缓存，
+     前端只连本机 127.0.0.1，命中即秒回。前端连不上或代理报错会自动回退直连。 */
+  if (u.pathname === '/api/hlsp' || u.pathname === '/api/hseg') {
+    try { require('./hls-proxy').handle(req, res, u, send, cors); }
+    catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    return;
+  }
+
+  if (u.pathname === '/api/dl') {
+    try { require('./vod-dl').api(req, res, u, send, cors); }
+    catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    return;
+  }
+  if (u.pathname.indexOf('/dl/') === 0) {
+    try { require('./vod-dl').serve(req, res, u, send); }
+    catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    return;
+  }
+
   /* 1.7.142：封面转存。采集站的海报多为 Let's Encrypt 新根签发的证书，
      开鸿设备（KaihongOS 6.1）的 CA 库里没有 ISRG Root YR，WebView 直接判失败，
      <img onerror> 一删就只剩渐变占位。这里由中枢代取并缓存，设备只连局域网 HTTP。
@@ -2459,6 +2517,70 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 热补丁预览：只算文件哈希与受影响设备数，不落盘、不下发。
+     发布前先看清「这一版会打到哪些机器」，避免把 windows 补丁发到全平台。 */
+  if (u.pathname === '/api/hotpatch/preview' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {};
+      try { b = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const filesIn = Array.isArray(b.files) ? b.files : [];
+      if (!filesIn.length) { send(res, 400, { ok: false, error: '至少要有一个补丁文件' }); return; }
+      const cHash = require('crypto');
+      const files = filesIn.map(function (f) {
+        const buf = f.base64 ? Buffer.from(String(f.base64), 'base64') : Buffer.from(String(f.content == null ? '' : f.content), 'utf8');
+        return { path: String(f.path || ''), sha256: cHash.createHash('sha256').update(buf).digest('hex'), size: buf.length };
+      });
+      /* 条件归一必须与 publish 完全一致，否则「预览说 3 台、发布打到 30 台」 */
+      function nl(v) {
+        if (v == null || v === '') return null;
+        const a = Array.isArray(v) ? v : String(v).split(/[,|]/);
+        const o = a.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean);
+        return o.length ? o : null;
+      }
+      const t = (b.targets && typeof b.targets === 'object') ? b.targets : {};
+      const clean = {};
+      const pl = nl(t.platform); if (pl && !(pl.length === 1 && pl[0] === 'all')) clean.platform = pl;
+      const ar = nl(t.arch); if (ar && !(ar.length === 1 && ar[0] === 'all')) clean.arch = ar;
+      const tr = nl(t.tier); if (tr) clean.tier = tr;
+      if (t.minVersion) clean.minVersion = String(t.minVersion).slice(0, 24);
+      if (t.maxVersion) clean.maxVersion = String(t.maxVersion).slice(0, 24);
+      if (t.minAppCode) clean.minAppCode = Number(t.minAppCode) || 0;
+      if (t.maxAppCode) clean.maxAppCode = Number(t.maxAppCode) || 0;
+
+      const devs = [];
+      const seenDev = {};
+      try {
+        const l = deviceOptimizer.latest() || {};
+        const all = l.profiles || {};
+        Object.keys(all).forEach(function (k) {
+          const d = all[k] || {};
+          if (d.baseline) return;
+          /* 同一台机器会按系统版本存多条画像（windows-26 / windows-10.0），
+             不按 deviceId 去重会把 1 台算成 2 台，'受影响设备数'就失真了 */
+          const did = d.deviceId || k;
+          if (seenDev[did]) return;
+          seenDev[did] = 1;
+          let ver = '';
+          const m = String(d.osName || '').match(/鸿汇影(?:桌面版)?\/(\d+\.\d+\.\d+)/);
+          if (m) ver = m[1];
+          devs.push({
+            id: did,
+            platform: String(d.family || '').toLowerCase(),
+            arch: String(d.arch || '').toLowerCase(),
+            tier: String(d.memTier || '').toLowerCase(),
+            version: ver
+          });
+        });
+      } catch (e) { /* 设备表读不到就只给 0 台，不阻断预览 */ }
+      const affected = devs.filter(function (d) {
+        return hotpatch.matchTarget(clean, { platform: d.platform, arch: d.arch, tier: d.tier, version: d.version });
+      });
+      send(res, 200, { ok: true, targets: clean, files: files, affected: affected, affectedCount: affected.length, totalDevices: devs.length });
+    });
+    return;
+  }
+
   /* 1.7.153 新集上线提醒：设备把追剧订阅的片名带上，返回这些片最近一次更新事件 */
   if (u.pathname === '/api/vod/updates' && req.method === 'GET') {
     const rawTitles = String(u.searchParams.get('titles') || '');
@@ -2556,6 +2678,59 @@ function handleRequest(req, res) {
       const r = require('./vod-auto-collect').update(o);
       if (!r.ok) { send(res, 400, r); return; }
       send(res, 200, Object.assign({ ok: true }, require('./vod-auto-collect').status()));
+    });
+    return;
+  }
+
+  /* 分集回捞（--only=eps）：库内「标称集数多于实际分集」的条目回站点详情补全。
+     以前只有命令行入口，界面既看不到跑没跑，也没法补跑；这里补成常驻任务。 */
+  if (u.pathname === '/api/vod/backfill/status' && req.method === 'GET') {
+    send(res, 200, { ok: true, running: bfState.running, at: bfState.at, startedAt: bfState.startedAt, exit: bfState.exit, msg: bfState.msg });
+    return;
+  }
+  if (u.pathname === '/api/vod/backfill/run' && req.method === 'POST') {
+    if (bfState.running) { send(res, 409, { ok: false, error: '分集回捞正在运行' }); return; }
+    const cpm = require('child_process');
+    const pm = require('path');
+    const script = pm.join(__dirname, 'vod-backfill.js');
+    let child;
+    try {
+      child = cpm.spawn(process.execPath, [script, '--only=eps'], { cwd: pm.join(__dirname, '..'), windowsHide: true });
+    } catch (e) {
+      send(res, 500, { ok: false, error: String((e && e.message) || e) });
+      return;
+    }
+    bfState = { running: true, at: new Date().toISOString(), startedAt: Date.now(), exit: null, msg: '已启动，正在回捞分集…' };
+    let tail = '';
+    const eat = function (buf) {
+      const s = String(buf || '').trim();
+      if (!s) return;
+      tail = (tail + '\n' + s).slice(-600);
+      bfState.msg = tail.split('\n').filter(Boolean).slice(-1)[0].slice(0, 200);
+    };
+    child.stdout.on('data', eat);
+    child.stderr.on('data', eat);
+    child.on('close', function (code) { bfState.running = false; bfState.exit = code; bfState.msg = '结束（exit ' + code + '）· ' + (tail.slice(-160) || '无输出'); });
+    child.on('error', function (e) { bfState.running = false; bfState.exit = -1; bfState.msg = '启动失败：' + String((e && e.message) || e); });
+    send(res, 202, { ok: true, started: true });
+    return;
+  }
+
+  /* 采集站健康度：哪几个站被自动置 off、为什么、什么时候重试。数据本来就有，只是一直没暴露。 */
+  if (u.pathname === '/api/vod/sites' && req.method === 'GET') {
+    try {
+      send(res, 200, Object.assign({ ok: true }, require('./vod-site-score').snapshot()));
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/sites/set' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const sc = require('./vod-site-score');
+      const r = sc.setStatus(o.name, o.status === 'on' ? 'on' : 'off');
+      if (!r.ok) { send(res, 400, r); return; }
+      send(res, 200, Object.assign({ ok: true }, r, sc.snapshot()));
     });
     return;
   }
@@ -4936,6 +5111,20 @@ function handleRequest(req, res) {
   }
 
   /* 运维看板：仅开发端（KH_DEV_MODE=1）可见。客户成品的首页是影视页，不再是运维看板。 */
+  /* 热补丁发布页：发补丁必须走「预览受影响设备 → 确认发布」，避免版本范围填错打全平台 */
+  if (u.pathname === '/admin/hotpatch' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    cors(res);
+    try {
+      const html = require('fs').readFileSync(require('path').join(__dirname, 'hotpatch-admin.html'), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+    } catch (e) {
+      send(res, 500, { ok: false, error: '读不到 hotpatch-admin.html：' + String((e && e.message) || e) });
+    }
+    return;
+  }
+
   if ((u.pathname === '/admin' || u.pathname === '/board') && req.method === 'GET') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
     cors(res);
@@ -5084,6 +5273,61 @@ function scheduleDailyReport() {
   if (t.unref) t.unref();
   console.log('[HongHub-Desktop] 每日体检报告已排期：下次 ' + next.toLocaleString('zh-CN', { hour12: false }));
 }
+/* ---------------- 分集回捞：每天 04:20 跑一次 ----------------
+   背景（1.7.158o）：片库 1737 条没有 eps。回源站抽查 4 条发现 vod_play_url 本身就只有「第1集」，
+   不是采集漏了分集，是这些剧还没更新。但剧会更新——今天只有 1 集的，下周可能就有 20 集。
+   vod-backfill 的判据已改成按内容类型判断（剧集/短剧/动画/综艺 + 实际地址数），
+   把它排成每日任务，新集就能自动进库，不用人工再跑一次。
+   用子进程跑：最坏 900 条 × 网络请求，放主进程会卡事件循环。 */
+const EPS_BACKFILL_LOG = path.join(__dirname, 'data', 'eps-backfill.log');
+let epsBackfillRunning = false;
+function runEpsBackfill(tag) {
+  if (epsBackfillRunning) return { ok: false, reason: '上一轮还没跑完' };
+  epsBackfillRunning = true;
+  const t0 = Date.now();
+  const stamp = new Date().toISOString();
+  let out = '';
+  try {
+    const cp = require('child_process');
+    const child = cp.spawn(process.execPath, [path.join(__dirname, 'vod-backfill.js'), '--only=eps', '--concurrency=4', '--timeout=8000'], {
+      cwd: path.join(__dirname, '..'), windowsHide: true
+    });
+    child.stdout.on('data', (d) => { out += d.toString(); });
+    child.stderr.on('data', (d) => { out += d.toString(); });
+    child.on('close', (code) => {
+      epsBackfillRunning = false;
+      const line = '[' + stamp + '] ' + (tag || '定时') + ' exit=' + code + ' ' + ((Date.now() - t0) / 1000).toFixed(0) + 's\n' + out.trim() + '\n';
+      try {
+        fs.mkdirSync(path.dirname(EPS_BACKFILL_LOG), { recursive: true });
+        fs.appendFileSync(EPS_BACKFILL_LOG, line, 'utf8');
+        const ls = fs.readFileSync(EPS_BACKFILL_LOG, 'utf8').split(/\r?\n/).filter(Boolean);
+        if (ls.length > 400) fs.writeFileSync(EPS_BACKFILL_LOG, ls.slice(-400).join('\n') + '\n', 'utf8');
+      } catch (e) {}
+      try { devops.audit('vod.eps.backfill', { detail: 'exit ' + code + ' · ' + ((Date.now() - t0) / 1000).toFixed(0) + 's' }); } catch (e) {}
+      console.log('[分集回捞] ' + (tag || '定时') + ' 结束 exit=' + code + ' 用时 ' + ((Date.now() - t0) / 1000).toFixed(0) + 's');
+    });
+    child.on('error', (e) => {
+      epsBackfillRunning = false;
+      console.warn('[分集回捞] 子进程启动失败：' + (e && e.message || e));
+    });
+    return { ok: true, started: stamp };
+  } catch (e) {
+    epsBackfillRunning = false;
+    return { ok: false, reason: String(e && e.message || e) };
+  }
+}
+function scheduleEpsBackfill() {
+  const next = new Date();
+  next.setHours(4, 20, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  const t = setTimeout(function () {
+    runEpsBackfill('定时');
+    const iv = setInterval(function () { runEpsBackfill('定时'); }, 24 * 60 * 60 * 1000);
+    if (iv.unref) iv.unref();
+  }, next.getTime() - Date.now());
+  if (t.unref) t.unref();
+  console.log('[HongHub-Desktop] 分集回捞已排期：下次 ' + next.toLocaleString('zh-CN', { hour12: false }));
+}
 function readDailyReports() {
   try {
     return fs.readFileSync(DAILY_FILE, 'utf8').split(/\r?\n/).filter(Boolean).map(function (l) { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
@@ -5131,6 +5375,7 @@ server.listen(PORT, HOST, () => {
     console.log('[HongHub-Desktop] 日志轮转（5MB / 保留 3 份）与健康监测（5 分钟）已启用');
   } catch (e) { console.warn('[HongHub-Desktop] 运维监测启动跳过：' + (e && e.message || e)); }
   try { scheduleDailyReport(); } catch (e) { console.warn('[HongHub-Desktop] 每日体检排期跳过：' + (e && e.message || e)); }
+  try { scheduleEpsBackfill(); } catch (e) { console.warn('[分集回捞] 排期跳过：' + (e && e.message || e)); }
   try { require('./vod-auto-collect').start(); } catch (e) { console.warn('[自动扩容] 排期跳过：' + (e && e.message || e)); }
   /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
      结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */

@@ -16,6 +16,28 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+/* dist 实例里 __dirname 形如 <工程>\dist\win-unpacked\resources\app\server，
+   工程根的 dist 在好几层之上。直接用 ROOT/dist 找不到刚出的 release.json，
+   发布会被误判成「还没出包」→ 一键发布永远 skipped。这里向上逐层找。 */
+function findDistRelease() {
+  const direct = path.join(ROOT, 'dist', 'release.json');
+  const has = function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
+  if (has(direct)) return { file: direct, dist: path.join(ROOT, 'dist') };
+  let d = ROOT;
+  for (let i = 0; i < 7; i++) {
+    d = path.dirname(d);
+    const f = path.join(d, 'dist', 'release.json');
+    if (has(f)) return { file: f, dist: path.dirname(f) };
+  }
+  try {
+    const rp = process.resourcesPath;
+    if (rp) {
+      const f = path.join(rp, '..', '..', 'dist', 'release.json');
+      if (has(f)) return { file: f, dist: path.dirname(f) };
+    }
+  } catch (e) { /* 非 Electron 环境 */ }
+  return { file: direct, dist: path.join(ROOT, 'dist') };
+}
 const DATA = path.join(__dirname, 'data');
 const AUDIT_FILE = path.join(DATA, 'audit.jsonl');
 const METRIC_FILE = path.join(DATA, 'metrics.jsonl');
@@ -160,7 +182,14 @@ function readRollout() {
 }
 function writeRollout(next) {
   const cur = readRollout();
-  const o = Object.assign(cur, next || {});
+  /* 只合并真正传了的键。以前 Object.assign(cur, next) 会把没传的 groups 也覆盖成
+     undefined，于是「只改暂停状态」的请求（{paused:true}）直接报「groups 需为非空数组」，
+     灰度暂停/恢复在界面上永远点不动。 */
+  const patch = {};
+  Object.keys(next || {}).forEach(function (k) {
+    if (next[k] !== undefined) patch[k] = next[k];
+  });
+  const o = Object.assign(cur, patch);
   if (!Array.isArray(o.groups) || !o.groups.length) return { ok: false, error: 'groups 需为非空数组' };
   o.groups = o.groups.map(function (g) {
     const w = Math.max(1, Number(g.weight) || 1);
@@ -275,7 +304,7 @@ function runCmd(cmd, args, timeoutMs, cb, extraEnv) {
 /* 一键发布：可选自定义上传通道（KH_DEPLOY_CMD）→ 发布适配器 → 回读远端清单核对版本与哈希 */
 function runPublish(opts, cb) {
   const o = opts || {};
-  const relFile = path.join(ROOT, 'dist', 'release.json');
+  const relFile = findDistRelease().file;
   const exists = function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
   if (!exists(relFile)) {
     const out = { ok: false, status: 'skipped', error: '缺少 dist/release.json（先出包再发布）', at: new Date().toISOString() };

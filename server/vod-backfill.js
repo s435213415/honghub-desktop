@@ -24,6 +24,7 @@ const DRY = has('dry');
 const ONLY = val('only', '');           // '' | cover | eps
 const CONC = Number(val('concurrency', 6)) || 6;
 const TIMEOUT = Number(val('timeout', 12000)) || 12000;
+const LIMIT = Number(val('limit', 0)) || 0;   // >0 时只跑前 N 条，用于小批验证命中率
 
 function loadSites() {
   const f = path.join(__dirname, 'data', 'vod-sources.json');
@@ -103,13 +104,25 @@ async function main() {
     if (!api) continue;
     const needCover = wantCover && !it.cover;
     const decl = declaredEps(it.subtitle);
-    const have = it.eps ? it.eps.length : 1;
-    const needEps = wantEps && decl >= 3 && decl - have >= 3;
+    /* have 用「实际可用地址数」：eps 为空时旧写法恒等于 1，和真实可用集数脱节 */
+    const have = it.eps ? it.eps.length : ((Array.isArray(it.urls) ? it.urls.length : 1) || 1);
+    /* 1.7.158o：旧判据是「副标题写了第 N 集，且比现有分集多 3 集以上」。
+       实测 1737 条无分集条目里 1728 条的副标题根本没有「第 N 集」这种写法
+       （都是「2026 · 中国大陆 · 全集完结」），判据恒不成立，等于一条都补不到。
+       改成按内容类型判断：剧集/短剧/动画/综艺天然多集，只要现在只有 1 个地址就回源站试一次；
+       副标题自称「全集/完结」的也一并试（有不少短剧被采集站归到电影分类）。 */
+    const MULTI_EP_CAT = /^(剧集|短剧|动画|动漫|电视剧|综艺)$/;
+    const fullClaim = /全集|完结|全\s*\d+\s*集/.test(String(it.subtitle || ''));
+    const needEps = wantEps && (
+      (decl >= 3 && decl - have >= 3) ||
+      (have <= 1 && (MULTI_EP_CAT.test(String(it.category || '').trim()) || fullClaim))
+    );
     if (needCover || needEps) todo.push({ it, api, vid: p.vid, needCover, needEps, decl, have });
   }
 
   console.log('片库 ' + all.length + ' 条 · 待回捞 ' + todo.length + ' 条' +
     '（补封面 ' + todo.filter((x) => x.needCover).length + ' · 补分集 ' + todo.filter((x) => x.needEps).length + '）');
+  if (LIMIT > 0 && todo.length > LIMIT) { todo.length = LIMIT; console.log('本次只跑前 ' + LIMIT + ' 条（--limit）'); }
   if (DRY || !todo.length) return;
 
   let okCover = 0, okRate = 0, okEps = 0, fail = 0;

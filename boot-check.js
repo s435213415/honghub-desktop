@@ -28,7 +28,8 @@ const MIN_WIN_BUILD = 17763;
 /* 媒体相关组件：N 版（不含媒体功能包）与 Ghost/装机精简版经常缺这几件，
    表现为「界面能进、一点播放就报错」或「有画面没声音」。 */
 const MEDIA_DLLS = ['mfplat.dll', 'mfreadwrite.dll', 'mf.dll', 'evr.dll'];
-/* VC++ 2015-2022 运行库：本程序的本地模块与部分系统组件依赖它们 */
+/* VC++ 2015-2022 运行库：本程序并不依赖（纯 JS + Electron，无 .node 原生模块）。
+   这里保留判据只为诊断报告留档，任何界面都不得据此报警 —— 见 evaluate() 内说明。 */
 const VC_DLLS = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
 
 function sys32Dir() {
@@ -192,12 +193,12 @@ function evaluate(f) {
       '装一次「媒体功能包」（Media Feature Pack）即可修复；精简版/Ghost 系统建议换原版系统。');
   }
 
-  /* 运行库 */
-  if (facts.vc && facts.vc.ok === false) {
-    add('warn', 'VCRT', '缺少 VC++ 运行库',
-      '缺 ' + facts.vc.missing.join('、') + '，部分播放与解码模块可能加载失败。',
-      '装一次「Microsoft Visual C++ 2015-2022 运行库（x64）」即可。');
-  }
+  /* 运行库：1.7.161 起不再作为告警项。
+     依据（1.7.160 客户版干净 Win11 实测 + 打包审查）：
+       · 包内 .node 原生模块 0 个，纯 JS + Electron；
+       · 对 msvcp140 / vcruntime140 / vcruntime140_1 的二进制引用命中数全为 0；
+       · 干净安装的 Win11 默认不带这三个 dll，判据必然命中，误报率 100%。
+     判据本身保留在 facts.vc 与诊断报告文本里，供排障时参考，不再进 items。 */
 
   /* #65 管控策略 */
   if (facts.policy && facts.policy.detected) {

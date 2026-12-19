@@ -96,6 +96,14 @@ contextBridge.exposeInMainWorld('khDl', {
   }
 });
 
+/* 下载保存位置（1.7.158o）：弹系统目录选择框 / 在资源管理器里打开当前目录 */
+contextBridge.exposeInMainWorld('khDlRoot', {
+  /** @returns Promise<{ok:boolean, dir?:string, canceled?:boolean, reason?:string}> */
+  pick: () => ipcRenderer.invoke('kh:dl-root-pick'),
+  /** @param {string} dir @returns Promise<{ok:boolean}> */
+  open: (dir) => ipcRenderer.invoke('kh:dl-root-open', String(dir || ''))
+});
+
 /* 影视仓解析器取数（parses 适配层）：主进程代发请求，绕开跨域。
    纯网页 / HAP 环境下 window.khHttp 为 undefined，前端退化为直接 fetch（可能被 CORS 拦）。 */
 contextBridge.exposeInMainWorld('khHttp', {

@@ -14,6 +14,55 @@ const crypto = require('crypto');
 const DIR = path.join(__dirname, 'data', 'hotpatch');
 const FILE = path.join(DIR, 'patches.json');
 
+/* 1.7.160 签名：补丁在客户端是 new Function 执行，等于远程代码执行。
+   只校验 SHA-256 只能证明「文件没传坏」，不能证明「是我们发的」。
+   私钥只在开发机（默认 ~/.honghub-keys/hotpatch-priv.pem，可用 KH_HOTPATCH_KEY 覆盖），
+   绝不随包分发；客户端内置公钥验签，验不过整包拒绝。 */
+const os = require('os');
+function privPath() {
+  return process.env.KH_HOTPATCH_KEY || path.join(os.homedir(), '.honghub-keys', 'hotpatch-priv.pem');
+}
+function pubPath() {
+  return process.env.KH_HOTPATCH_PUBKEY || path.join(os.homedir(), '.honghub-keys', 'hotpatch-pub.pem');
+}
+function loadPriv() {
+  try { return crypto.createPrivateKey(fs.readFileSync(privPath(), 'utf8')); } catch (e) { return null; }
+}
+/* 目标条件按固定键序归一，保证「发布时签的」与「客户端验的」字节一致 */
+function normTargets(t) {
+  const o = {};
+  ['platform', 'arch', 'tier', 'minVersion', 'maxVersion', 'minAppCode', 'maxAppCode'].forEach((k) => {
+    if (t && t[k] !== undefined && t[k] !== null && t[k] !== '') o[k] = t[k];
+  });
+  return o;
+}
+/* 签名覆盖：id + 版本 + 适用条件 + 每个文件的路径与哈希。
+   改任何一项（换机型、换文件、换 id）都会验签失败，光换文件内容也过不了哈希校验。 */
+function canonPayload(it) {
+  return JSON.stringify({
+    id: it.id,
+    version: it.version,
+    targets: normTargets(it.targets),
+    files: (it.files || []).map((f) => ({ path: f.path, sha256: f.sha256, size: f.size }))
+  });
+}
+function signItem(it, priv) {
+  const payload = canonPayload(it);
+  const sig = crypto.sign('sha256', Buffer.from(payload, 'utf8'), priv).toString('base64');
+  return { sig, sigPayload: payload, sigAlg: 'RSA-SHA256' };
+}
+/* 自检：库里每条补丁的签名对不对得上，给运维面板用 */
+function verifyItem(it) {
+  try {
+    const pub = crypto.createPublicKey(fs.readFileSync(pubPath(), 'utf8'));
+    if (!it || !it.sig) return { ok: false, reason: '未签名' };
+    const payload = canonPayload(it);
+    if (it.sigPayload && it.sigPayload !== payload) return { ok: false, reason: '载荷被改动' };
+    const ok = crypto.verify('sha256', Buffer.from(payload, 'utf8'), pub, Buffer.from(it.sig, 'base64'));
+    return ok ? { ok: true } : { ok: false, reason: '签名不匹配' };
+  } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
+}
+
 function load() {
   try {
     const o = JSON.parse(fs.readFileSync(FILE, 'utf8'));
@@ -93,6 +142,12 @@ function publish(body) {
     active: body.active !== false,
     createdAt: new Date().toISOString()
   };
+  /* 没私钥就不发未签名补丁：宁可发布失败，也不给客户机留一条可被注入的通道 */
+  const priv = loadPriv();
+  if (!priv) {
+    return { ok: false, error: '缺少签名私钥（' + privPath() + '）。先跑 node scripts/hotpatch-keygen.js 生成，未签名补丁一律不下发。' };
+  }
+  Object.assign(item, signItem(item, priv));
   o.patches = o.patches.filter((p) => p.id !== id);
   o.patches.unshift(item);
   /* 最多留 30 个补丁包 */
@@ -103,7 +158,18 @@ function publish(body) {
   return { ok: true, patch: item };
 }
 
-function list() { return { ok: true, patches: load().patches.map((p) => Object.assign({}, p, { urlBase: '/hotpatch/' + p.id + '/' })) }; }
+function list() {
+  return {
+    ok: true,
+    patches: load().patches.map((p) => {
+      const v = verifyItem(p);
+      return Object.assign({}, p, {
+        urlBase: '/hotpatch/' + p.id + '/',
+        signed: !!p.sig, sigOk: v.ok, sigWhy: v.ok ? '' : v.reason
+      });
+    })
+  };
+}
 
 function deactivate(id) {
   const o = load();
@@ -142,11 +208,14 @@ function check(fp) {
   const o = load();
   const hit = o.patches.find((p) => p && p.active !== false && matchTarget(p.targets, fp));
   if (!hit) return { ok: true, patch: null };
+  /* 未签名或签名损坏的补丁一律不下发（老数据/手工改库都走这里被挡掉） */
+  if (!hit.sig) return { ok: true, patch: null, skipped: 'unsigned', skippedId: hit.id };
   return {
     ok: true,
     patch: {
-      id: hit.id, version: hit.version, note: hit.note || '', targets: hit.targets || {},
+      id: hit.id, version: hit.version, note: hit.note || '', targets: normTargets(hit.targets || {}),
       createdAt: hit.createdAt,
+      sig: hit.sig, sigPayload: hit.sigPayload || canonPayload(hit), sigAlg: hit.sigAlg || 'RSA-SHA256',
       files: hit.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size, url: '/hotpatch/' + hit.id + '/' + f.path }))
     }
   };
@@ -163,4 +232,4 @@ function readFile(id, name) {
   try { return { buf: fs.readFileSync(full), ext: path.extname(name).toLowerCase() }; } catch (e) { return null; }
 }
 
-module.exports = { publish, list, deactivate, check, readFile, matchTarget, cmpVer, DIR, FILE };
+module.exports = { publish, list, deactivate, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };

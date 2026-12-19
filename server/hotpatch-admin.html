@@ -1,0 +1,170 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鸿汇影 · 热补丁</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#0C0E16;color:#E7ECF5;font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 10px;color:#9AA6BD}
+.sub{color:#8A8FA3;font-size:12px;margin-bottom:18px}
+.bar{display:flex;gap:8px;align-items:center;margin:14px 0;flex-wrap:wrap}
+button{background:#262B3B;color:#E7ECF5;border:1px solid #333A50;border-radius:10px;padding:7px 14px;cursor:pointer;font-size:12px}
+button:hover{border-color:#4ADE80}
+button.pub{background:#2563EB;border-color:#2563EB;color:#fff;font-weight:700}
+button.pub:disabled{opacity:.45;cursor:not-allowed}
+button.dan{background:#3A1D22;border-color:#7F2A35;color:#FFB4BC}
+.note{font-size:12px;color:#9AA6C4;margin-left:auto}
+.rows{display:flex;flex-direction:column;gap:8px}
+.row{background:#171A26;border:1px solid #262B3B;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.row .t{font-weight:700;font-size:13px}
+.m{font-size:11px;color:#8A8FA3;word-break:break-all}
+.tag{display:inline-block;font-size:10px;padding:1px 7px;border-radius:8px;margin-right:6px;background:#252A3A;color:#9AA6BD}
+.tag.ok{background:rgba(74,222,128,.14);color:#7EE0A0}
+.tag.e{background:rgba(239,68,68,.16);color:#FCA5A5}
+.tag.w{background:rgba(245,197,66,.14);color:#F5C542}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#9AA6BD}
+.form label.wide{grid-column:1/-1}
+input,textarea{background:#12141F;border:1px solid #2A3042;border-radius:8px;color:#E7ECF5;padding:7px 10px;font:13px/1.5 inherit}
+textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:vertical}
+.pv{margin-top:12px;background:#12141F;border:1px solid #2A3042;border-radius:10px;padding:12px 14px;font-size:12px}
+.pv b{color:#7EE0A0}
+.empty{color:#8A8FA3;padding:26px;text-align:center;border:1px dashed #333A50;border-radius:12px}
+</style></head><body><div class="wrap">
+<h1>鸿汇影 · 热补丁</h1>
+<div class="sub">补丁最终以 <code>new Function</code> 在客户机上执行，等于远程代码执行。发布必须签名（私钥只在开发机），客户端内置公钥验签，验不过整条丢弃。原生壳（Electron 主进程 / 开鸿 ArkTS）改不了热补丁，仍走整包。</div>
+<div class="bar">
+  <button onclick="load()">⟳ 刷新列表</button>
+  <button onclick="location.href='/admin'">← 返回看板</button>
+  <span class="note" id="st"></span>
+</div>
+
+<h2>已发布补丁</h2>
+<div id="list" class="rows"><div class="empty">加载中…</div></div>
+
+<h2>发布新补丁</h2>
+<div class="form">
+  <label>补丁 ID<input id="fId" placeholder="fix-20261218-1"></label>
+  <label>版本<input id="fVer" placeholder="1.7.160"></label>
+  <label>平台<input id="fPlat" placeholder="windows / harmony，留空=全部"></label>
+  <label>架构<input id="fArch" placeholder="x64 / arm64，留空=不限"></label>
+  <label>最低版本<input id="fMinV" placeholder="1.7.150"></label>
+  <label>最高版本<input id="fMaxV" placeholder="留空=不限"></label>
+  <label>说明<input id="fNote" placeholder="这一版改了什么"></label>
+  <label>文件路径<input id="fPath" value="fix.js"></label>
+  <label class="wide">文件内容<textarea id="fBody" rows="9" placeholder="window.__KH_FIX__ = true;"></textarea></label>
+</div>
+<div class="bar">
+  <button class="pub" onclick="preview()">🔍 预览影响</button>
+  <button class="pub" id="btnPub" onclick="publish()" disabled>🚀 确认发布</button>
+  <span class="note" id="pvNote">必须先预览，确认受影响设备后才能发布</span>
+</div>
+<div id="pv"></div>
+</div>
+<script>
+var KEY = 'khAdminToken';
+try { var _qt = new URLSearchParams(location.search).get('token'); if (_qt) localStorage.setItem(KEY, _qt); } catch (e) {}
+function tok(){ try{ return localStorage.getItem(KEY) || ''; }catch(e){ return ''; } }
+function api(url, opt){
+  opt = opt || {};
+  var h = Object.assign({}, opt.headers || {});
+  if (tok()) h['X-KH-Access-Token'] = tok();
+  opt.headers = h;
+  return fetch(url, opt);
+}
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+var pvSnapshot = '';   /* 预览时的表单快照，发布前比对，防止「预览 A 发 B」 */
+
+function body(){
+  return {
+    id: el('fId').value.trim(),
+    version: el('fVer').value.trim(),
+    note: el('fNote').value.trim(),
+    targets: {
+      platform: el('fPlat').value.trim(),
+      arch: el('fArch').value.trim(),
+      minVersion: el('fMinV').value.trim(),
+      maxVersion: el('fMaxV').value.trim()
+    },
+    files: [{ path: el('fPath').value.trim(), content: el('fBody').value }]
+  };
+}
+
+function load(){
+  api('/api/hotpatch/list', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var box = el('list');
+    if(!d || !d.ok){ box.innerHTML = '<div class="empty">读取失败</div>'; return; }
+    var ps = d.patches || [];
+    el('st').textContent = '共 ' + ps.length + ' 个 · 生效 ' + ps.filter(function(p){ return p.active !== false; }).length + ' 个';
+    if(!ps.length){ box.innerHTML = '<div class="empty">还没发过补丁</div>'; return; }
+    box.innerHTML = ps.map(function(p){
+      var t = p.targets || {};
+      var tt = [];
+      if(t.platform) tt.push('平台 ' + [].concat(t.platform).join('/'));
+      if(t.arch) tt.push('架构 ' + [].concat(t.arch).join('/'));
+      if(t.minVersion) tt.push('≥' + t.minVersion);
+      if(t.maxVersion) tt.push('≤' + t.maxVersion);
+      if(t.minAppCode) tt.push('code≥' + t.minAppCode);
+      if(t.maxAppCode) tt.push('code≤' + t.maxAppCode);
+      var sig = p.signed ? (p.sigOk ? '<span class="tag ok">签名有效</span>' : '<span class="tag e">签名异常 ' + esc(p.sigWhy) + '</span>') : '<span class="tag e">未签名·不下发</span>';
+      var act = p.active === false ? '<span class="tag w">已停用</span>' : '<span class="tag ok">生效中</span>';
+      return '<div class="row"><div style="flex:1;min-width:240px">' +
+        '<div class="t">' + esc(p.id) + ' <span style="color:#8A8FA3;font-weight:400">v' + esc(p.version) + '</span></div>' +
+        '<div class="m">' + sig + act + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
+        '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
+        '</div>' +
+        (p.active !== false ? '<button class="dan" onclick="off(\'' + esc(p.id) + '\')">停用</button>' : '') +
+        '</div>';
+    }).join('');
+  }).catch(function(){ el('list').innerHTML = '<div class="empty">读取失败（中枢连不上）</div>'; });
+}
+
+function preview(){
+  var b = body();
+  if(!b.id){ alert('先填补丁 ID'); return; }
+  if(!b.files[0].path || !b.files[0].content){ alert('文件路径和内容都要填'); return; }
+  var snap = JSON.stringify(b);
+  api('/api/hotpatch/preview', { method:'POST', headers:{'Content-Type':'application/json'}, body: snap })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d.ok){ el('pv').innerHTML = '<div class="pv" style="color:#FFB4BC">预览失败：' + esc(d.error) + '</div>'; return; }
+      pvSnapshot = snap;
+      el('btnPub').disabled = false;
+      el('pvNote').textContent = '预览通过 · 确认后才会真正写库并下发';
+      var names = (d.affected || []).map(function(x){ return x.id + ' (' + x.platform + '/' + x.arch + (x.version ? ' ' + x.version : '') + ')'; });
+      el('pv').innerHTML = '<div class="pv">' +
+        '<div>文件：' + (d.files||[]).map(function(f){ return '<b>' + esc(f.path) + '</b> · ' + f.size + ' 字节 · sha256 ' + esc(String(f.sha256).slice(0,16)) + '…'; }).join('<br>') + '</div>' +
+        '<div style="margin-top:8px">适用条件：' + (Object.keys(d.targets||{}).length ? esc(JSON.stringify(d.targets)) : '不限机型') + '</div>' +
+        '<div style="margin-top:8px">受影响设备：<b>' + d.affectedCount + '</b> / 台账 ' + d.totalDevices + ' 台' +
+          (names.length ? '<br><span class="m">' + esc(names.join('；')) + '</span>' : '') + '</div>' +
+        '</div>';
+    })
+    .catch(function(e){ el('pv').innerHTML = '<div class="pv" style="color:#FFB4BC">预览失败：' + esc(e.message) + '</div>'; });
+}
+
+function publish(){
+  var b = body();
+  if(JSON.stringify(b) !== pvSnapshot){ alert('表单在预览后改动过，请重新预览'); el('btnPub').disabled = true; return; }
+  el('btnPub').disabled = true;
+  api('/api/hotpatch/publish', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(b) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d.ok){ el('pv').innerHTML = '<div class="pv" style="color:#FFB4BC">发布失败：' + esc(d.error) + '</div>'; return; }
+      el('pv').innerHTML = '<div class="pv">已发布 <b>' + esc(d.patch.id) + '</b>，签名长度 ' + String(d.patch.sig||'').length + ' · 客户端启动后 1.5 秒自动拉取</div>';
+      el('pvNote').textContent = '已发布';
+      load();
+    })
+    .catch(function(e){ el('pv').innerHTML = '<div class="pv" style="color:#FFB4BC">发布失败：' + esc(e.message) + '</div>'; });
+}
+
+function off(id){
+  if(!confirm('停用 ' + id + '？停用后客户端不再下发，已应用的机器下次启动会回退到包内原版。')) return;
+  api('/api/hotpatch/deactivate', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id }) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){ if(!d.ok) alert('停用失败：' + (d.error||'')); load(); })
+    .catch(function(e){ alert('停用失败：' + e.message); });
+}
+
+load();
+</script></body></html>

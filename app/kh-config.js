@@ -647,6 +647,14 @@ var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
 var ISSUE_REMOTE_DEFAULT = '/api/report';
 window.KH_DESKTOP = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
+/* 1.7.160：上报地址可用性判断。trycloudflare 是临时隧道，cloudflared 一重启就换域名，
+   写进客户端等于永久失效。桌面端本来就有本机中枢 /api/report 同源可达，完全不需要隧道；
+   开鸿 / HAP / 纯网页端没有本机中枢，仍然按清单下发的地址走（隧道对它们总比没有强）。 */
+function issueUrlUsable(u){
+  if(typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
+  if(window.KH_DESKTOP && /trycloudflare\.com/i.test(u)) return false;
+  return true;
+}
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
    口令统一读 kh_access_token，与 kh-core 的 khFetch 同源；本机回环模式为空，不影响使用。 */
 function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
@@ -663,7 +671,7 @@ function issueRemoteCfg(){
        不会白攒一堆「上次失败」。商店变体只认用户手填，不接受任何预置/下发地址。 */
     /* KH_REPORT_HUB：仅自测/开发构建由打包链注入的局域网中枢端点（如 http://192.168.1.100:8787/api/report），
        对外客户/私发/商店包不注入该旗标，回落下面的默认口径；商店变体一律只认手填、不接受预置端点。 */
-    url: (typeof c.url === 'string' && /^https?:\/\//i.test(c.url)) ? c.url
+    url: (issueUrlUsable(c.url)) ? c.url
        : (window.KH_STORE ? ''
           : (typeof window.KH_REPORT_HUB === 'string' && /^https?:\/\//i.test(window.KH_REPORT_HUB)) ? window.KH_REPORT_HUB
           : (/^https?:\/\//i.test(ISSUE_REMOTE_DEFAULT) ? ISSUE_REMOTE_DEFAULT
@@ -2333,7 +2341,7 @@ function applySiteData(data, from){
      1.7.106：客户纯净版也接受清单下发的地址（此前被 KH_UI_CLEAN 挡掉，客户手上连地址都没有，
      只能口头抄一段 URL，实际等于收不到）。注意这里只写「地址」，外发开关仍由
      issueRemoteCfg().enabled 决定，客户版默认 false —— 客户点一下才真的发。 */
-  if(typeof data.remoteUrl === 'string' && /^https?:\/\//i.test(data.remoteUrl)){
+  if(issueUrlUsable(data.remoteUrl)){
     ISSUE_REMOTE_DEFAULT = data.remoteUrl.slice(0, 300);
   }
   setStore(SITES_CLOUD_KEY, {v:Number(data.v||0), sites:out,
@@ -2393,6 +2401,13 @@ function readEmbeddedSources(){
 window.__khApplySources = function(txt){
   try{
     var d = (typeof txt === 'string') ? JSON.parse(txt) : txt;
+    /* 1.7.160：内容和上一次完全一样就直接返回 —— 不重复应用、不弹「已同步云端清单」。
+       这条挂在 visibilitychange 链路上，客户每切一次窗口回来都会走到这里，
+       原来必弹一次提示，看起来就像「老是自己在刷新」。 */
+    var _sig = null;
+    try{ _sig = JSON.stringify(d); }catch(eS){}
+    if(_sig && _sig === window.__khSrcSig) return '0';
+    window.__khSrcSig = _sig;
     var n = applySourceData(d, 'cloud');
     /* 云端清单里 channels 与 sites 是一起下发的。过去这里只应用 channels，
        平台清单永远停在包内 29 个（服务端已到 144 个），属于热更新断链。 */
@@ -3291,6 +3306,32 @@ function khHotDecode(buf){
     try{ return decodeURIComponent(escape(s)); }catch(e2){ return s; }
   }
 }
+/* 1.7.160 客户端验签。补丁最终是 new Function 执行，等于远程代码执行。
+   只校验 SHA-256 只证明「文件没传坏」——链路上换掉补丁再重算哈希照样能过。
+   公钥编进包，私钥只在开发机；验不过整条补丁丢弃，绝不执行。
+   对应服务端 server/hotpatch.js 的 canonPayload / signItem（RSA-SHA256，PKCS#1 v1.5）。 */
+var KH_HOTPATCH_PUB = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt4btgsOdrI0PVMP5nncCD9ySOlDVO7RMYreM5UVws84M/hr6Es92CAFqqYH9X/Zk46L3/MSrxX6UmLbv1bncGOzCF0/PE7519hSYdQf95jt7/XJTj/RgsZ4Sw450e08gVhB8qvgOiDnJFzDm5cPfjxyGJmX/xCLukLef5CJIP9hSipJAaeinINegvgT229BxrfjZZn2L8eU22AB7/Uz1H6IKhM93GW8qEJNCMpnyie6nzjkZbsLrkdhzx7BHzz31rhiGI0NcAW65TZr4fsU+3g5FPEBi5okAxZfmy3x0rAudP0/b8NIsZLqcWwEs0ac3IN4SZ/MNVXDN/3M+fJT7ewIDAQAB';
+function khHotB64(s){
+  try{
+    var bin = atob(String(s || ''));
+    var u8 = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }catch(e){ return null; }
+}
+function khHotVerify(p){
+  /* 没有 SubtleCrypto 就当作验不了：宁可不下发，也不执行来源不明的代码 */
+  var sub = (window.crypto && window.crypto.subtle) || null;
+  if(!sub || !p || !p.sig || !p.sigPayload) return Promise.resolve(false);
+  var der = khHotB64(KH_HOTPATCH_PUB), sig = khHotB64(p.sig);
+  if(!der || !sig) return Promise.resolve(false);
+  var data;
+  try{ data = new TextEncoder().encode(String(p.sigPayload)); }
+  catch(e){ return Promise.resolve(false); }
+  return sub.importKey('spki', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])
+    .then(function(k){ return sub.verify({ name: 'RSASSA-PKCS1-v1_5' }, k, sig, data); })
+    .catch(function(){ return false; });
+}
 function khHotpacthApplyList(p, list){
   list.forEach(function(f){
     if(/\.css$/i.test(f.path)){
@@ -3322,7 +3363,14 @@ function khHotpatchBoot(){
     if(!d || !d.ok || !d.patch || !Array.isArray(d.patch.files) || !d.patch.files.length) return;
     var p = d.patch;
     if(KH_HOTPATCH.applied === p.id) return;
-    return Promise.all(p.files.map(function(f){
+    /* 先验签再下载：验不过连文件都不拉，避免把可疑内容读进内存 */
+    return khHotVerify(p).then(function(good){
+      if(!good){
+        KH_HOTPATCH.err = '验签失败，已拒绝 ' + p.id;
+        try{ console.warn('[热补丁] 验签失败，已拒绝执行：' + p.id); }catch(e){}
+        return;
+      }
+      return Promise.all(p.files.map(function(f){
       var url = /^https?:\/\//i.test(f.url) ? f.url : (base + f.url);
       return fetch(url, { cache: 'no-store' }).then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
         .then(function(buf){
@@ -3338,7 +3386,8 @@ function khHotpatchBoot(){
           }catch(e0){}
           return verify.then(function(){ return { path: f.path, text: khHotDecode(buf) }; });
         });
-    })).then(function(list){ khHotpacthApplyList(p, list); });
+      }));
+    }).then(function(list){ if(list && list.length) khHotpacthApplyList(p, list); });
   }).catch(function(e){ KH_HOTPATCH.err = String((e && e.message) || e); });
 }
 try{ setTimeout(function(){ try{ khHotpatchBoot(); }catch(e){} }, 1500); }catch(e){}

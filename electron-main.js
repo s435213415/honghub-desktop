@@ -379,7 +379,12 @@ ipcMain.handle('kh:env-info', () => {
        装错点只能靠哈希对。这里直接给出身份，供设置页显示与诊断包记录。 */
     identity: CLIENT_ONLY ? 'client' : 'dev',
     identityName: CLIENT_ONLY ? '客户版' : '开发端',
-    /* 1.7.103：VC++ 运行库探测（只读 System32 里三个 dll 的存在性，不做任何安装动作） */
+    /* 1.7.161：VC++ 运行库探测（只读 System32 里三个 dll 的存在性，不做任何安装动作）。
+       结论依据（1.7.160 客户版干净 Win11 实测 + 打包审查）：
+         · 包内 .node 原生模块 0 个，纯 JS + Electron；
+         · 对 msvcp140 / vcruntime140 / vcruntime140_1 的二进制引用命中数全为 0；
+         · 干净安装的 Win11 默认不带这三个 dll，于是每台新客户机首启都必然报一条红条。
+       所以：探测值保留供排障，但 required 恒为 false —— 界面与自检横幅都不得据此标红。 */
     vcRuntime: (function(){
       try{
         const fs2 = require('fs'), path2 = require('path');
@@ -387,7 +392,7 @@ ipcMain.handle('kh:env-info', () => {
         const dir2 = path2.join(sys2, 'System32');
         const need = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
         const missing = need.filter(n => { try { return !fs2.existsSync(path2.join(dir2, n)); } catch(e){ return false; } });
-        return { ok: missing.length === 0, missing: missing };
+        return { ok: missing.length === 0, missing: missing, required: false };
       }catch(e){ return null; }
     })()
   };
@@ -1268,6 +1273,36 @@ ipcMain.handle('kh:dl-opt', (ev, arg) => {
 ipcMain.handle('kh:dl-reveal', () => {
   try { return shell.openPath(dlqDir()).then(() => ({ ok: true })).catch((e) => ({ ok: false, reason: String(e) })); }
   catch (e) { return { ok: false, reason: String(e) }; }
+});
+/* 下载保存位置（1.7.158o）：选目录 / 打开目录 */
+ipcMain.handle('kh:dl-root-pick', async () => {
+  try {
+    const cur = (function () {
+      try {
+        const p = path.join(__dirname, 'server', 'data', 'dl-root.json');
+        const c = JSON.parse(fs.readFileSync(p, 'utf8'));
+        if (c && c.root && fs.existsSync(c.root)) return c.root;
+      } catch (e) {}
+      return app.getPath('downloads');
+    })();
+    const r = await dialog.showOpenDialog(mainWin && !mainWin.isDestroyed() ? mainWin : undefined, {
+      title: '选择下载保存位置',
+      defaultPath: cur,
+      buttonLabel: '存在这里',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (!r || r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, canceled: true };
+    return { ok: true, dir: r.filePaths[0] };
+  } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
+});
+ipcMain.handle('kh:dl-root-open', async (ev, dir) => {
+  const d = String(dir || '').trim();
+  if (!d) return { ok: false, reason: '路径为空' };
+  try {
+    fs.mkdirSync(d, { recursive: true });
+    const err = await shell.openPath(d);
+    return err ? { ok: false, reason: String(err) } : { ok: true };
+  } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
 });
 dlqLoad();
 
@@ -2188,7 +2223,10 @@ function createWindow() {
     backgroundColor: '#ffffff',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') }
+    /* 1.7.160：backgroundThrottling 关掉。默认开启时窗口一切到后台，Chromium 会把
+       定时器压到 1 秒/次甚至停掉渲染，hls.js 的分片调度跟着停 —— 缓冲吃满就卡住，
+       客户看到的就是「切到别的页面再回来，画面不走了」。桌面播放器不该有这行为。 */
+    webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   };
   if (savedBounds) {
     const cb = clampToDisplay(savedBounds);

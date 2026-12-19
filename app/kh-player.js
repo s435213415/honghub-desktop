@@ -114,12 +114,36 @@ function openPlayer(m, startIndex){
   state.srcIndex = 0;
   /* 1.7.126 分集：进播放页先按首集地址反查当前集号，换片/换集都从这里对齐 */
   state.epIndex = 0;
-  if(m && Array.isArray(m.eps) && m.eps.length > 1 && m.sources && m.sources[0]){
-    var _u0 = String(m.sources[0].url || '');
-    for(var _ei=0; _ei<m.eps.length; _ei++){
-      if(m.eps[_ei] && m.eps[_ei].urls && m.eps[_ei].urls.indexOf(_u0) >= 0){ state.epIndex = _ei; break; }
+  if(m && Array.isArray(m.eps) && m.eps.length > 1){
+    /* 1.7.158o 记住上次看到第几集：以前每次重开都从第 1 集开始，
+       75 集的剧退出去再点进来又回到开头，客户只能自己翻选集找位置。 */
+    var _wantEp = -1;
+    if(startIndex != null) _wantEp = Number(startIndex);
+    else { try{ var _emR = plainObject('kh_ep'); _wantEp = Number(_emR[m.id]); }catch(eEM){ _wantEp = -1; } }
+    if(!(_wantEp >= 0 && _wantEp < m.eps.length)) _wantEp = -1;
+    if(_wantEp < 0 && m.sources && m.sources[0]){
+      var _u0 = String(m.sources[0].url || '');
+      for(var _ei=0; _ei<m.eps.length; _ei++){
+        if(m.eps[_ei] && m.eps[_ei].urls && m.eps[_ei].urls.indexOf(_u0) >= 0){ _wantEp = _ei; break; }
+      }
+    }
+    if(_wantEp >= 0 && m.eps[_wantEp] && m.eps[_wantEp].urls && m.eps[_wantEp].urls.length){
+      var _epSel = m.eps[_wantEp];
+      var _lblEp = ['在线主源','在线备源','备用线路'];
+      var _srcsEp = [];
+      for(var _sk=0; _sk<_epSel.urls.length; _sk++) _srcsEp.push({ label: _lblEp[_sk] || ('备用线路 ' + (_sk+1)), url: _epSel.urls[_sk] });
+      if(_srcsEp.length) m.sources = _srcsEp;
+      state.epIndex = _wantEp;
     }
   }
+  /* 1.7.158o 本集已下载就优先用本机副本：断网、片源失效也照常播 */
+  try{
+    var _dlLocal = (typeof khDlOf === 'function') ? khDlOf(m.id, state.epIndex) : '';
+    if(_dlLocal){
+      m.sources = [{ label: '本机已下载', url: _dlLocal }].concat((m.sources || []).filter(function(s){ return s && s.label !== '本机已下载'; }));
+      state.srcIndex = 0;
+    }
+  }catch(eDL){}
   state.lastSave = 0;
   state.failKey = '';
   state.failedSrc = {};
@@ -129,8 +153,11 @@ function openPlayer(m, startIndex){
   state.fireTimes = [];
   state.freezeTotal = 0;
   state.rsLowAt = 0;
+  state.slowSwitchTried = 0;
   state.totalSwitch = 0;
   state.retryPos = 0; state.retryPosId = 0;
+  /* 1.7.160：新开片清掉「用户主动暂停」标记，否则上一部按过暂停的会让这一部不自愈 */
+  state.userPaused = 0;
   state.lastHlsErr = '';
   state.lastVideoErr = 0;
   state.lastFailKind = '';
@@ -210,6 +237,9 @@ function openPlayer(m, startIndex){
   renderPlayerAside(m);
   // 允许指定起始片源：备用线路自检直接指定源序号，不产生换源竞态
   loadSource(startIndex === undefined ? 0 : startIndex);
+  /* 1.7.158o：起播后比对音频解码字节，主动抓「画面在动、没声音」的源。
+     直播另有自愈链路，这里不插手。 */
+  if(!isLive){ try{ khArmAudioProbe(); }catch(eap){} }
   /* 1.7.91 #31：切片先清上一条本地字幕，再按片名自动挂（直播不挂） */
   state.subToken = (state.subToken || 0) + 1;
   try{ khClearSub(); }catch(e1){}
@@ -258,8 +288,10 @@ function khEpsBlockHtml(m){
     '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集' + (eps.length > 24 ? ' · 往下滑看全部' : '') + '）</div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px">';
   for(var i=0;i<eps.length;i++){
+    var _dlHas = '';
+    try{ if(typeof khDlOf === 'function' && khDlOf(m.id, i)) _dlHas = ' ✓'; }catch(eDL2){}
     html += '<button class="cbtn' + (i===cur ? ' on' : '') + '" data-act="ep" data-i="' + i + '"' +
-      (i===cur ? ' style="outline:1px solid #ff6b81"' : '') + '>' + esc(eps[i].name || ('第' + (i+1) + '集')) + '</button>';
+      (i===cur ? ' style="outline:1px solid #ff6b81"' : '') + '>' + esc(eps[i].name || ('第' + (i+1) + '集')) + _dlHas + '</button>';
   }
   return html + '</div></div>';
 }
@@ -271,6 +303,11 @@ function khSelectEp(i){
   var labels = ['在线主源','在线备源','备用线路'];
   var srcs = [];
   for(var k=0;k<ep.urls.length;k++) srcs.push({ label: labels[k] || ('备用线路 ' + (k+1)), url: ep.urls[k] });
+  /* 1.7.158o 本集已下载就把本机副本放第一顺位：断网、源站挂了也照样能看（手动选集时同样生效） */
+  try{
+    var _luEp = (typeof khDlOf === 'function') ? khDlOf(m.id, i) : '';
+    if(_luEp) srcs = [{ label: '本机已下载', url: _luEp }].concat(srcs);
+  }catch(eDL3){}
   if(!srcs.length) return;
   m.sources = srcs;
   state.epIndex = i;
@@ -281,8 +318,14 @@ function khSelectEp(i){
   state.lastFailKind = '';
   state.lastFailDetail = '';
   try{ els.video.pause(); }catch(e){}
-  /* 换集后从头播：先清掉该片的旧进度，避免恢复成上一集的时间点 */
-  try{ var p = getProgress(); delete p[m.id]; setStore('kh_prog', p); }catch(e2){}
+  /* 换集后从头播：只清本集的旧进度，其它集保留（1.7.158o 起进度按集分开记） */
+  try{
+    var p = getProgress();
+    delete p[m.id + '#' + i];
+    delete p[m.id];
+    setStore('kh_prog', p);
+    var _emS = plainObject('kh_ep'); _emS[m.id] = i; setStore('kh_ep', _emS);
+  }catch(e2){}
   try{ els.title.textContent = m.title + khEpSuffix(m) + '　·　' + m.year; }catch(e1){}
   renderSrcBar();
   renderPlayerAside(m);
@@ -451,6 +494,24 @@ function loadSource(index, keepPos){
     v.load();
     playVideo();
   }
+  /* 1.7.160：换源 / 冻结自救重载之后要能自己接上。旧版重载只在 MANIFEST_PARSED 里调一次
+     playVideo，那一刻缓冲还是空的，play() 被拒后就再没人管 —— 现场表现就是「卡一下就
+     停住不动」，客户只能手动点播放（老客户说的「换页面不播放了」也是这一路）。
+     这里挂一次性就绪监听补播，并尊重用户主动暂停。 */
+  try{
+    if(!state.reviveBound){
+      state.reviveBound = 1;
+      var _revive = function(){
+        try{
+          if(!state.movie || state.userPaused) return;
+          var vv = els.video;
+          if(vv && vv.paused && !vv.ended && vv.readyState >= 2) playVideo();
+        }catch(e){}
+      };
+      els.video.addEventListener('canplay', _revive);
+      els.video.addEventListener('loadeddata', _revive);
+    }
+  }catch(e){}
 }
 /* 1.7.134 片源地址规范化：把「站点播放页」还原成「可直连的媒体地址」。
    规则保守，只处理已验证的形态，无法判断的原样返回（交给失败兜底提示）。
@@ -535,7 +596,9 @@ function playVideo(){
 }
 function togglePlay(){
   var v = els.video;
-  if(v.paused) playVideo(); else v.pause();
+  /* 1.7.160：用户主动暂停要能被记住，否则自愈补播会把人家按的暂停顶回去 */
+  if(v.paused){ state.userPaused = 0; playVideo(); }
+  else { state.userPaused = 1; v.pause(); }
   syncPlayBtn();
 }
 function syncPlayBtn(){
@@ -875,7 +938,10 @@ function khMemoryGuard(hls, p){
     try{ var pm = performance.memory; if(pm && pm.jsHeapSizeLimit) press = pm.usedJSHeapSize / pm.jsHeapSizeLimit; }catch(e){}
     try{ hidden = document.hidden; }catch(e){}
     window.KH_MEM_PRESSURE = press;
-    if(press > 0.78 || hidden){
+    /* 1.7.160：桌面版切后台不停加载——否则切走再回来要先重新缓冲，画面卡一下。
+       移动端/设备端维持原样（省电、省内存是硬需求）。 */
+    var _desk = !!window.KH_DESKTOP;
+    if(press > 0.78 || (hidden && !_desk)){
       try{
         if(hls.levels && hls.levels.length) hls.autoLevelCapping = 0;
         if(hls.config) hls.config.maxBufferSize = Math.min(hls.config.maxBufferSize || Infinity, cfg.maxBufferSize);
@@ -884,6 +950,28 @@ function khMemoryGuard(hls, p){
     }else if(press < 0.62){ try{ hls.startLoad(); }catch(e){} }
   }, t.guardMs);
   window.KH_MEMORY_GUARD = { running:true, tier:(p && p.memTier) || 'medium', intervalMs:t.guardMs, maxBufferSize:cfg.maxBufferSize };
+}
+/* 1.7.160 慢源加速：把 m3u8 交给中枢并发预取，播放器只请求本机 127.0.0.1。
+   实测同一源直连 3.3~5.5 秒/片，经中枢代理 0.49 秒/片 —— 2 秒片长的源从「必然卡在 1~2 秒」
+   变成「4 倍余量跟得上」。片库 97.4% 的点播只有一条源，换源救不了，只能靠这个。
+   拿不到中枢（纯网页 / 设备端）或用户关掉设置时原样返回，行为与旧版完全一致。 */
+function khHlsProxyUrl(url){
+  try{
+    if(typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
+    if(!/\.m3u8(\?|#|$)/i.test(url)) return '';
+    if(url.indexOf('/api/hlsp?') >= 0) return '';
+    if(state.proxyOff) return '';
+    try{ if(Number(getStore('kh_hls_proxy', 1)) === 0) return ''; }catch(e){}
+    if(typeof khDlHubBase !== 'function') return '';
+    var b = khDlHubBase();
+    if(!b) return '';
+    var hdr = {};
+    try{ if(typeof khCurrentPlayHeaders === 'function') hdr = khCurrentPlayHeaders() || {}; }catch(e){}
+    var enc = function(s){
+      return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    };
+    return b + '/api/hlsp?u=' + enc(url) + '&h=' + enc(JSON.stringify(hdr));
+  }catch(e){ return ''; }
 }
 function startHls(url, startPos){
   var p = khPlayerProfile();
@@ -902,6 +990,10 @@ function startHls(url, startPos){
   state.stalls = 0;
   state.qIdx = -1;
   setDiag('hls', 'hlsjs-active');
+  var _px = khHlsProxyUrl(url);
+  state.hlsOrigUrl = url;
+  state.hlsProxy = _px ? 1 : 0;
+  if(_px) url = _px;
   hls.loadSource(url);
   hls.attachMedia(els.video);
   hls.on(window.Hls.Events.MANIFEST_PARSED, function(){
@@ -980,6 +1072,18 @@ function startHls(url, startPos){
           {code: String(data.details || data.type || ''), url: (typeof url === 'string' ? url : ''), lv: _lv, buf: _buf});
       }
     }catch(e){}
+    /* 1.7.160：加速通道自己出问题（中枢没起、端口占、清单被本机拦）时先退回直连，
+       不能让「本机加速」反而把播放搞挂——回退只针对本次会话，不改用户的设置。 */
+    if(state.hlsProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR){
+      try{
+        state.hlsProxy = 0;
+        state.proxyOff = 1;
+        toast('本机加速通道不可用，已切回直连');
+        destroyHls();
+        loadSource(state.srcIndex, true);
+        return;
+      }catch(e0){}
+    }
     // 网络 / 解码错误先自动降档恢复，不立刻换台；连续失败才切备用源
     if(state.stalls < 2 && (_isKeyLoad || data.type === window.Hls.ErrorTypes.NETWORK_ERROR || data.type === window.Hls.ErrorTypes.MEDIA_ERROR)){
       state.stalls++;
@@ -1059,6 +1163,50 @@ function clearWatchdog(){
   }
   state.wd = null;
   state.watchdogToken++;
+}
+/* ---- 1.7.158o 无声自检 ----
+   实测《季风与海洋之声》：源站分片里确实有音轨（PID 0x101 / AAC ADTS，抽 4 个分片都在），
+   但 5 秒只解出 2139 字节音频（约 3kbps，接近静音）。客户端听到的就是「画面在动、没声音」，
+   而且不知道该怎么办。这里在真正播起来之后比对音频解码字节增量，几乎不涨就主动提示换源。
+   只在 Chromium 内核（有 webkitAudioDecodedByteCount）上做；静音、暂停、本地文件不打扰。 */
+function khClearAudioProbe(){
+  if(state.audioProbeTimer){ try{ clearInterval(state.audioProbeTimer); }catch(e){} state.audioProbeTimer = 0; }
+  state.audioProbe = null;
+}
+function khArmAudioProbe(){
+  khClearAudioProbe();
+  var v = els.video;
+  if(!v || !('webkitAudioDecodedByteCount' in v)) return;
+  var st = { base: -1, baseAt: 0, done: false };
+  state.audioProbe = st;
+  state.audioProbeTimer = setInterval(function(){
+    var vv = els.video;
+    if(!state.movie){ khClearAudioProbe(); return; }
+    if(!vv || state.audioProbe !== st || st.done) return;
+    var ct = vv.currentTime || 0;
+    var rs = vv.readyState || 0;
+    if(st.base < 0){
+      if(ct > 3 && rs >= 2){ st.base = Number(vv.webkitAudioDecodedByteCount) || 0; st.baseAt = Date.now(); }
+      return;
+    }
+    if(Date.now() - st.baseAt < 20000) return;
+    st.done = true;
+    var grew = (Number(vv.webkitAudioDecodedByteCount) || 0) - st.base;
+    if(vv.muted || !(vv.volume > 0) || vv.paused || vv.ended) return;
+    /* 必须先确认「数据在正常流」：同一部片连测两次，音频字节能从 83868 掉到 8962，
+       也能从 2139 涨到 27487 —— 音频解码是随分片到达而间歇推进的，网络一慢就短时间不涨。
+       所以还要缓冲领先 5 秒以上才算数，没跟上就重新计时。 */
+    var _ahead = 0;
+    try{ if(vv.buffered && vv.buffered.length) _ahead = vv.buffered.end(vv.buffered.length - 1) - (vv.currentTime || 0); }catch(e){}
+    if(!(_ahead >= 5)){ st.done = false; st.base = Number(vv.webkitAudioDecodedByteCount) || 0; st.baseAt = Date.now(); return; }
+    if(grew >= 3000) return;
+    /* 判定为「疑似无声」只做诊断回收，不弹窗：
+       自动判定的误报代价（好好一部片被判没声音）比漏报高得多。 */
+    try{
+      if(window.__khIssue) window.__khIssue('播放', '疑似无声 · 20 秒只解出 ' + grew + ' 字节音频（缓冲领先 ' + Math.round(_ahead) + ' 秒）',
+        {code: 'NO-AUDIO', url: String(state.curUrl || '')});
+    }catch(e){}
+  }, 2000);
 }
 /* 直播切源阈值（1.7.90 / 清单 #33）：卡顿几次切下一路、起播多久算超时，都允许本机调；
    不填就走设备档位（khTune），保持旧行为 */
@@ -1151,7 +1299,9 @@ function khArmFreezeWatch(){
     if(vv.readyState < 2){
       var _ahead0 = 0;
       try{ if(vv.buffered && vv.buffered.length) _ahead0 = vv.buffered.end(vv.buffered.length - 1) - vv.currentTime; }catch(e){}
-      if(_ahead0 < 0.6){
+      /* 只在「已经播起来过」之后才判（currentTime > 3）。起播阶段 readyState<2 是正常的，
+         在这里判死会变成「边加载边重开」的死循环（实测 60 秒起不来）。 */
+      if(vv.currentTime > 3 && _ahead0 < 0.6){
         if(!state.rsLowAt) state.rsLowAt = Date.now();
         else if(Date.now() - state.rsLowAt > 10000){ state.rsLowAt = 0; khFreezeFire('stall'); }
       } else { state.rsLowAt = 0; }
@@ -1284,8 +1434,9 @@ function armWatchdog(s){
   try{ if(v0.buffered && v0.buffered.length) w.baseBuf = v0.buffered.end(v0.buffered.length - 1); }catch(e){}
   state.wd = w;
 
-  var fire = function(why){
+  var fire = function(why, silenceMs){
     w.fired++;
+    if(typeof silenceMs !== 'number') silenceMs = Date.now() - w.lastProgressAt;
     state.watchdogFired++;
     setDiag('watchdog', state.watchdogFired);
     /* 1.7.158b：分片从来没到手过（lastNetOkAt 全程空 / 是 20 秒前的旧值），说明不是「慢」，
@@ -1315,6 +1466,24 @@ function armWatchdog(s){
     }
     /* 1.7.158c：清单已通但分片慢，和「这条源没数据」是两回事，提示要给出不同动作 */
     if(manifestOk){
+      /* 1.7.158o：清单通、分片慢，1.7.158c 的策略是只提示不自动切。但抽测 5 部里有 4 部
+         在起播阶段撞上这条，客户看到的就是「一直转圈 + 一句小字」。这里放一次自动机会：
+         慢过 30 秒且还有别的源，就自动试一路；再慢就停住并明确告知。 */
+      var _slowSrcs = [];
+      try{ _slowSrcs = currentSources(state.movie) || []; }catch(e){ _slowSrcs = []; }
+      if(_slowSrcs.length > 1 && !state.slowSwitchTried && silenceMs > 30000){
+        state.slowSwitchTried = true;
+        try{ khMarkFail('slow', '清单通但分片 30 秒零进展'); }catch(e){}
+        try{
+          if(window.__khIssue) window.__khIssue('播放', '源站太慢，自动换一路 · ' + why,
+            {code: 'SLOW-SOURCE', url: String(state.curUrl || '')});
+        }catch(e){}
+        khShowBuffering('这路源太慢，正在自动换一路…');
+        toast('这路源太慢，已自动换下一路；还慢就点右侧「换个源」');
+        destroyHls();
+        nextSource();
+        return;
+      }
       khShowBuffering('这路源下载很慢 · ' + why + ' · 可点右侧「换个源」');
       toast('这路源很慢（清单已通、分片慢），还在缓冲；建议点右侧换一路');
     } else {
@@ -1359,7 +1528,7 @@ function armWatchdog(s){
       if(silence > limit) hit = (w.phase === 'frag') ? '已拉到分片但未能起播'
         : (w.manifestAt ? '清单已拉到，分片下载很慢' : '网络层未拉到清单/分片');
     }
-    if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit); }
+    if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit, silence); }
   }, 1000);
 }
 /* 失败原因分级：把「全部片源暂不可用」拆成可行动的错误码提示。
@@ -1630,6 +1799,7 @@ function nextSource(keepPos){
 }
 function closePlayer(){
   clearWatchdog();
+  khClearAudioProbe();
   /* 关闭播放器时卸掉字幕：清定时器、清层、复位按钮，避免字幕串到下一部片 */
   try{
     if(KH_SUB.timer){ clearInterval(KH_SUB.timer); KH_SUB.timer = null; }
@@ -1663,6 +1833,16 @@ function saveProgress(force){
   state.lastSave = now;
   var p = getProgress();
   p[state.movie.id] = Math.floor(t);
+  /* 1.7.158o 进度按集分开：以前多集剧所有集共用一个键，第 1 集看到 10 分钟、切第 2 集看到 5 分钟，
+     再点回第 1 集会从 5 分钟接着播（串集）。现在额外记一份「剧ID#集号」，续播时优先读它。 */
+  try{
+    var _epsW = (typeof khEpList === 'function') ? khEpList(state.movie) : [];
+    if(_epsW.length > 1){
+      var _eiW = Number(state.epIndex) || 0;
+      p[state.movie.id + '#' + _eiW] = Math.floor(t);
+      var _emW = plainObject('kh_ep'); _emW[state.movie.id] = _eiW; setStore('kh_ep', _emW);
+    }
+  }catch(eEW){}
   khTrimProgress(p, KH_PROG_CAP);
   setStore('kh_prog', p);
 }
@@ -1713,10 +1893,11 @@ function syncSeek(){
 /* 缓冲遮罩：统一文案与显隐；text 为空时保留现有文案
    1.7.158j：卡住时每秒刷新「已缓存 X 秒」，让客户看见它确实在动 —— 以前只有一行静态小字，
    黑屏时根本分不清是在缓冲还是已经死了。转圈动画在 index.html 的 .buffering::before 里。 */
-var _bufTick = 0, _bufBase = '';
+var _bufTick = 0, _bufBase = '', _bufStartAt = 0;
 function khShowBuffering(text){
   if(!els.buffering) return;
   if(text){ els.buffering.textContent = text; _bufBase = text; }
+  if(!els.buffering.classList.contains('show')) _bufStartAt = Date.now();
   els.buffering.classList.add('show');
   khSlowNetArm();
   if(!_bufTick){
@@ -1724,10 +1905,17 @@ function khShowBuffering(text){
       try{
         if(!els.buffering || !els.buffering.classList.contains('show')){ clearInterval(_bufTick); _bufTick = 0; return; }
         var v = els.video;
-        if(!v || !v.buffered || !v.buffered.length) return;
+        var tip = _bufBase || '缓冲中…';
+        /* 1.7.158o：一个分片都没到手时 buffered.length 为 0，旧版直接 return，
+           遮罩只剩一行静态「缓冲中…」，十几秒不动，客户以为进程已经卡死。
+           这里改成显示「已等待 N 秒」，让人看到它确实还在等。 */
+        if(!v || !v.buffered || !v.buffered.length){
+          var waited = _bufStartAt ? Math.round((Date.now() - _bufStartAt) / 1000) : 0;
+          if(waited >= 3) els.buffering.textContent = tip + ' · 已等待 ' + waited + ' 秒';
+          return;
+        }
         var end = v.buffered.end(v.buffered.length - 1);
         var ahead = end - (v.currentTime || 0);
-        var tip = _bufBase || '缓冲中…';
         if(isFinite(ahead) && ahead >= 0){
           els.buffering.textContent = tip + ' · 已缓存 ' + Math.round(ahead) + ' 秒';
         }

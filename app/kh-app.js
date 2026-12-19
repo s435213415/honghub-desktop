@@ -76,6 +76,10 @@ els.main.addEventListener('keydown', function(e){
     var _lch = (window.LIVE_CHANNELS || []).filter(function(c){ return String(c.name) === _ln; })[0];
     if(_lch && typeof openLiveChannel === 'function') openLiveChannel(_lch, 0);
     else toast('这个频道已不在内置列表里');
+  } else if(act === 'epnext-now'){
+    var _pe = Number(state.pendingEp) || 0;
+    khCancelAutoNext(false);
+    if(_pe > 0){ try{ khSelectEp(_pe); }catch(e2){ toast('接下一集失败，请手动点选集'); } }
   } else if(act === 'autonext-now'){
     var _nn = findMovie(state.pendingNext);
     var _fq = !!state.pendingFromQueue;
@@ -352,6 +356,27 @@ els.main.addEventListener('keydown', function(e){
   } else if(act === 'src-update'){
     requestSourceUpdate();
     toast('正在检查云端源清单…');
+  } else if(act === 'ops-refresh'){
+    khAdminOpsRefresh();
+  } else if(act === 'ops-refill'){
+    khAdminOpsRun('refill');
+  } else if(act === 'ops-collect'){
+    khAdminOpsRun('collect');
+  } else if(act === 'ops-backfill'){
+    khAdminOpsRun('backfill');
+  } else if(act === 'ops-sites'){
+    khAdminOpsRefresh();
+    toast('正在重新读取站点状态…');
+  } else if(act === 'ops-site-set'){
+    var _sn = node.getAttribute('data-name') || '';
+    var _to = node.getAttribute('data-to') === 'on' ? 'on' : 'off';
+    khFetch('/api/vod/sites/set', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name:_sn, status:_to }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(d && d.ok){ toast((_to === 'on' ? '已恢复：' : '已停用：') + _sn); khAdminOpsRefresh(); }
+        else toast('没生效：' + ((d && d.error) || '未知原因'));
+      })
+      .catch(function(e){ toast('操作失败：' + (e && e.message || e)); });
   } else if(act === 'src-health-reset'){
     setStore(SRC_HEALTH_KEY, {});
     toast('已重置健康记录，下次起播将重新检测线路');
@@ -539,6 +564,46 @@ els.main.addEventListener('keydown', function(e){
     if(state.movie) renderPlayerAside(state.movie);
   } else if(act === 'proxy-save'){
     khSaveProxy();
+  } else if(act === 'dl-root-open'){
+    var _obase = khDlHubBase();
+    if(!_obase){ toast('没有中枢'); return; }
+    fetch(_obase + '/api/dl?act=root', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+      var dir = String((d && d.root) || '');
+      if(!dir){ toast('拿不到保存位置'); return; }
+      if(window.khDlRoot && typeof window.khDlRoot.open === 'function'){
+        window.khDlRoot.open(dir).then(function(r2){ if(!r2 || !r2.ok) toast('打不开：' + ((r2 && r2.reason) || '未知')); });
+      } else {
+        try{ navigator.clipboard.writeText(dir); }catch(e){}
+        toast('路径已复制：' + dir);
+      }
+    }).catch(function(){ toast('读取失败'); });
+  } else if(act === 'dl-root-change'){
+    if(!khDlHubBase()){ toast('没有中枢'); return; }
+    if(window.khDlRoot && typeof window.khDlRoot.pick === 'function'){
+      window.khDlRoot.pick().then(function(r){
+        if(!r || !r.ok || !r.dir){ if(r && r.canceled) return; toast('没选到目录：' + ((r && r.reason) || '')); return; }
+        var mv = window.confirm('新位置：' + r.dir + '\n要把已经下载的内容一起搬过去吗？\n\n确定＝搬过去　取消＝只改位置（旧文件留在原处）');
+        khDlApplyRoot(r.dir, mv ? 1 : 0);
+      }).catch(function(){ toast('选择目录失败'); });
+    } else {
+      var typed = window.prompt('填入保存下载的绝对路径，例如 D:\\鸿汇影下载', '');
+      if(!typed) return;
+      var mv2 = window.confirm('要把已经下载的内容一起搬过去吗？\n\n确定＝搬过去　取消＝只改位置');
+      khDlApplyRoot(String(typed).trim(), mv2 ? 1 : 0);
+    }
+  } else if(act === 'dl-local-del'){
+    var _did = String(node.getAttribute('data-id') || '');
+    var _dep = Number(node.getAttribute('data-ep') || 0) || 0;
+    var _db = khDlHubBase();
+    if(!_db || !_did){ toast('删不掉：没有中枢'); return; }
+    node.disabled = true;
+    fetch(_db + '/api/dl?act=remove&id=' + encodeURIComponent(_did) + '&ep=' + _dep, { cache: 'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        toast(d && d.ok ? '已删除这一集，空间已释放' : ('删除失败：' + ((d && d.reason) || '未知')));
+        khDlRefresh().then(function(){ khDlLocalRender(); });
+      })
+      .catch(function(){ node.disabled = false; toast('删除失败：连不上中枢'); });
   } else if(act === 'dl-add'){
     if(!window.khDl){ toast('当前环境没有下载桥'); return; }
     var _du = document.getElementById('dlUrl'), _dn = document.getElementById('dlName');
@@ -1158,7 +1223,16 @@ els.video.addEventListener('loadedmetadata', function(){
   applyVolume(state.userVolume, false);
   syncSeek();
   var p = getProgress();
-  var saved = p[state.movie.id] || 0;
+  /* 1.7.158o 多集剧优先读「剧ID#集号」，避免把上一集的时间点套到本集 */
+  var saved = 0;
+  var _epsR = (typeof khEpList === 'function') ? khEpList(state.movie) : [];
+  var _eiR = Number(state.epIndex) || 0;
+  if(_epsR.length > 1){
+    var _svR = p[state.movie.id + '#' + _eiR];
+    saved = (typeof _svR === 'number' && _svR > 0) ? _svR : 0;
+  } else {
+    saved = p[state.movie.id] || 0;
+  }
   state.resumePos = 0;
   /* 1.7.90 续播策略（清单 #28）：先问 / 直接跳 / 一律从头，决策在 KHPREF.resumePlan */
   var _plan = { show: false, seek: false };
@@ -1321,6 +1395,7 @@ var khAutoNextTimer = null;
 function khCancelAutoNext(clearMsg){
   if(khAutoNextTimer){ clearInterval(khAutoNextTimer); khAutoNextTimer = null; }
   state.pendingNext = ''; state.pendingFromQueue = false;
+  state.pendingEp = 0;
   if(clearMsg){ try{ els.msg.textContent = ''; }catch(e){} }
 }
 function khConsumeQueueCur(){
@@ -1394,7 +1469,39 @@ els.video.addEventListener('ended', function(){
     try{ els.video.currentTime = 0; playVideo(); }catch(e){}
     return;
   }
-  var p = getProgress(); delete p[state.movie.id]; setStore('kh_prog', p);
+  var p = getProgress(); delete p[state.movie.id]; delete p[state.movie.id + '#' + (Number(state.epIndex) || 0)]; setStore('kh_prog', p);
+  /* 1.7.158o 同剧接下一集：
+     原来这里直接走 khAutoNext 去挑「另一部片」，多集剧（比如 75 集的短剧）播完第 1 集，
+     屏幕上只显示「播放结束」；如果开了自动下一部，还会跳到一部毫不相关的片子上。
+     客户看到的现象就是「这剧只有一集」。现在先接本剧下一集，播到最后一集才走「下一部」。 */
+  var _epsL = (typeof khEpList === 'function') ? khEpList(state.movie) : [];
+  var _eiNow = Number(state.epIndex) || 0;
+  if(_epsL.length > 1 && _eiNow + 1 < _epsL.length){
+    var _nxEp = _epsL[_eiNow + 1] || {};
+    var _nxName = _nxEp.name || ('第' + (_eiNow + 2) + '集');
+    state.pendingEp = _eiNow + 1;
+    state.pendingNext = ''; state.pendingFromQueue = false;
+    var _leftEp = 5;
+    var _paintEp = function(){
+      try{
+        els.msg.innerHTML = '本集播完 · ' + (_leftEp > 0 ? (_leftEp + ' 秒后播放「' + esc(_nxName) + '」') : '正在接下一集') +
+          ' <button class="cbtn" data-act="epnext-now">▶ 立即播放</button>' +
+          ' <button class="cbtn" data-act="autonext-cancel">取消</button>';
+      }catch(e){}
+    };
+    _paintEp();
+    khAutoNextTimer = setInterval(function(){
+      _leftEp--;
+      if(_leftEp <= 0){
+        clearInterval(khAutoNextTimer); khAutoNextTimer = null;
+        var _toEp = Number(state.pendingEp) || 0; state.pendingEp = 0;
+        if(_toEp > 0){ try{ khSelectEp(_toEp); }catch(e){ toast('接下一集失败，请手动点选集'); } }
+        return;
+      }
+      _paintEp();
+    }, 1000);
+    return;
+  }
   els.msg.innerHTML = '播放结束' + khEndRecHtml(state.movie);
   syncPlayBtn();
   try{ khAutoNext(state.movie); }catch(e){}
@@ -1452,7 +1559,27 @@ document.addEventListener('visibilitychange', function(){
      visibilityState 可能还是 hidden，旧逻辑一进后台就 pause，正好打断刚发起的
      play() —— 红条「play() request was interrupted by a call to pause()」、
      画面永远卡在「缓冲中…00:00」（开发端实测）。 */
-  if(document.visibilityState === 'visible'){ state.wasVisible = 1; pullNativeIssues(); return; }
+  if(document.visibilityState === 'visible'){
+    state.wasVisible = 1;
+    pullNativeIssues();
+    /* 1.7.160：切回来要能接着播。旧逻辑可见分支只记录就 return，被暂停的一律不再起，
+       客户实际表现就是「切到别的窗口再回来，画面停住不走了」。 */
+    try{
+      if(state.pausedByHidden && state.movie && els.video && els.video.paused && !els.video.ended){
+        state.pausedByHidden = 0;
+        els.video.play().catch(function(){});
+      }
+    }catch(e){}
+    return;
+  }
+  /* 1.7.160 桌面版：切到别的窗口继续播，不跟着暂停。桌面播放器都这样，客户边看边干别的
+     是常态；真要暂停由用户自己按。万一被系统暂停了，记一笔，切回来自动续播。 */
+  if(window.KH_DESKTOP){
+    try{
+      if(state.movie && els.video && !els.video.paused) state.pausedByHidden = 1;
+    }catch(e){}
+    return;
+  }
   if(state.wasVisible && state.movie && els.video && !els.video.paused){
     try{ els.video.pause(); }catch(e){}
   }
@@ -1485,7 +1612,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000272;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000274;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1504,7 +1631,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.158')
+  || (window.KH_VERSION_NAME || '1.7.160')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1628,6 +1755,12 @@ var KH_FEATURE_SNAPSHOT_VERSION = null;
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
   try {
+    /* 1.7.160：清单没变就不重绘。原来每次切窗口回来都重拉一次并 khRenderTools()，
+       扩展工具面板开着时客户看到的就是一闪一闪地重新渲染。 */
+    var _sig = '';
+    try{ _sig = (ver ? String(ver) : '') + '|' + JSON.stringify(list || []); }catch(eS){}
+    if(_sig && _sig === window.__khFeatSig) return;
+    window.__khFeatSig = _sig;
     window.KH_FEATURES = list || [];
     window.KH_FEATURE_VERSION = ver || null;   // 功能清单随发版同步的版本 / 数量 / 指纹
     var btn = document.getElementById('khToolsBtn');
@@ -2706,17 +2839,274 @@ function khCurrentPlayHeaders(){
 }
 /* 下载当前片：加入队列时把站点防盗链头一起交给主进程（kh:dl-add 已支持 arg.headers），
    m3u8 是切片清单不能当文件下，明确提示。 */
+/* 1.7.158o 离线下载（多格式）
+   原来 m3u8 一律被拒，而片库 3551/3553 是 m3u8，等于下载永远不可用。
+   现在交给中枢的 /api/dl：HLS 走「分片拉到本地 + 本地清单」，直链 mp4/mkv 等走单文件流式落盘。
+   浏览器能直接播的（本地 HLS / mp4 / webm）下完可以离线看；mkv/avi/flv 下完提示用「外播」。 */
+function khDlHubBase(){
+  try{ if(typeof khVodHubBase === 'function'){ var b = khVodHubBase(); if(b) return String(b).replace(/\/+$/, ''); } }catch(e){}
+  try{ if(/^https?:/.test(location.origin)) return location.origin; }catch(e){}
+  return '';
+}
+function khDlRefresh(){
+  var base = khDlHubBase();
+  if(!base){ window.__KH_DL = {}; return Promise.resolve({}); }
+  return fetch(base + '/api/dl?act=list', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var map = {};
+    (d && d.items || []).forEach(function(x){ if(x && x.ready && x.url) map[x.id + '#' + x.ep] = base + x.url; });
+    window.__KH_DL = map;
+    return map;
+  }).catch(function(){ window.__KH_DL = window.__KH_DL || {}; return window.__KH_DL; });
+}
+function khDlOf(id, ep){
+  try{ return (window.__KH_DL || {})[String(id) + '#' + (Number(ep) || 0)] || ''; }catch(e){ return ''; }
+}
+/* 启动后拉一次已下载索引：断网时也能凭这份索引直接播本机副本 */
+setTimeout(function(){ try{ khDlRefresh(); }catch(e){} }, 2500);
+/* 设置页「已下载（离线可看）」列表：显示占用、逐集删除 */
+/* 保存位置一行：路径 + 更改 + 打开（客户嫌 C 盘小可就地换盘） */
+function khDlRootBar(root){
+  return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 8px;border-bottom:1px solid rgba(255,255,255,.06);margin-bottom:8px">' +
+    '<span class="platnote" style="flex:1;min-width:0;word-break:break-all">保存位置：<b>' + esc(String(root || '')) + '</b></span>' +
+    '<button class="mini" data-act="dl-root-change" title="换到别的盘或文件夹">更改位置</button>' +
+    '<button class="mini" data-act="dl-root-open" title="在资源管理器里打开">打开文件夹</button>' +
+    '</div>';
+}
+function khDlApplyRoot(dir, move){
+  var base = khDlHubBase();
+  if(!base){ toast('没有中枢，改不了位置'); return; }
+  toast(move ? '正在把已下载的搬到新位置…' : '正在切换保存位置…');
+  fetch(base + '/api/dl?act=setroot&move=' + (move ? 1 : 0) + '&path=' + encodeURIComponent(dir), { cache: 'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d || !d.ok){ toast('换不了：' + ((d && d.reason) || '未知原因')); return; }
+      var mv = d.moved || {};
+      var tail = (mv && (mv.moved || mv.failed)) ? ('（搬了 ' + (mv.moved || 0) + ' 项' + ((mv.failed ? '，失败 ' + mv.failed : '')) + '）') : '';
+      toast('保存位置已改为 ' + d.root + tail);
+      try{ khDlRefresh(); }catch(e){}
+      try{ khDlLocalRender(); }catch(e){}
+    })
+    .catch(function(){ toast('切换失败：中枢没响应'); });
+}
+function khDlLocalRender(){
+  var box = document.getElementById('khDlLocal');
+  if(!box) return;
+  var base = khDlHubBase();
+  if(!base){ box.innerHTML = '<p class="platnote">当前环境没有中枢，看不到离线片库。</p>'; return; }
+  fetch(base + '/api/dl?act=list', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var items = ((d && d.items) || []).filter(function(x){ return x && x.ready; });
+    if(!items.length){
+      box.innerHTML = khDlRootBar(d && d.root) + '<p class="platnote">还没有下载过任何一集。在播放页点「下载」即可离线保存。</p>';
+      return;
+    }
+    var total = 0;
+    items.forEach(function(x){ total += x.bytes || 0; });
+    items.sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
+    var h = khDlRootBar(d && d.root) + '<p class="platnote">已存 <b>' + items.length + '</b> 集 · 占用 <b>' + (total / 1048576).toFixed(1) + ' MB</b></p>';
+    items.slice(0, 300).forEach(function(x){
+      h += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)">' +
+        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.title || x.id) +
+        ' <span class="platnote">第 ' + ((Number(x.ep) || 0) + 1) + ' 集 · ' + ((x.bytes || 0) / 1048576).toFixed(1) + 'MB' +
+        (x.inbrowse ? '' : ' · 该格式需外播') + '</span></span>' +
+        '<button class="mini" data-act="dl-local-del" data-id="' + esc(x.id) + '" data-ep="' + (Number(x.ep) || 0) + '" title="删除这一集，释放空间">删除</button>' +
+        '</div>';
+    });
+    box.innerHTML = h;
+  }).catch(function(){
+    box.innerHTML = '<p class="platnote">读取失败（中枢连不上）。</p>';
+  });
+}
+/* 兜底：设置页主体未拼出「已下载」块时，直接往 #main 末尾补一块，保证客户看得见入口 */
+function khSettingsDlFallback(){
+  var main = document.getElementById('main');
+  if(!main) return;
+  if(document.getElementById('khDlLocal')){ try{ khDlLocalRender(); }catch(e){} return; }
+  main.insertAdjacentHTML('beforeend',
+    '<div class="section-head" id="setDl"><h2>设置 · 已下载</h2><span>离线可看 · 占本机空间</span></div>' +
+    '<div class="sitebox"><h3>已下载（离线可看）</h3>' +
+    '<p class="platnote">播放页点「下载」后，片源会存到本机，断网也能看；不要了在这里删，可释放空间。</p>' +
+    '<div id="khDlLocal"><p class="platnote">正在读取…</p></div></div>');
+  try{ khDlLocalRender(); }catch(e){}
+}
+/* 1.7.160 开发端片库维护面板。
+   三套采集任务（追更集数 / 新增片库 / 分集回捞）本来只暴露成 HTTP 接口，
+   维护和调试只能在命令行 curl：出问题时看不到「上一轮查了多少、更新了几部、
+   下次什么时候跑」，也没法在界面上补跑一轮。这里把状态和触发按钮搬到设置页底部。
+   客户纯净版（KH_UI_CLEAN）不显示，普通用户看不到这些运维动作。 */
+function khAdminOpsPanel(){
+  if(window.KH_UI_CLEAN) return;
+  var main = document.getElementById('main');
+  if(!main || (typeof state !== 'undefined' && state.view !== 'settings')) return;
+  if(document.getElementById('khOpsPanel')){ khAdminOpsRefresh(); return; }
+  main.insertAdjacentHTML('beforeend',
+    '<div class="section-head" id="setOps"><h2>开发端 · 片库维护</h2><span>采集任务、回捞与站点健康</span></div>' +
+    '<div class="sitebox" id="khOpsPanel"><h3>自动任务</h3>' +
+    '<div id="khOpsBody"><p class="platnote">正在读取任务状态…</p></div>' +
+    '<div class="sitetools">' +
+      '<button class="qbtn" data-act="ops-refresh">⟳ 刷新状态</button>' +
+      '<button class="qbtn" data-act="ops-refill">立即追更</button>' +
+      '<button class="qbtn" data-act="ops-collect">立即扩容片库</button>' +
+      '<button class="qbtn" data-act="ops-backfill">补全分集</button>' +
+    '</div>' +
+    '<p class="platnote">追更＝回源站查已有剧的新集（每 15 分钟一批）。扩容＝从采集站拉新片（默认 03:30）。' +
+    '补全分集＝只补「标称集数多于实际分集」的条目，不动封面。<br>三者都在客户端本地跑，不依赖开发端，这里只是把状态和补跑入口暴露出来。</p>' +
+    '</div>' +
+    '<div class="sitebox"><h3>采集站健康度 <span class="pill" id="khOpsSiteSum">—</span></h3>' +
+    '<div id="khOpsSites"><p class="platnote">正在读取站点状态…</p></div>' +
+    '<div class="sitetools"><button class="qbtn" data-act="ops-sites">⟳ 重新读取站点</button></div>' +
+    '<p class="platnote">连续 3 轮无产出或报错的站会自动置 off、采集时跳过；来源恢复后自动转回 on，也能在这里手动恢复。</p>' +
+    '</div>');
+  khAdminOpsRefresh();
+}
+
+function khAdminOpsRefresh(){
+  var box = document.getElementById('khOpsBody');
+  if(!box) return;
+  var J = function(u){ return khFetch(u, {cache:'no-store'}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
+  Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status')]).then(function(a){
+    var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {};
+    function fmt(ts){ if(!ts) return '—'; try{ return new Date(ts).toLocaleString('zh-CN'); }catch(e){ return String(ts); } }
+    function ago(ts){
+      if(!ts) return '从未';
+      var d = Date.now() - Date.parse(ts);
+      if(!isFinite(d)) return '—';
+      var m = Math.floor(d / 60000);
+      if(m < 1) return '刚刚';
+      if(m < 60) return m + ' 分钟前';
+      var h = Math.floor(m / 60);
+      return h < 24 ? h + ' 小时前' : Math.floor(h / 24) + ' 天前';
+    }
+    box.innerHTML =
+      '<div class="platnote" style="line-height:1.95">' +
+        '追更集数：<b>' + (rf.enabled ? '开启' : '关闭') + '</b>' +
+          (rf.running ? ' · <b style="color:#7ee0a0">正在跑</b>' : '') +
+          ' · 每 ' + Math.round(Number(rf.intervalMs || 900000) / 60000) + ' 分钟一批 ' + (rf.batch || 500) + ' 部' +
+          '<br>上次 ' + ago(rf.lastAt) + '：查了 ' + (rf.lastChecked || 0) + ' 部，更新 ' + (rf.lastUpdated || 0) + ' 部' +
+          ' · 全库进度 ' + (rf.cursor || 0) + ' / ' + (rf.total || 0) + '<br>' +
+        '新增片库：<b>' + (ac.enabled ? '开启' : '关闭') + '</b>' +
+          ' · 每天 ' + String(ac.hour).padStart(2, '0') + ':' + String(ac.minute).padStart(2, '0') +
+          ' · 上次 ' + ago(ac.lastRunAt) + '，入库 ' + (ac.lastPicked || 0) + ' 部' +
+          (ac.lastOk === false ? '<br><b style="color:#ff8a8a">上一轮失败：' + esc(String(ac.lastError || '')) + '</b>' : '') +
+          '<br>下次定时：' + fmt(ac.nextAt) + '<br>' +
+        '补全分集：' + (bf.running ? '<b style="color:#7ee0a0">正在跑</b>' : (bf.exit === 0 ? '上次成功' : (bf.exit === null || bf.exit === undefined ? '未跑过' : '<b style="color:#ff8a8a">上次 exit ' + bf.exit + '</b>'))) +
+          (bf.at ? ' · ' + ago(bf.at) : '') +
+          (bf.msg ? '<br><span style="opacity:.8">' + esc(String(bf.msg).slice(0, 160)) + '</span>' : '') +
+      '</div>';
+  }).catch(function(){
+    box.innerHTML = '<p class="platnote">读取失败（中枢连不上）。</p>';
+  });
+
+  // 站点健康度
+  var sbox = document.getElementById('khOpsSites');
+  if(!sbox) return;
+  J('/api/vod/sites').then(function(s){
+    if(!s || !s.ok){ sbox.innerHTML = '<p class="platnote">读取失败。</p>'; return; }
+    var sum = document.getElementById('khOpsSiteSum');
+    if(sum) sum.textContent = '共 ' + (s.total || 0) + ' 站 · ' + (s.off || 0) + ' 个已停';
+    if(!(s.sites || []).length){ sbox.innerHTML = '<p class="platnote">还没有站点打分记录（跑过一轮采集后才有）。</p>'; return; }
+    sbox.innerHTML = '<div style="max-height:280px;overflow:auto">' + s.sites.map(function(x){
+      var off = x.status === 'off';
+      var pct = Math.round((Number(x.score) || 0) * 100);
+      return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)">' +
+        '<span style="width:7px;height:7px;border-radius:50%;background:' + (off ? '#ff6b6b' : '#4ade80') + ';flex:0 0 auto"></span>' +
+        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(x.name || '')) + '</span>' +
+        '<span style="opacity:.7;font-size:12px;flex:0 0 auto">成功 ' + pct + '% · 连续失败 ' + (x.failStreak || 0) + '</span>' +
+        '<button class="mini" data-act="ops-site-set" data-name="' + esc(String(x.name || '')) + '" data-to="' + (off ? 'on' : 'off') + '">' + (off ? '恢复' : '停用') + '</button>' +
+        '</div>';
+    }).join('') + '</div>';
+  }).catch(function(){ sbox.innerHTML = '<p class="platnote">读取失败。</p>'; });
+}
+
+function khAdminOpsRun(which){
+  if(which === 'backfill'){
+    toast('已触发分集补全，正在后台回捞…');
+    khFetch('/api/vod/backfill/run', { method:'POST', cache:'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(d && d.ok) toast('分集补全已开始');
+        else toast('没启动：' + ((d && d.error) || '未知原因'));
+        setTimeout(khAdminOpsRefresh, 1500);
+      })
+      .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
+    return;
+  }
+  var refill = (which === 'refill');
+  toast(refill ? '已触发追更，正在后台回源…' : '已触发扩容，正在后台采集…');
+  khFetch(refill ? '/api/vod/refresh/run' : '/api/vod/auto-collect/run', { method:'POST', cache:'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(d && d.ok) toast(refill ? '追更已开始' : '扩容已开始');
+      else toast('没启动：' + ((d && d.error) || '未知原因'));
+      setTimeout(khAdminOpsRefresh, 1500);
+    })
+    .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
+}
+
 function khDownloadCurrent(){
-  if(!window.khDl){ toast('当前环境没有下载桥（仅桌面版可离线下载）'); return; }
   var url = khCurrentPlayUrl();
   if(!url){ toast('当前片源没有可下载的直链（hls 内存播放）'); return; }
-  if(/\.m3u8(\?|$)/i.test(url)){ toast('m3u8 是切片清单，下载队列不支持；请用「外播」或在线观看'); return; }
-  var title = (state.movie && state.movie.title) || '鸿汇影下载';
-  var ext = (url.split('?')[0].match(/\.(mp4|mkv|ts|avi|mov|flv|webm)$/i) || [null, 'mp4'])[1];
-  window.khDl.add({ url: url, name: title + '.' + ext, headers: khCurrentPlayHeaders() || undefined }).then(function(r){
-    if(r && r.ok){ toast('已加入下载队列（含站点请求头）'); khDlRender(); }
-    else { toast('加入失败：' + ((r && r.reason) || '未知原因')); }
-  }).catch(function(){ toast('加入下载队列失败'); });
+  var m = state.movie || {};
+  var id = String(m.id || '');
+  var base = khDlHubBase();
+  if(!id || !base){
+    /* 没有中枢（纯网页/设备端无主进程）时退回老的下载桥 */
+    if(window.khDl && window.khDl.add && !/\.m3u8(\?|$)/i.test(url)){
+      var t0 = m.title || '鸿汇影下载';
+      var ext0 = (url.split('?')[0].match(/\.(mp4|mkv|ts|avi|mov|flv|webm)$/i) || [null, 'mp4'])[1];
+      window.khDl.add({ url: url, name: t0 + '.' + ext0, headers: khCurrentPlayHeaders() || undefined }).then(function(r){
+        if(r && r.ok){ toast('已加入下载队列'); }
+        else { toast('加入失败：' + ((r && r.reason) || '未知原因')); }
+      }).catch(function(){ toast('加入下载队列失败'); });
+      return;
+    }
+    toast('当前环境没有中枢，无法下载');
+    return;
+  }
+  var ep = Number(state.epIndex) || 0;
+  var q = base + '/api/dl?act=start&id=' + encodeURIComponent(id) + '&ep=' + ep +
+    '&title=' + encodeURIComponent(m.title || '') + '&url=' + encodeURIComponent(url);
+  try{
+    var hs = khCurrentPlayHeaders();
+    if(hs && Object.keys(hs).length) q += '&headers=' + encodeURIComponent(JSON.stringify(hs));
+  }catch(e){}
+  toast('已开始下载' + (m.title ? ('「' + m.title + '」') : '') + '，可以继续看别的');
+  fetch(q, { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ toast('下载没起来：' + ((d && d.reason) || '未知')); return; }
+    if(d.already){ khDlRefresh(); toast('这一集已经下载过了，离线可看'); return; }
+    var tries = 0;
+    var iv = setInterval(function(){
+      tries++;
+      fetch(base + '/api/dl?act=progress&id=' + encodeURIComponent(id) + '&ep=' + ep, { cache: 'no-store' })
+        .then(function(r){ return r.json(); }).then(function(p){
+          if(!p) return;
+          if(p.state === 'done'){
+            clearInterval(iv);
+            khDlRefresh().then(function(){
+              /* 下完的就是正在看的这一集：当场切到本机副本，并让选集出 ✓ */
+              var _switched = false;
+              try{
+                var mm = state.movie;
+                if(mm && String(mm.id) === String(id) && Number(state.epIndex) === ep && khDlOf(mm.id, ep)){
+                  toast('已存到本机 · 正在切到本机副本，断网也能看');
+                  openPlayer(mm);
+                  _switched = true;
+                }
+              }catch(eSW){}
+              if(_switched){ try{ if(state.movie) renderPlayerAside(state.movie); }catch(eA){} return; }
+              var mb = Math.round((p.bytes || 0) / 1048576);
+              if(p.kind === 'hls') toast('下载完成：' + p.total + ' 片 · ' + mb + 'MB，离线可看');
+              else toast('下载完成：' + mb + 'MB' + (p.inbrowse === false ? '，该格式内置播放器放不了，请用「外播」' : '，离线可看'));
+            });
+          } else if(p.state === 'fail'){
+            clearInterval(iv);
+            toast('下载失败：' + (p.err || '未知'));
+          } else if(p.total && tries % 4 === 0){
+            toast('下载中 ' + p.done + '/' + p.total + (p.phase ? (' · ' + p.phase) : ''));
+          }
+          if(tries > 900) clearInterval(iv);
+        }).catch(function(){ if(tries > 20) clearInterval(iv); });
+    }, 1500);
+  }).catch(function(){ toast('连不上中枢，下载没起来'); });
 }
 /* DLNA 投屏（#125/#131）：桌面主进程做 SSDP 发现 → 列设备 → 选中后经本机局域网代理转发片源，再发 AVTransport 真实推送。
    设备端 HAP / 纯网页没有 khCast，按钮虽在但会如实提示「当前环境不支持」。 */
@@ -4284,10 +4674,28 @@ function khApplyDeliveryPlan(){
     }
     // 内容永远自动最新：功能清单 / 源清单 / 播放档位，不需要重装
     if(d.update && d.update.autoContentUpdate){
-      khFetch('/api/features/sync', {cache:'no-store'}).then(function(r){ return r.json(); })
-        .then(function(f){ if(f && Array.isArray(f.features)) window.__khLoadFeatures(f.features, f.version); }).catch(function(){});
-      khFetch('/api/manifest', {cache:'no-store'}).then(function(r){ return r.json(); })
-        .then(function(m){ if(m && m.sources) window.__khApplySources(JSON.stringify(m.sources)); }).catch(function(){});
+      /* 1.7.160：这段挂在 visibilitychange 上，客户切一次窗口回来就跑一次。原来无条件
+         全量重拉 40KB 源清单 + 功能清单，还连带弹「已同步云端清单」，感知就是「老是刷新」。
+         改成：先探 /api/manifest/meta 的轻量版本号（几百字节），版本变了才拉全量；
+         并且 60 秒内最多探一次，来回切窗口不会引起连续请求。 */
+      var _nowC = Date.now();
+      if(!khApplyDeliveryPlan._nextCheck || _nowC >= khApplyDeliveryPlan._nextCheck){
+        khApplyDeliveryPlan._nextCheck = _nowC + 60000;
+        try{
+          khFetch('/api/manifest/meta', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(meta){
+            var sv = window.KH_SERVICE || {};
+            var sameSrc = !!(meta && meta.ok) && !!sv.sourcesV &&
+                          String(meta.sourcesV || '') === String(sv.sourcesV || '');
+            if(sameSrc) return;   /* 源清单没变：不下载、不应用、不提示 */
+            khFetch('/api/manifest', {cache:'no-store'}).then(function(r){ return r.json(); })
+              .then(function(m){ if(m && m.sources) window.__khApplySources(JSON.stringify(m.sources)); }).catch(function(){});
+          }).catch(function(){});
+        }catch(eC){}
+        try{
+          khFetch('/api/features/sync', {cache:'no-store'}).then(function(r){ return r.json(); })
+            .then(function(f){ if(f && Array.isArray(f.features)) window.__khLoadFeatures(f.features, f.version); }).catch(function(){});
+        }catch(eF){}
+      }
     }
     // 仅完整包 / HAP 通道提示安装更新（安装仍需用户确认）；免安装通道天然永远最新
     if(d.update && d.update.needUpdate && d.channel !== 'lite' && !window.KH_HARMONY) khShowUpdateBanner(d.update.latest);
@@ -4349,6 +4757,11 @@ function khDevicePayload(){
 window.__KH_ON_PAGE_STATE = function(s){
   try{
     if(String(s) !== 'background'){ return; }
+    /* 1.7.160 桌面版一律放行：切到别的窗口继续播，不暂停、不停分片加载。
+       这段是给开鸿设备端省流量、避免「切回来突然出声」写的，桌面版客户的实际感受
+       正好相反 —— 「换个页面回来，画面就不动了」，只能手点播放。
+       真被系统暂停的，由 visibilitychange 里的 pausedByHidden 标记兜底续播。 */
+    if(window.KH_DESKTOP){ return; }
     /* 同一次最小化会来 2~3 路通知（原生 windowStageEvent + eventHub + visibilitychange 兜底），
        1 秒内重复的直接丢弃，避免重复 stopLoad 和三行一样的日志 */
     var now = Date.now();
@@ -4446,7 +4859,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.158-desktop', appCode: 1000272
+      densityDPI: 96, appVersion: '1.7.160-desktop', appCode: 1000274
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5424,7 +5837,12 @@ function khSelfCheckHtml(){
       if(r.env.diskFreeBytes != null) add('磁盘剩余', gb(r.env.diskFreeBytes) + ((r.env.diskOk === false) ? ' · 不足' : ' · 充足'), r.env.diskOk === false);
       add('数据目录可写', (r.env.writeOk === false) ? ('不可写 · ' + (r.env.writeMsg || '')) : (r.env.writeOk ? ('可写 · ' + (r.env.writeDir || '')) : '未测'), r.env.writeOk === false);
       add('端口', r.env.portsExhausted ? '已耗尽（自动顺延失败）' : '正常', !!r.env.portsExhausted);
-      if(r.env.vcRuntime) add('VC++ 运行库', r.env.vcRuntime.ok ? '齐全（msvcp140 / vcruntime140 / vcruntime140_1）' : ('缺：' + ((r.env.vcRuntime.missing || []).join(' / ') || '未列出')), !r.env.vcRuntime.ok);
+      /* 1.7.161：VC++ 运行库不是本程序的依赖（纯 JS + Electron，无 .node 原生模块），
+         required=false 时只作信息展示，永不标红。 */
+      if(r.env.vcRuntime) add('VC++ 运行库', r.env.vcRuntime.required === false
+        ? '不需要（本程序纯 JS + Electron，无原生模块）'
+        : (r.env.vcRuntime.ok ? '齐全（msvcp140 / vcruntime140 / vcruntime140_1）' : ('缺：' + ((r.env.vcRuntime.missing || []).join(' / ') || '未列出'))),
+        r.env.vcRuntime.required === false ? false : !r.env.vcRuntime.ok);
       else add('VC++ 运行库', '未检测（主进程为旧版或无权限）', false);
     }
   } else { add('桌面环境桥', '未接入（设备端没有这项）', false); }

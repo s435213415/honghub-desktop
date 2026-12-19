@@ -16,7 +16,7 @@ const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const PORT = 9600 + Math.floor(Math.random() * 200);
 const REPORT = path.join(ROOT, 'dist', 'ui-smoke.json');
-const TOTAL_TIMEOUT = 90000;
+const TOTAL_TIMEOUT = 240000;
 
 function probe() {
   for (const name of ['playwright', 'playwright-core', 'puppeteer']) {

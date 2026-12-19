@@ -560,7 +560,7 @@ function khQrCanvas(text, px){
   return { ok: true, canvas: canvas, dataUrl: canvas.toDataURL('image/png'), version: r.version, mask: r.mask, size: n };
 }
 /* ---- 1.7.94 家庭多档案（清单 #58）：切换时把 10 个独立键快照换挡，既有代码零改动 ---- */
-var KH_PROF_DEF = { kh_fav: [], kh_watchlater: [], kh_hist: [], kh_prog: {}, kh_watchlist: [], kh_watchlist_meta: {}, kh_livefav: [], kh_kid: 0, kh_kid_pin: '', kh_kid_min: 0 };
+var KH_PROF_DEF = { kh_fav: [], kh_watchlater: [], kh_hist: [], kh_prog: {}, kh_ep: {}, kh_watchlist: [], kh_watchlist_meta: {}, kh_livefav: [], kh_kid: 0, kh_kid_pin: '', kh_kid_min: 0 };
 function khProfList(){
   return window.KHFAMILY ? window.KHFAMILY.normList(getStore('kh_profiles', null)) : [{ id: 'p1', name: '家庭', color: '#5AC8FA', createdAt: '' }];
 }
@@ -1326,7 +1326,31 @@ function poster(m, kw){
      图片加载失败只隐藏 img，绝不会出现空白/裂图（客户第一眼看不到坏图） */
   var fallbackLayer = '<div class="poster-fallback"><b>' + esc((m.title || '片').slice(0, 1)) + '</b><i>暂无海报</i></div>';
   var cover = fallbackLayer + (coverSrc ? '<img class="poster-img" src="' + esc(coverSrc) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '');
-  var epBadge = (m.eps && m.eps.length > 1) ? '<div class="badge" style="left:auto;right:8px;top:auto;bottom:8px;background:rgba(0,0,0,.55);color:#fff">共 ' + m.eps.length + ' 集</div>' : '';
+  /* 1.7.158o：集数/更新状态角标。
+     实测片库 1737 条没有 eps，回源站查了 4 条发现源站 vod_play_url 本身就只有「第1集」，
+     不是采集漏了分集，是这些剧还没更新。但其中 298 条副标题写着「全集完结」、391 条写着
+     「连载中 连载到1集」，旧版 eps<=1 时角标什么都不显示，客户点开才发现只有一集，
+     第一反应是被骗。这里把副标题里的更新状态抬成角标，让状态在首页就能看见。 */
+  var epBadge = (function(){
+    /* 1.7.158o：优先用 epsN。1.7.144 起快照只带 epsN（数量），分集数组要等点开时才按需拉
+       （khLoadItemEps），所以卡片上 m.eps 永远不存在 —— 旧判据只看 m.eps.length>1，
+       导致「共 N 集」在客户机上从来没显示过。 */
+    var n = Number(m.epsN) || ((m.eps && m.eps.length) ? m.eps.length : 0);
+    if(n > 1) return '<div class="badge" style="left:auto;right:8px;top:auto;bottom:8px;background:rgba(0,0,0,.55);color:#fff">共 ' + n + ' 集</div>';
+    var s = String(m.subtitle || '');
+    var t = '';
+    var mu = /更新至第?\s*(\d+)\s*集|连载到\s*(\d+)\s*集|第\s*(\d+)\s*集/.exec(s);
+    if(mu){
+      var k = Number(mu[1] || mu[2] || mu[3]) || 0;
+      t = k > 1 ? '更新至 ' + k + ' 集' : '连载中';
+    } else if(/连载|更新中/.test(s)){
+      t = '连载中';
+    } else if(/全集|完结/.test(s)){
+      t = '全集';
+    }
+    if(!t) return '';
+    return '<div class="badge" style="left:auto;right:8px;top:auto;bottom:8px;background:rgba(0,0,0,.55);color:#fff">' + t + '</div>';
+  })();
   var html = '<div class="card" data-act="play" data-id="' + m.id + '" tabindex="0" role="button" aria-label="播放 ' + esc(m.title) + '">' +
     '<div class="poster' + (coverSrc ? ' has-cover' : '') + '" style="background:' + bg + '">' +
       cover +
@@ -3436,6 +3460,12 @@ if(MOVIES.length){
       '<b>Ctrl+Q</b> 退出应用 · <b>Ctrl+Shift+I</b> 打开开发者工具（反馈问题时可用来抓错误）</p>' +
       '<p class="platnote">播放区：<b>空格</b>/<b>K</b> 播放暂停 · <b>←</b><b>J</b> 快退 · <b>→</b><b>L</b> 快进 · <b>↑</b><b>↓</b> 直播切台 / 点播音量 · <b>F</b> 全屏 · <b>M</b> 静音 · <b>0</b>-<b>9</b> 跳转进度 · <b>Esc</b> 退出播放器</p>' +
       '<p class="platnote">列表页：<b>/</b> 聚焦搜索 · <b>方向键</b> 在卡片/按钮间移动焦点 · <b>Enter</b> 打开（TV 遥控方向键同此逻辑）</p></div>' +
+    /* 1.7.158o 已下载（离线片库）：播放页「下载」真正落盘的副本都在这里，可看可删 */
+    '<div class="sitebox"><h3>已下载（离线可看）</h3>' +
+      '<p>播放页点「下载」会把这一集存到本机：m3u8 片源存成「分片 + 本地清单」，mp4/mkv 等存成单文件。' +
+      '已下载的集在选集里带 <b>✓</b>，再次播放时自动优先用本机副本，断网或源站失效也能看。</p>' +
+      '<div id="khDlLocal" style="margin-top:10px"><p class="platnote">正在读取…</p></div>' +
+    '</div>' +
     /* 下载队列（1.7.79）：只有桌面主进程桥存在时才给出入口，纯网页 / HAP 如实说明不支持 */
     '<div class="sitebox"><h3>下载队列</h3>' +
     (window.khDl
@@ -3650,7 +3680,7 @@ html += '<div class="section-head"><h2>播放诊断 · 一键三条测试流</h2
   try{ khApplyLang(); }catch(e){}
   /* 1.7.95 繁体（P2-B15 简繁一档）：中文原文渲染完再统一转繁，只动文本与可读属性，不动输入值 */
   try{ if(window.KHHANT) window.KHHANT.apply(els.main); }catch(e){}
-  if(state.view === 'settings'){ try{ khBindSettings(); }catch(e){} try{ khDlRender(); }catch(e2){} try{ if(typeof khProxyShow === 'function') khProxyShow(); }catch(e3){} }
+  if(state.view === 'settings'){ try{ khBindSettings(); }catch(e){} try{ khDlRender(); }catch(e2){} try{ if(typeof khDlLocalRender === 'function') khDlLocalRender(); }catch(e4){} try{ if(typeof khSettingsDlFallback === 'function') khSettingsDlFallback(); }catch(e5){} try{ if(typeof khProxyShow === 'function') khProxyShow(); }catch(e3){} try{ if(typeof khAdminOpsPanel === 'function') khAdminOpsPanel(); }catch(e6){} }
   /* 视图切换淡入（仅切换时触发，输入防抖等原地重绘不打扰） */
   if(state.lastView !== state.view){
     state.lastView = state.view;
@@ -3695,7 +3725,10 @@ function selfCheckBanner(){
     if(env.diskOk === false) probs.push('磁盘剩余不足');
     if(env.writeOk === false) probs.push('数据目录不可写');
     if(env.oldSystem) probs.push('系统版本偏旧');
-    if(env.vcRuntime && env.vcRuntime.ok === false) probs.push('缺 VC++ 运行库：' + ((env.vcRuntime.missing || []).join(' / ') || '未列出'));
+    /* 1.7.161：不再把「缺 VC++ 运行库」计入自检横幅。
+       本程序纯 JS + Electron，包内无 .node 原生模块，对 msvcp140 / vcruntime140 /
+       vcruntime140_1 的引用命中数为 0；而干净安装的 Win11 默认不带这三个 dll，
+       继续报只会让每台新客户机首启都看到一条与故障无关的红条。 */
   }
   if(!probs.length) return '';
   return '<div class="confirmbar" style="margin:0 0 12px">环境自检发现 ' + probs.length + ' 项：' + esc(probs.join('；')) +
