@@ -2757,6 +2757,20 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 1.7.165 撤回：{id, reason}。与 deactivate 的区别是留痕（revokedAt / revokeReason），
+     客户端与面板都能看到「这条是被主动撤回的，不是自然过期」，便于事后追查。 */
+  if (u.pathname === '/api/hotpatch/revoke' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { p = {}; }
+      let r;
+      try { r = hotpatch.revoke(p.id || '', String(p.reason || '').slice(0, 80)); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+
   /* 热补丁预览：只算文件哈希与受影响设备数，不落盘、不下发。
      发布前先看清「这一版会打到哪些机器」，避免把 windows 补丁发到全平台。 */
   if (u.pathname === '/api/hotpatch/preview' && req.method === 'POST') {
