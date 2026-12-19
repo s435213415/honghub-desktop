@@ -440,10 +440,11 @@ function updatesFor(titles) {
   return { ok: true, now: Date.now(), updates: out, total: Object.keys(src).length };
 }
 
-/* 同一部片的多来源合并：URL 最多留 3 路，分集取更全的一份，封面评分补空 */
+/* 同一部片的多来源合并：URL 最多留 6 路（线路并集越多，换源成功的概率越高），
+   分集取更全的一份，封面评分补空 */
 function mergeInto(existing, incoming) {
   const urls = (existing.urls || []).slice();
-  (incoming.urls || []).forEach((u) => { if (urls.indexOf(u) < 0 && urls.length < 3) urls.push(u); });
+  (incoming.urls || []).forEach((u) => { if (urls.indexOf(u) < 0 && urls.length < 6) urls.push(u); });
   existing.urls = urls;
   const oldEps = Array.isArray(existing.eps) ? existing.eps.length : 0;
   const newEps = Array.isArray(incoming.eps) ? incoming.eps.length : 0;

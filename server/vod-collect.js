@@ -36,7 +36,10 @@ const DEFAULTS = {
   probeTimeout: 5000,    /* 1.7.164：8s→5s。慢源本来就不该占首页，压超时等于顺带筛掉 */
   concurrency: 20,       /* 1.7.164：探活并发 8→20 —— 采集时长的大头全在探活 */
   dry: false,
-  sourcesFile: ''
+  sourcesFile: '',
+  /* 1.7.165 增量采集：只收 vod_time 不早于该日期的条目（配合 --pages=3 就是「抓最近更新」，
+     不必每轮全量翻到底）。留空=全量。 */
+  since: ''
 };
 
 const DEFAULT_SOURCES = [
@@ -583,6 +586,13 @@ async function run(opt) {
     if (!urls.length) return false;
     const title = String(v.vod_name || '').trim();
     if (!title || seen.has(title)) return false;
+    /* 1.7.165 增量模式：站点给出更新时间就按它筛；没给时间的照常收（不能因为站点缺字段漏片） */
+    if (o.since) {
+      const raw = String(v.vod_time || v.vod_pubdate || '').trim().replace(' ', 'T');
+      const t = Date.parse(raw);
+      const floor = Date.parse(o.since);
+      if (isFinite(t) && isFinite(floor) && t < floor) return false;
+    }
     const tk = vod.titleKey(title);
     if (!o.refreshExisting && tk && existingTitles.has(tk)) return false;
     const category = forceCat || catOf(v);
@@ -880,6 +890,8 @@ if (require.main === module) {
     probe: argVal('no-probe', false) ? false : true,
     dry: !!argVal('dry', false),
     sourcesFile: argVal('sources', '') || '',
+    /* 1.7.165：--since=2026-12-01 只收近期更新的片（增量模式） */
+    since: argVal('since', '') || '',
     /* 1.7.158f：一键扩容要快，这三个参数必须能从命令行调，不然只能改代码 */
     concurrency: Number(argVal('concurrency', DEFAULTS.concurrency)) || DEFAULTS.concurrency,
     probeTimeout: Number(argVal('probe-timeout', DEFAULTS.probeTimeout)) || DEFAULTS.probeTimeout,

@@ -2286,7 +2286,7 @@ function handleRequest(req, res) {
     || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
     || /^\/api\/pair\/(request|status)$/.test(u.pathname)   // 配对码：设备此时还没有口令
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
-    || /^\/api\/(search\/hot|search-live|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据（热词 / 新集更新 / 热补丁检查）+ 1.7.165 实时搜源，与 /vod-page.json 同源公开
+    || /^\/api\/(search\/hot|search-live|collections|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
   /* 只读诊断令牌只放行「写诊断」，别的 /api 一律不认 */
@@ -2672,6 +2672,48 @@ function handleRequest(req, res) {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
       res.end(json);
     })();
+    return;
+  }
+
+  /* 1.7.165 专题合集：不依赖人工编排，按片库现有字段现算四组（高分 / 近期上新 / 短剧 / 经典老片），
+     首页轮播位直接用。每组 8 部，带封面代理地址与线路数。 */
+  if (u.pathname === '/api/collections' && req.method === 'GET') {
+    let body;
+    try {
+      const all = vodLibrary.readAll().filter((x) => x.enabled !== false);
+      const host = String((req.headers && req.headers.host) || '') || ('127.0.0.1:' + PORT);
+      const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http');
+      const wrap = (r) => ({
+          id: r.id, title: r.title, year: (String(r.subtitle || '').match(/^(\d{4})/) || [])[1] || '',
+          rating: r.rating || 0, category: r.category || '',
+          cover: r.cover ? (proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover) + '&t=' + encodeURIComponent(String(r.title || ''))) : '',
+          srcCount: Array.isArray(r.urls) ? r.urls.length : 0,
+          /* 直接下发可播线路，前端点卡片不用再查一次库 */
+          sources: (Array.isArray(r.urls) ? r.urls : []).slice(0, 6).map((u, i) => ({ label: '线路' + (i + 1), url: u })),
+          note: r.note || ''
+        });
+      const byRating = all.filter((x) => Number(x.rating) >= 7.5).sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 8);
+      const weekAgo = Date.now() - 7 * 86400000;
+      const fresh = all.filter((x) => Number(x.addedAt) >= weekAgo).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 8);
+      const dshort = all.filter((x) => x.category === '短剧').sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 8);
+      const classic = all.filter((x) => {
+        const m = String(x.subtitle || '').match(/^(\d{4})/);
+        return m && Number(m[1]) > 1900 && Number(m[1]) < 2015;
+      }).sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 8);
+      const groups = [
+        { id: 'rating', title: '⭐ 高分必看', desc: '评分 7.5 以上', items: byRating.map(wrap) },
+        { id: 'fresh', title: '🔥 近期上新', desc: '最近 7 天入库', items: fresh.map(wrap) },
+        { id: 'short', title: '⚡ 短剧速看', desc: '一晚上能刷完', items: dshort.map(wrap) },
+        { id: 'classic', title: '📼 经典老片', desc: '2015 年前', items: classic.map(wrap) }
+      ].filter((g) => g.items.length >= 4);
+      body = { ok: true, generatedAt: new Date().toISOString(), groups: groups };
+    } catch (e) {
+      body = { ok: false, error: String((e && e.message) || e), groups: [] };
+    }
+    const json = JSON.stringify(body);
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Length': Buffer.byteLength(json) });
+    res.end(json);
     return;
   }
 

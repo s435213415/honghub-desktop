@@ -206,8 +206,68 @@
     window.khVodPageFetch = wrapped;
   }
 
-  /* ---------------- 4) 首页编辑精选 ---------------- */
-  var featBusy = false, featStamp = '';
+  /* ---------------- 4) 首页编辑精选 + 5) 专题合集 ----------------
+     首页每次渲染会把 #main 整块重画，所以不能只插一次：把接口结果缓存住，
+     一旦发现节点被重画掉就立刻用缓存补回，避免「刷新后消失」。
+     卡片里的 id 是中枢片库 id，不在本地 movies 里，点击要按行内 sources 直接起播。 */
+  var featBusy = false, featCache = null, featAt = 0;
+  var colBusy = false, colCache = null, colAt = 0;
+  var rowIndex = {};          /* id -> 片源行，专题/精选共用 */
+  function playRow(row) {
+    if (!row) return;
+    if (!row.sources || !row.sources.length) { try { toast('这条没有可用线路'); } catch (e) {} return; }
+    /* 多线路先用并发探测排个先后：谁先响应谁当主源，避免默认第一条卡住再等 2.5 秒换源 */
+    rankSources(row.sources.slice(0, 4), function (ranked) {
+      var list = ranked && ranked.length ? ranked : row.sources;
+      try {
+        openPlayer({
+          id: row.id, title: row.title, category: row.category || '',
+          year: row.year, rating: row.rating, cover: row.cover, note: row.note || '',
+          /* 播放内核会读 tags/cast/subtitle/eps，缺字段会在 render 时 join 到 undefined 直接抛错 */
+          tags: [], cast: '', subtitle: [row.year, row.category].filter(Boolean).join(' · '), eps: [],
+          format: 'm3u8', formatLabel: 'HLS 直链',
+          sources: list.map(function (s, i) { return { label: s.label || ('线路' + (i + 1)), url: s.url }; })
+        });
+      } catch (err) { try { toast('打不开这条线路：' + err.message); } catch (e2) {} }
+    });
+  }
+  /* 并发探测各线路首字节到达时间（no-cors：拿到不透明响应也算通），2 秒封顶 */
+  function rankSources(list, cb) {
+    var done = false, left = list.length, scored = [];
+    function finish() {
+      if (done) return;
+      done = true;
+      scored.sort(function (a, b) { return (a.ok === b.ok) ? a.ms - b.ms : (a.ok ? -1 : 1); });
+      cb(scored.map(function (x) { return x.s; }));
+    }
+    var t0 = Date.now();
+    list.forEach(function (s) {
+      var ctl = null, to = null;
+      var stop = function (ok) {
+        if (done) return;
+        scored.push({ s: s, ok: ok, ms: Date.now() - t0 });
+        if (--left <= 0) finish();
+      };
+      try { ctl = new AbortController(); to = setTimeout(function () { try { ctl.abort(); } catch (e) {} stop(false); }, 2000); } catch (e) { stop(false); return; }
+      fetch(s.url, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }).then(function () {
+        clearTimeout(to); stop(true);
+      }).catch(function () { clearTimeout(to); stop(false); });
+    });
+    setTimeout(finish, 2100);
+  }
+  function bindRowClick() {
+    if (bindRowClick._done) return;
+    bindRowClick._done = true;
+    document.addEventListener('click', function (e) {
+      var n = e.target && e.target.closest ? e.target.closest('#khFeatured .card, #khCollections .card') : null;
+      if (!n) return;
+      var id = n.getAttribute('data-id') || '';
+      if (!rowIndex[id]) return;
+      e.preventDefault();
+      e.stopPropagation();
+      playRow(rowIndex[id]);
+    }, true);
+  }
   function featuredHost() {
     try { if (!state || state.view !== 'home') return null; } catch (e) { return null; }
     var main = null;
@@ -215,35 +275,123 @@
     if (!main) main = $('#view') || document.querySelector('main');
     return main;
   }
+  /* 插到「高分榜单」之前；找不到就放到末尾，保证不会把首屏大图挤下去 */
+  function insertBlock(host, node, beforeWhat) {
+    try {
+      var anchor = null;
+      var heads = host.querySelectorAll('h1,h2,h3');
+      for (var i = 0; i < heads.length; i++) {
+        if (String(heads[i].textContent || '').indexOf('高分榜单') >= 0) { anchor = heads[i].closest('section') || heads[i].parentElement; break; }
+      }
+      if (anchor && anchor !== node) { anchor.parentNode.insertBefore(node, anchor); return true; }
+      if (beforeWhat) { beforeWhat.parentNode.insertBefore(node, beforeWhat.nextSibling); return true; }
+      host.appendChild(node);
+      return true;
+    } catch (e) { return false; }
+  }
+  function featNode(d) {
+    var box = el('div', '');
+    box.id = 'khFeatured';
+    box.style.cssText = 'margin:6px 0 18px';
+    var inner = '<div class="section-head"><h2>✨ 编辑精选</h2><span>按评分与上架时间自动挑 6 部</span></div><div class="cards">';
+    for (var i = 0; i < d.resources.length; i++) {
+      var r = d.resources[i];
+      /* /vod-page.json 的行没有 id，用标题哈希兜一个稳定 id，点击靠 rowIndex 反查 */
+      if (!r.id) {
+        var h = 0, tt = String(r.title || '');
+        for (var k = 0; k < tt.length; k++) h = (h * 31 + tt.charCodeAt(k)) % 100000000;
+        r.id = 'fx' + h;
+      }
+      if (!rowIndex[r.id]) {
+        rowIndex[r.id] = {
+          id: r.id, title: r.title, year: r.year, rating: r.rating, category: r.category,
+          cover: r.cover, note: r.note,
+          sources: (r.sources || (Array.isArray(r.urls) ? r.urls.map(function (u, k) { return { label: '线路' + (k + 1), url: u }; }) : []))
+        };
+      }
+      inner += '<div class="card" data-act="play" data-id="' + String(r.id).replace(/"/g, '') + '" role="button" tabindex="0">' +
+        '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+        '<div class="card-title">' + String(r.title || '').replace(/[<>]/g, '') + '</div>' +
+        '<div class="card-sub">' + String(r.year || '') + (r.rating ? ' · ' + r.rating + '分' : '') + '</div></div>';
+    }
+    box.innerHTML = inner + '</div>';
+    return box;
+  }
   function ensureFeatured() {
     var host = featuredHost();
     if (!host || featBusy) return;
-    var exist = document.getElementById('khFeatured');
-    if (exist) return;
+    if (document.getElementById('khFeatured')) return;
+    if (featCache && Date.now() - featAt < 300000) { insertBlock(host, featNode(featCache), document.getElementById('khCollections')); return; }
     featBusy = true;
     getJSON('/vod-page.json?sort=hot&limit=6&offset=0').then(function (d) {
       featBusy = false;
       if (!d || !d.ok || !Array.isArray(d.resources) || !d.resources.length) return;
-      if (document.getElementById('khFeatured')) return;
-      var stamp = String(d.generatedAt || d.v || '') + '|' + d.resources.map(function (r) { return r.id; }).join(',');
-      if (stamp === featStamp) return;
+      featCache = d; featAt = Date.now();
       var host2 = featuredHost();
-      if (!host2) return;
-      featStamp = stamp;
-      var box = el('div', '');
-      box.id = 'khFeatured';
-      box.style.cssText = 'margin:6px 0 18px';
-      var inner = '<div class="section-head"><h2>✨ 编辑精选</h2><span>按评分与上架时间自动挑 6 部</span></div><div class="cards">';
-      for (var i = 0; i < d.resources.length; i++) {
-        var r = d.resources[i];
-        inner += '<div class="card" data-act="play" data-id="' + String(r.id).replace(/"/g, '') + '" role="button" tabindex="0">' +
-          '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
-          '<div class="card-title">' + String(r.title || '').replace(/[<>]/g, '') + '</div>' +
-          '<div class="card-sub">' + String(r.year || '') + (r.rating ? ' · ' + r.rating + '分' : '') + '</div></div>';
-      }
-      box.innerHTML = inner + '</div>';
-      try { host2.insertBefore(box, host2.firstChild); } catch (e) {}
+      if (host2 && !document.getElementById('khFeatured')) insertBlock(host2, featNode(d), document.getElementById('khCollections'));
     }).catch(function () { featBusy = false; });
+  }
+
+  function cardHtml(r) {
+    if (r && r.id) rowIndex[r.id] = r;
+    return '<div class="card" data-act="play" data-id="' + String(r.id || '').replace(/"/g, '') + '" role="button" tabindex="0">' +
+      '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+      '<div class="card-title">' + String(r.title || '').replace(/[<>]/g, '') + '</div>' +
+      '<div class="card-sub">' + [r.year, (r.rating ? r.rating + '分' : ''), (r.srcCount ? r.srcCount + '线路' : '')].filter(Boolean).join(' · ') + '</div></div>';
+  }
+  function colNode(d) {
+    var box = el('div', '');
+    box.id = 'khCollections';
+    var inner = '';
+    for (var g = 0; g < d.groups.length; g++) {
+      var grp = d.groups[g];
+      inner += '<div class="section-head" style="margin-top:18px"><h2>' + grp.title + '</h2><span>' + (grp.desc || '') + '</span></div><div class="cards">';
+      for (var i = 0; i < grp.items.length; i++) inner += cardHtml(grp.items[i]);
+      inner += '</div>';
+    }
+    box.innerHTML = inner;
+    return box;
+  }
+  function ensureCollections() {
+    var host = featuredHost();
+    if (!host || colBusy) return;
+    if (document.getElementById('khCollections')) return;
+    if (colCache && Date.now() - colAt < 300000) { insertBlock(host, colNode(colCache), document.getElementById('khFeatured')); return; }
+    colBusy = true;
+    getJSON('/api/collections').then(function (d) {
+      colBusy = false;
+      if (!d || !d.ok || !Array.isArray(d.groups) || !d.groups.length) return;
+      colCache = d; colAt = Date.now();
+      var host2 = featuredHost();
+      if (host2 && !document.getElementById('khCollections')) insertBlock(host2, colNode(d), document.getElementById('khFeatured'));
+    }).catch(function () { colBusy = false; });
+  }
+
+  /* ---------------- 6) 精选「换一批」 ---------------- */
+  function bindSwap() {
+    var f = document.getElementById('khFeatured');
+    if (!f || f.getAttribute('data-swap') === '1') return;
+    f.setAttribute('data-swap', '1');
+    var head = f.querySelector('.section-head');
+    if (!head) return;
+    var btn = el('button', 'chip', '换一批');
+    btn.style.marginLeft = '10px';
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      var off = Math.floor(Math.random() * 120);
+      getJSON('/vod-page.json?sort=hot&limit=6&offset=' + off).then(function (d) {
+        if (!d || !d.ok || !Array.isArray(d.resources) || !d.resources.length) return;
+        var cards = f.querySelector('.cards');
+        if (!cards) return;
+        cards.innerHTML = d.resources.map(function (r) {
+          return '<div class="card" data-act="play" data-id="' + String(r.id).replace(/"/g, '') + '" role="button" tabindex="0">' +
+            '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+            '<div class="card-title">' + String(r.title || '').replace(/[<>]/g, '') + '</div>' +
+            '<div class="card-sub">' + String(r.year || '') + (r.rating ? ' · ' + r.rating + '分' : '') + '</div></div>';
+        }).join('');
+      });
+    });
+    head.appendChild(btn);
   }
 
   /* ---------------- 观察渲染结果，按视图补挂 ---------------- */
@@ -254,11 +402,14 @@
       try { bindPrefetch(); } catch (e) {}
       try { ensureLiveBox(); } catch (e) {}
       try { ensureFeatured(); } catch (e) {}
+      try { bindSwap(); } catch (e) {}
+      try { ensureCollections(); } catch (e) {}
     }, 260);
   }
   function start() {
     try { wrapVodFetch(); } catch (e) {}
     try { bindPrefetch(); } catch (e) {}
+    try { bindRowClick(); } catch (e) {}
     var root = null;
     try { root = window.els && els.main; } catch (e) {}
     if (!root) root = document.body;
