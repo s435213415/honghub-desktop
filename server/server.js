@@ -661,11 +661,35 @@ function cleanIssue(x) {
 }
 function cleanReport(r) {
   const s = r.summary || {};
+  /* 1.7.163：硬件画像 / 编解码能力 / 安全模式，随报告一起落库（都做白名单 + 长度收敛，
+     不接受任意嵌套对象，避免报告体积被撑爆）。老客户端不带这些字段时为 null。 */
+  const hwIn = (r.hw && typeof r.hw === 'object') ? r.hw : null;
+  const hw = hwIn ? {
+    cores: Number(hwIn.cores) || 0, memGB: Number(hwIn.memGB) || 0, dpr: Number(hwIn.dpr) || 0,
+    screen: clip(hwIn.screen, 16), platform: clip(hwIn.platform, 32), arch: clip(hwIn.arch, 16),
+    os: clip(hwIn.os, 32), brand: clip(hwIn.brand, 32), model: clip(hwIn.model, 48)
+  } : null;
+  let codec = null;
+  if (r.codec && typeof r.codec === 'object') {
+    codec = {};
+    let n = 0;
+    for (const k of Object.keys(r.codec)) {
+      if (n++ >= 12) break;
+      codec[String(k).slice(0, 16)] = clip(r.codec[k], 16);
+    }
+    if (!Object.keys(codec).length) codec = null;
+  }
+  const envIn = (r.env && typeof r.env === 'object') ? r.env : null;
+  const env = envIn ? {
+    gpuCompat: !!envIn.gpuCompat, softGpu: !!envIn.softGpu, dataWritable: envIn.dataWritable !== false,
+    port: Number(envIn.port) || 0, freeDiskMB: Number(envIn.freeDiskMB) || 0
+  } : null;
   return {
     id: crypto.createHash('sha1').update(clip(r.deviceId, 48) + '|' + clip(r.sentAt, 24)).digest('hex').slice(0, 16),
     deviceId: clip(r.deviceId, 48), version: clip(r.version, 20), device: clip(r.device, 140),
     edition: clip(r.edition, 8), customer: clip(r.customer, 40),
     sentAt: Number(r.sentAt) || Date.now(), receivedAt: Date.now(),
+    safeMode: !!r.safeMode, hw: hw, codec: codec, env: env,
     summary: {
       total: Number(s.total) || 0, day: Number(s.day) || 0, channels: Number(s.channels) || 0,
       platforms: Number(s.platforms) || 0, manifest: Number(s.manifest) || 0, good: Number(s.good) || 0, bad: Number(s.bad) || 0
@@ -1821,6 +1845,11 @@ const BOARD = [
   '<span class="note" id="upd"></span></div>',
   '<div class="cards" id="cards"></div>',
   '<h2>问题类别 Top</h2><div class="row" id="top"></div>',
+  /* 1.7.163：按设备查看 —— 客户说「我这台卡/崩」时，选设备就能看到它的硬件、编解码能力、是否进过安全模式。 */
+  '<h2>🖥️ 按设备查看（硬件 · 编解码 · 安全模式）</h2>',
+  '<div class="bar"><select id="devSel" onchange="load()" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:520px"><option value="">全部设备</option></select>',
+  '<button onclick="load()">⟳ 刷新</button><span class="note" id="devInfo"></span></div>',
+  '<div class="row" id="devList"></div>',
   '<h2>最近上报</h2><div class="row" id="list"></div>',
   '<h2>问题明细</h2><div class="row" id="detail"></div>',
   '<h2>⚙️ 自动化运行（定时更新 + 发布）</h2>',
@@ -1900,11 +1929,14 @@ const BOARD = [
   'setTimeout(osReport,1500);setInterval(osReport,600000);',
   'function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}',
   'function tm(t){try{return new Date(t).toLocaleString("zh-CN",{hour12:false})}catch(e){return "-"}}',
-  'function load(){fetch("/api/reports?limit=60",{cache:"no-store"}).then(r=>r.json()).then(d=>{',
+  'function load(){var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
   'var s=d.stats||{},c=document.getElementById("cards");',
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=(s.top||[]).map(x=>"<div class=item><div class=t>"+esc(x.kind)+" · "+x.n+" 次</div></div>").join("")||"<div class=empty>暂无数据</div>";',
-  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
+  'var dvs=d.devices||[];if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+x.version):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
+  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+esc(x.deviceId||"?")+(x.safeMode?" ⚠ 进过安全模式":"")+"</div><div class=m>"+esc(x.device||"")+" · v"+esc(x.version||"-")+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+" · "+esc(hw.platform||"")+" "+esc(hw.arch||"")+"</div><div class=m>编解码 "+esc(cdm)+" · 最近 "+tm(x.lastAt)+"</div></div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
+  'var di=document.getElementById("devInfo");if(di)di.textContent=dv?("已筛选 "+dv+" · "+d.reports.length+" 条"):("共 "+dvs.length+" 台设备 / "+d.total+" 条上报");',
+  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+(r.safeMode?" · ⚠安全模式":"")+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+((r.hw&&r.hw.cores)?(r.hw.cores+" 核 · "+(r.hw.memGB||"?")+"GB · "+esc(r.hw.screen||"")+" · "):"")+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
   'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));',
   // 1.7.126：问题明细按「类型 + 错误码」合并，2 小时内为主区、更早折叠，避免同一条 401 重复成几十张卡
   "var now=Date.now(),g={};all.forEach(function(x){var i=x.i,k=i.kind+'|'+(i.code||'');var o=g[k];if(!o){o=g[k]={kind:i.kind,code:i.code||'',n:0,dev:{},views:{},msg:i.msg||'',last:0,first:0};}o.n+=(i.n||1);o.dev[x.d.deviceId||'-']=1;if(i.view)o.views[i.view]=1;var t=i.ts||0;if(t>=o.last){o.last=t;if(i.msg)o.msg=i.msg;}if(!o.first||(t&&t<o.first))o.first=t;});",
@@ -2550,7 +2582,9 @@ function handleRequest(req, res) {
       arch: u.searchParams.get('arch') || '',
       version: u.searchParams.get('version') || '',
       appCode: u.searchParams.get('appCode') || '',
-      tier: u.searchParams.get('tier') || ''
+      tier: u.searchParams.get('tier') || '',
+      /* 1.7.163：灰度分桶按设备 ID 走；老客户端不带就是空串，bucket=0（等价全量命中），不会把存量机器挡在外面 */
+      deviceId: u.searchParams.get('deviceId') || ''
     };
     const reply = function (data) {
       cors(res);
@@ -2582,6 +2616,7 @@ function handleRequest(req, res) {
           const q = String(src.shareQuery || '').replace(/^\?/, '');
           httpGet(base + '/api/hotpatch/check?platform=' + encodeURIComponent(fp.platform) + '&arch=' + encodeURIComponent(fp.arch) +
             '&version=' + encodeURIComponent(fp.version) + '&appCode=' + encodeURIComponent(fp.appCode) + '&tier=' + encodeURIComponent(fp.tier) +
+            '&deviceId=' + encodeURIComponent(fp.deviceId || '') +
             (q ? '&' + q : ''),
             function (mb) {
               if (done) return;
@@ -2637,6 +2672,30 @@ function handleRequest(req, res) {
       try { p = raw ? JSON.parse(raw) : {}; } catch (e) { p = {}; }
       let r;
       try { r = hotpatch.deactivate(p.id || ''); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  /* 1.7.163 灰度调档：{id, pct:0-100}。0 = 立即止血（新设备不再命中），100 = 全量放开 */
+  if (u.pathname === '/api/hotpatch/rollout' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { p = {}; }
+      let r;
+      try { r = hotpatch.setRollout(p.id || '', p.pct); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  /* 1.7.163 一键回滚：停当前这条 + 恢复同条件的上一版（prevId） */
+  if (u.pathname === '/api/hotpatch/rollback' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { p = {}; }
+      let r;
+      try { r = hotpatch.rollback(p.id || ''); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
       send(res, r.ok ? 200 : 400, r);
     });
     return;
@@ -4805,7 +4864,32 @@ function handleRequest(req, res) {
 
   if (u.pathname === '/api/reports' && req.method === 'GET') {
     const limit = Math.min(200, Math.max(1, Number(u.searchParams.get('limit') || 60)));
-    send(res, 200, { ok: true, stats: stats(), reports: reports.slice(-limit).reverse() });
+    /* 1.7.163：支持按设备查看 —— ?deviceId=kh-xxx / ?safe=1 只看进过安全模式的机器 / ?days=N 近 N 天 */
+    const dev = String(u.searchParams.get('deviceId') || '').trim();
+    const onlySafe = u.searchParams.get('safe') === '1';
+    const days = Math.max(0, Math.min(365, Number(u.searchParams.get('days') || 0)));
+    let list = reports.slice();
+    if (dev) list = list.filter((x) => x.deviceId === dev || String(x.device || '').indexOf(dev) >= 0);
+    if (onlySafe) list = list.filter((x) => !!x.safeMode);
+    if (days > 0) { const t0 = Date.now() - days * 86400000; list = list.filter((x) => Number(x.receivedAt || 0) >= t0); }
+    /* 设备汇总：每台最后上报的版本 / 硬件 / 是否安全模式。客户报「我这台卡」时按 deviceId 一眼定位。 */
+    const byDev = new Map();
+    for (const x of reports) {
+      const k = x.deviceId || '?';
+      const cur = byDev.get(k);
+      const at = Number(x.receivedAt || 0);
+      if (!cur) {
+        byDev.set(k, { deviceId: k, device: x.device || '', version: x.version || '', lastAt: at, n: 1, safeMode: !!x.safeMode, hw: x.hw || null, codec: x.codec || null });
+      } else {
+        cur.n += 1;
+        if (at > cur.lastAt) {
+          cur.lastAt = at; cur.version = x.version || cur.version; cur.device = x.device || cur.device;
+          cur.safeMode = !!x.safeMode; cur.hw = x.hw || cur.hw; cur.codec = x.codec || cur.codec;
+        }
+      }
+    }
+    const devices = [...byDev.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, 120);
+    send(res, 200, { ok: true, stats: stats(), total: reports.length, filtered: list.length, devices, reports: list.slice(-limit).reverse() });
     return;
   }
 

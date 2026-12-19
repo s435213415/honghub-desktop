@@ -5051,6 +5051,14 @@ try {
       setTimeout(function(){ toast('本机配置偏低：若播放卡顿，可在设置里开启「兼容播放模式」'); }, 1800);
     }
   }catch(e){}
+  // 1.7.163 安全模式（看门狗自愈后重启进来的）：关动效 + 明确告知用户在兼容模式，避免被当成卡顿
+  try{
+    if(window.khSafeMode && window.khSafeMode.on){
+      document.documentElement.classList.add('kh-safe-mode');
+      window.KH_SAFE_MODE = true;
+      setTimeout(function(){ toast('已自动切到兼容模式（软渲染）：画面更稳，动效会关掉'); }, 1500);
+    }
+  }catch(e){}
   // 桌面环境兜底信息（GPU 兼容模式 / 数据目录可写 / 端口状态）：只读缓存进诊断报告
   try{ if(window.khEnvInfo) window.khEnvInfo.get().then(function(e){ window.KH_ENV_INFO = e; }).catch(function(){}); }catch(e){}
   // 本机崩溃 / 异常日志（#95）：主进程落盘，只读缓存进诊断报告

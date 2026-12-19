@@ -774,12 +774,45 @@ function issueRemoteSend(manual){
     if((dl.n || 0) + inc.length > ISSUE_DAILY_MAX) inc = inc.slice(0, ISSUE_DAILY_MAX - (dl.n || 0));
   }
   var st = srcHealthStat(), m = srcMeta(), at = Date.now();
+  /* 1.7.163：把「编解码能力 + 硬件画像 + 是否安全模式」一并带上，
+     这样面板侧不用再让客户手动截图问「你这台是什么机器」。字段都做长度收敛。 */
+  var _hw = (function(){
+    try{
+      var d = window.KH_DEVICE || {};
+      return {
+        cores: navigator.hardwareConcurrency || 0,
+        memGB: (navigator.deviceMemory || 0) || 0,
+        dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+        screen: (screen.width || 0) + 'x' + (screen.height || 0),
+        platform: String(navigator.platform || '').slice(0, 32),
+        arch: String(d.arch || d.cpuArch || '').slice(0, 16),
+        os: String(d.osName || d.os || '').slice(0, 32),
+        brand: String(d.brand || d.manufacturer || '').slice(0, 32),
+        model: String(d.model || '').slice(0, 48)
+      };
+    }catch(e){ return null; }
+  })();
+  var _codec = null;
+  try{
+    var _c = window.KH_CODEC_CAP
+      || (typeof window.khCodecCap === 'function' ? (function(){ try { return window.khCodecCap(); } catch(e){ return null; } })() : null)
+      || window.KH_CODEC || (window.KH_DEVICE && window.KH_DEVICE.codec) || null;
+    if(_c && typeof _c === 'object'){
+      _codec = {};
+      for(var _k in _c){ if(Object.prototype.hasOwnProperty.call(_c,_k)) _codec[String(_k).slice(0,16)] = String(_c[_k]).slice(0,16); }
+    }
+  }catch(e){ _codec = null; }
   var body = JSON.stringify({
     schema:1, app:'HongHubMovie', deviceId:issueDeviceId(),
     version:(window.KH_DEVICE && window.KH_DEVICE.appVersion) || '?',
     device:issueDevice(), sentAt:at,
     edition:String(window.KH_EDITION || ''),
     customer:String(window.KH_EDITION_CUSTOMER || ''),
+    safeMode:!!window.KH_SAFE_MODE,
+    hw:_hw, codec:_codec,
+    env:(function(){ try{ var e = window.KH_ENV_INFO || null; if(!e) return null;
+      return { gpuCompat:!!e.gpuCompat, softGpu:!!e.softGpu, dataWritable:e.dataWritable !== false,
+               port:e.port || 0, freeDiskMB:Number(e.diskFreeMB || 0) || 0 }; }catch(_e){ return null; } })(),
     summary:{total:issueTotalCount(), day:issueStats().day,
              channels:LIVE_CHANNELS.length, platforms:BUILTIN_SITES.length,
              manifest:m.v || 0, good:st.good, bad:st.bad},
@@ -3667,9 +3700,20 @@ function khHotpatchBoot(){
   try{ base = khVodHubBase(); }catch(e){}
   if(!base) return;
   var fp = khHotFingerprint();
+  var did = '';
+  try{ did = issueDeviceId(); }catch(e){}
   var qs = 'platform=' + encodeURIComponent(fp.platform) + '&arch=' + encodeURIComponent(fp.arch) +
-    '&version=' + encodeURIComponent(fp.version) + '&appCode=' + fp.appCode + '&tier=' + encodeURIComponent(fp.tier);
+    '&version=' + encodeURIComponent(fp.version) + '&appCode=' + fp.appCode + '&tier=' + encodeURIComponent(fp.tier) +
+    '&deviceId=' + encodeURIComponent(did);
   fetch(base + '/api/hotpatch/check?' + qs, { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+    /* 1.7.163 灰度：这台机器暂时不在灰度范围内 —— 只记一条日志，不重试、不提示用户 */
+    if(d && d.ok && !d.patch && d.held === 'rollout'){
+      if(!khHotpatchBoot._heldLogged){
+        khHotpatchBoot._heldLogged = true;
+        try{ console.log('[热补丁] 灰度未命中 ' + d.heldId + '（' + d.rollout + '% · 本机桶 ' + d.bucket + '），等放开后再取'); }catch(e){}
+      }
+      return;
+    }
     if(!d || !d.ok || !d.patch || !Array.isArray(d.patch.files) || !d.patch.files.length) return;
     var p = d.patch;
     if(KH_HOTPATCH.applied === p.id) return;

@@ -54,6 +54,13 @@ contextBridge.exposeInMainWorld('khStartupState', {
   get: () => ipcRenderer.invoke('kh:startup-state')
 });
 
+/* 1.7.163 安全模式（看门狗）：主进程判定渲染进程连崩后会自动以安全模式重启，
+   此时硬件加速已关闭。页面据此降级（关掉高开销动效 / 提示当前为兼容模式）。
+   纯网页 / HAP 环境下 window.khSafeMode 为 undefined。 */
+contextBridge.exposeInMainWorld('khSafeMode', {
+  on: process.env.KH_SAFE_MODE === '1' || process.argv.indexOf('--kh-safe-mode') >= 0
+});
+
 /* 外部播放器（#109）：用本机 VLC / mpv 或系统默认播放器打开片源直链。
    纯网页 / HAP 环境下 window.khExternal 为 undefined，前端隐藏入口。 */
 contextBridge.exposeInMainWorld('khExternal', {

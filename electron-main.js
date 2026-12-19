@@ -90,6 +90,28 @@ if (KH_DISABLE_GPU) {
   console.log('[兼容] 已按本机开关关闭硬件加速（软渲染模式）');
 }
 
+/* 1.7.163 崩溃看门狗 ----------------------------------------------------
+   以前渲染进程崩溃只在内存里重载 3 次，重载完就停在那张「请关闭重开」的提示页，
+   客户不会看、也不会来找你。现在把崩溃计数落盘（跨进程重启也记得）：
+   · 10 分钟内同一台机器连崩 2 次 → 自动置「安全模式」并重启自己；
+   · 安全模式启动时强制关闭硬件加速（软渲染），页面侧同时降级；
+   · 安全模式下再连崩 3 次才停下，避免无限重启；
+   · 启动后 90 秒无崩溃 → 清空计数并退出安全模式。
+   必须在 app ready 之前判定，因为 disableHardwareAcceleration 早调才生效。 */
+const KH_CRASH_FILE = (function () {
+  try { return path.join(app.getPath('userData'), 'crash-guard.json'); } catch (e) { return ''; }
+})();
+const khCrashGuard = require('./lib/crash-guard');
+function khCrashRead() { return khCrashGuard.read(KH_CRASH_FILE); }
+function khCrashWrite(o) { return khCrashGuard.write(KH_CRASH_FILE, o); }
+const KH_CRASH_STATE = khCrashRead();
+const KH_SAFE_MODE = process.argv.indexOf('--kh-safe-mode') >= 0 || !!KH_CRASH_STATE.safeMode;
+if (KH_SAFE_MODE) {
+  try { app.disableHardwareAcceleration(); } catch (e) { /* 忽略 */ }
+  try { process.env.KH_SAFE_MODE = '1'; } catch (e) {}   /* 传给 preload / 页面做降级 */
+  console.log('[看门狗] 安全模式启动：已关闭硬件加速（软渲染），崩溃计数 ' + (KH_CRASH_STATE.count || 0));
+}
+
 /* Windows 应用身份（AUMID）：必须与 package.json build.appId 一致。
    作用：通知（Toast）归属与图标、任务栏分组、跳转列表、固定到开始菜单后的身份识别，
    全部按 AUMID 去匹配注册的快捷方式。不设置时通知会变成匿名来源、图标可能空白或归错分组。
@@ -2339,6 +2361,9 @@ function createWindow() {
   });
 
   let failed = 0;
+  /* 1.7.163：crashReloads 以前是隐式全局，这里显式声明；khCrashOkTimer 用于「稳定 90 秒清计数」 */
+  let crashReloads = 0;
+  let khCrashOkTimer = null;
   waitForServer(() => {
     if (mainWin) mainWin.loadURL('http://127.0.0.1:' + HUB_PORT + startPath());
   });
@@ -2375,6 +2400,20 @@ function createWindow() {
   // 加载成功后复位失败计数与崩溃计数，后续偶发失败仍能重试
   mainWin.webContents.on('did-finish-load', () => {
     failed = 0; crashReloads = 0; injectDevBackButton(mainWin);
+    /* 1.7.163 看门狗复位：页面稳定跑满 90 秒没有崩溃，就清空计数并退出安全模式，
+       下次正常带硬件加速启动；避免一次偶发崩溃把客户机永久钉在软渲染上。 */
+    try {
+      clearTimeout(khCrashOkTimer);
+      khCrashOkTimer = setTimeout(() => {
+        try {
+          if (mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isCrashed()) {
+            khCrashWrite(khCrashGuard.healthy(Date.now()));
+            if (KH_SAFE_MODE) console.log('[看门狗] 安全模式下稳定运行 90 秒，已标记可退出安全模式');
+          }
+        } catch (e) {}
+      }, 90000);
+      if (typeof khCrashOkTimer.unref === 'function') khCrashOkTimer.unref();
+    } catch (e) {}
     /* 1.7.147：免安装自覆盖的启动自检标记。更新替换器要看到这个文件才认定「新版本真的起来了」，
        否则 90 秒后自动回滚到备份。写在页面加载完成之后，进程活着但界面白屏不算成功。 */
     try {
@@ -2442,6 +2481,35 @@ function createWindow() {
     try { diagLog.onRendererGone(details); } catch (err) {}
     reportCrash('render-process-gone', details && details.reason);
     if (quitting) return;
+    /* 1.7.163 看门狗：先落盘计数，再决定「重载」还是「安全模式重启」 */
+    let guard = null;
+    try {
+      guard = khCrashGuard.bump(khCrashRead(), Date.now(), 'render-process-gone', (details && details.reason) || '');
+      khCrashWrite(guard);
+    } catch (err) { guard = null; }
+
+    /* 安全模式都没救回来：连崩到上限就停手，别让客户机器一直闪 */
+    if (KH_SAFE_MODE && khCrashGuard.shouldGiveUp(guard)) {
+      console.error('[看门狗] 安全模式下仍连崩，停止自动恢复');
+      try { reportCrash('safe-mode-giveup', 'count=' + guard.count); } catch (err) {}
+      try {
+        mainWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
+          '<body style="font-family:system-ui;padding:40px;color:#333;background:#fff">' +
+          '<h2>已连续崩溃，自动恢复已停止</h2>' +
+          '<p>已在软渲染（安全模式）下仍无法稳定运行，多半是显卡驱动或系统组件问题。</p>' +
+          '<p>请重启电脑后再打开；仍不行就点「设置 → 复制诊断报告」发给开发者，报告里已带崩溃时间线。</p></body>'));
+      } catch (err) {}
+      return;
+    }
+
+    /* 已判定进安全模式（且本次不是安全模式进程）→ 直接重启自己，不带硬件加速再试一次 */
+    if (guard && guard.safeMode && !KH_SAFE_MODE) {
+      console.error('[看门狗] 10 分钟内连崩 ' + guard.count + ' 次，切安全模式重启');
+      quitting = true;
+      setTimeout(() => { try { app.relaunch(); } catch (err) {} try { app.exit(0); } catch (err) {} }, 600);
+      return;
+    }
+
     if (crashReloads >= 3) {
       console.error('[窗口] 连续崩溃 ' + crashReloads + ' 次，已停止自动恢复');
       try {

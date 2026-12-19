@@ -63,6 +63,23 @@ function verifyItem(it) {
   } catch (e) { return { ok: false, reason: String((e && e.message) || e) }; }
 }
 
+/* 1.7.163 灰度：rollout 只留在服务端做闸门，不进签名载荷。
+   好处是「先发 5%，观察半小时再放到 100%」不用重新签名换 id，客户端拿到的还是同一条补丁；
+   坏处是灰度比例可被改库的人随意调（但补丁内容仍必须验签，改不了代码本身）。 */
+function clampPct(v) {
+  const n = Math.round(Number(v));
+  if (!isFinite(n)) return 100;
+  return Math.max(0, Math.min(100, n));
+}
+/* 按设备 ID + 补丁 ID 做稳定分桶：同一台机器对同一补丁永远落在同一个桶里，
+   不会出现「刷新一下突然命中/突然不命中」，也便于按设备排查。 */
+function bucketOf(deviceId, id) {
+  const d = String(deviceId || '').trim();
+  if (!d) return 0;
+  const h = crypto.createHash('sha256').update(d + '|' + String(id || '')).digest();
+  return h.readUInt32BE(0) % 100;
+}
+
 function load() {
   try {
     const o = JSON.parse(fs.readFileSync(FILE, 'utf8'));
@@ -136,10 +153,16 @@ function publish(body) {
     files.push({ path: path.basename(rel), sha256: sha256(buf), size: buf.length });
   }
   const o = load();
+  /* 灰度发布要能「回滚到上一版」：同适用条件下的上一条生效补丁记成 prevId，
+     停用当前这条时可直接把上一条重新放开，不用手工重发。 */
+  const tkey = JSON.stringify(normTargets(cleanTargets));
+  const prev = o.patches.find((p) => p && p.active !== false && JSON.stringify(normTargets(p.targets || {})) === tkey);
   const item = {
     id, version, targets: cleanTargets, files,
     note: String(body.note || '').slice(0, 200),
     active: body.active !== false,
+    rollout: clampPct(body.rollout == null ? 100 : body.rollout),
+    prevId: prev ? prev.id : '',
     createdAt: new Date().toISOString()
   };
   /* 没私钥就不发未签名补丁：宁可发布失败，也不给客户机留一条可被注入的通道 */
@@ -181,6 +204,41 @@ function deactivate(id) {
   return { ok: true, patch: hit };
 }
 
+/* 调灰度比例：0 = 全停（等价止血），100 = 全量，中间按设备 ID 稳定分桶 */
+function setRollout(id, pct) {
+  const o = load();
+  id = safeId(id);
+  let hit = null;
+  o.patches.forEach((p) => {
+    if (p.id === id) { p.rollout = clampPct(pct); p.rolloutAt = new Date().toISOString(); hit = p; }
+  });
+  if (!hit) return { ok: false, error: '没有这个补丁：' + id };
+  save(o);
+  return { ok: true, patch: { id: hit.id, rollout: hit.rollout, active: hit.active !== false } };
+}
+
+/* 一键回滚：停掉当前这条，并把上一版（prevId）重新放开。
+   已装过当前补丁的机器下次启动会回到上一版；没上一版就回到包内原版。 */
+function rollback(id) {
+  const o = load();
+  id = safeId(id);
+  const cur = o.patches.find((p) => p.id === id);
+  if (!cur) return { ok: false, error: '没有这个补丁：' + id };
+  cur.active = false;
+  cur.deactivatedAt = new Date().toISOString();
+  cur.rollbackAt = new Date().toISOString();
+  let restored = null;
+  if (cur.prevId) {
+    const prev = o.patches.find((p) => p.id === cur.prevId);
+    if (prev) {
+      const v = verifyItem(prev);
+      if (v.ok) { prev.active = true; prev.rolloutAt = new Date().toISOString(); restored = prev.id; }
+    }
+  }
+  save(o);
+  return { ok: true, rolledBack: cur.id, restored, note: restored ? ('已回滚到 ' + restored) : '已停用，无上一版可退，客户端下次启动回包内原版' };
+}
+
 function matchTarget(t, fp) {
   if (!t || typeof t !== 'object') return true;
   const plat = String(fp.platform || '').toLowerCase();
@@ -202,23 +260,33 @@ function matchTarget(t, fp) {
   return true;
 }
 
-/* 设备带指纹查询：返回最匹配的一个 active 补丁（多匹配取最新发布） */
+/* 设备带指纹查询：按条件匹配 + 灰度分桶，返回最匹配的一个 active 补丁（多匹配取最新发布）
+   fp = { platform, arch, tier, version, appCode, deviceId }
+   灰度未命中时返回 patch:null + held:'rollout'，客户端据此只记一条日志、不重试。 */
 function check(fp) {
   fp = fp || {};
   const o = load();
-  const hit = o.patches.find((p) => p && p.active !== false && matchTarget(p.targets, fp));
-  if (!hit) return { ok: true, patch: null };
-  /* 未签名或签名损坏的补丁一律不下发（老数据/手工改库都走这里被挡掉） */
-  if (!hit.sig) return { ok: true, patch: null, skipped: 'unsigned', skippedId: hit.id };
-  return {
-    ok: true,
-    patch: {
-      id: hit.id, version: hit.version, note: hit.note || '', targets: normTargets(hit.targets || {}),
-      createdAt: hit.createdAt,
-      sig: hit.sig, sigPayload: hit.sigPayload || canonPayload(hit), sigAlg: hit.sigAlg || 'RSA-SHA256',
-      files: hit.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size, url: '/hotpatch/' + hit.id + '/' + f.path }))
-    }
-  };
+  const cands = o.patches.filter((p) => p && p.active !== false && matchTarget(p.targets, fp));
+  if (!cands.length) return { ok: true, patch: null };
+  let held = null;
+  for (const hit of cands) {
+    /* 未签名或签名损坏的补丁一律不下发（老数据/手工改库都走这里被挡掉） */
+    if (!hit.sig) continue;
+    const pct = clampPct(hit.rollout == null ? 100 : hit.rollout);
+    const b = bucketOf(fp.deviceId, hit.id);
+    if (pct < 100 && b >= pct) { held = { id: hit.id, rollout: pct, bucket: b }; continue; }
+    return {
+      ok: true,
+      patch: {
+        id: hit.id, version: hit.version, note: hit.note || '', targets: normTargets(hit.targets || {}),
+        createdAt: hit.createdAt, rollout: pct,
+        sig: hit.sig, sigPayload: hit.sigPayload || canonPayload(hit), sigAlg: hit.sigAlg || 'RSA-SHA256',
+        files: hit.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size, url: '/hotpatch/' + hit.id + '/' + f.path }))
+      }
+    };
+  }
+  if (held) return { ok: true, patch: null, held: 'rollout', heldId: held.id, rollout: held.rollout, bucket: held.bucket };
+  return { ok: true, patch: null, skipped: 'unsigned' };
 }
 
 /* 取补丁文件内容（只认 patches.json 里登记过的 id + 文件名，防目录穿越） */
@@ -232,4 +300,4 @@ function readFile(id, name) {
   try { return { buf: fs.readFileSync(full), ext: path.extname(name).toLowerCase() }; } catch (e) { return null; }
 }
 
-module.exports = { publish, list, deactivate, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };
+module.exports = { publish, list, deactivate, setRollout, rollback, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, bucketOf, privPath, pubPath, DIR, FILE };
