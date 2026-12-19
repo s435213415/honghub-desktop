@@ -46,7 +46,7 @@ async function refreshFollowed(opt) {
   const titles = (Array.isArray(o.titles) && o.titles.length)
     ? Array.from(new Set(o.titles.map((t) => String(t || '').trim()).filter(Boolean)))
     : followedTitles();
-  const report = { ok: true, at: new Date().toISOString(), followed: titles.length, checked: 0, updated: [], skipped: [], errors: [] };
+  const report = { ok: true, at: new Date().toISOString(), followed: titles.length, checked: 0, updated: [], skipped: [], errors: [], capped: [], lineupd: [] };
   if (!titles.length) { report.note = '还没有任何设备的追剧订阅'; return report; }
   let vodLibrary, collector;
   try { vodLibrary = require('./vod-library'); collector = require('./vod-collect'); } catch (e) {
@@ -81,7 +81,31 @@ async function refreshFollowed(opt) {
       const d = await collector.fetchDetail(api, src.vid, o.timeout || 12000);
       const eps = (d && Array.isArray(d.eps)) ? d.eps : [];
       const oldN = Array.isArray(item.eps) && item.eps.length > 1 ? item.eps.length : 1;
-      if (eps.length <= oldN) { report.skipped.push({ title, why: '分集没变多（现有 ' + oldN + '，详情 ' + eps.length + '）' }); return; }
+      /* 1.7.164：这三种情况以前一律记成「分集没变多」，追更看起来永远是 updated 0：
+         ① 站点把 play_url 截在 300 集（金牌调解/Running Man 实测都是 300），再查也不会多；
+         ② 集数没变但末集名字变了 —— 站点换了新集/换了线路，客户点了播不了（这才是真更新）；
+         ③ 集数变少 —— 站点清了旧集，属于异常，单独计数便于发现。 */
+      const STATION_CAP = Number(o.stationCap) || 300;
+      if (eps.length >= STATION_CAP && eps.length <= oldN) {
+        report.capped.push({ title, n: oldN });
+        report.skipped.push({ title, why: '站点已到 ' + STATION_CAP + ' 集上限（现有 ' + oldN + '）' });
+        return;
+      }
+      if (eps.length <= oldN) {
+        /* 集数没涨：比对末集标题，变了就是换了新集/换了线路，要刷新地址 */
+        const lastOld = (Array.isArray(item.eps) && item.eps.length) ? String(item.eps[item.eps.length - 1].name || '') : '';
+        const lastNew = eps.length ? String(eps[eps.length - 1].name || '') : '';
+        if (lastOld && lastNew && lastOld !== lastNew) {
+          const upd = Object.assign({}, item, { urls: eps[0].urls.slice(0, 3), eps: eps.slice(0), note: item.note });
+          if (!upd.eps || upd.eps.length <= 1) delete upd.eps;
+          const rr = await queueAddMany([upd]);
+          report.lineupd.push({ title, from: lastOld, to: lastNew });
+          report.updated.push({ title, from: oldN, to: eps.length, why: '末集变化（' + lastOld + ' → ' + lastNew + '）', added: rr.added, updated: rr.updated });
+          return;
+        }
+        report.skipped.push({ title, why: '分集没变多（现有 ' + oldN + '，详情 ' + eps.length + '）' });
+        return;
+      }
       const updated = Object.assign({}, item, {
         urls: eps[0].urls.slice(0, 3),
         eps: eps,

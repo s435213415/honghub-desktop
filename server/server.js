@@ -2856,6 +2856,25 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 1.7.164：片库体检 —— 逐条真实探活，出死链清单。外发前必须在客户机等效网络下跑一遍。 */
+  if (u.pathname === '/api/vod/health' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, require('./vod-health').status())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/health/run' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      const mod = require('./vod-health');
+      if (mod.status().running) { send(res, 409, { ok: false, error: '体检正在跑' }); return; }
+      send(res, 202, { ok: true, started: true });
+      Promise.resolve(mod.run({ limit: o.limit, concurrency: o.concurrency, timeout: o.timeout, remove: !!o.remove }))
+        .catch(function () {});
+    });
+    return;
+  }
+
   if (u.pathname === '/api/vod/auto-collect/run' && req.method === 'POST') {
     const mod = require('./vod-auto-collect');
     if (mod.status().running) { send(res, 409, { ok: false, error: '自动扩容正在运行' }); return; }

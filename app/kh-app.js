@@ -370,6 +370,16 @@ els.main.addEventListener('keydown', function(e){
     khAdminOpsRun('collect');
   } else if(act === 'ops-backfill'){
     khAdminOpsRun('backfill');
+  } else if(act === 'ops-health'){
+    /* 1.7.164：片库体检。全库逐条探活，出死链清单；不自动剔除，先看报告再决定。 */
+    toast('片库体检开始（全库真实探活，别关窗口）…');
+    khFetch('/api/vod/health/run', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ concurrency: 20 }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok) toast('没启动：' + ((d && d.error) || '未知原因'));
+        else setTimeout(khAdminOpsRefresh, 2000);
+      })
+      .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
   } else if(act === 'ops-sites'){
     khAdminOpsRefresh();
     toast('正在重新读取站点状态…');
@@ -2974,9 +2984,11 @@ function khAdminOpsPanel(){
       '<button class="qbtn" data-act="ops-refill">立即追更</button>' +
       '<button class="qbtn" data-act="ops-collect">立即扩容片库</button>' +
       '<button class="qbtn" data-act="ops-backfill">补全分集</button>' +
+      '<button class="qbtn" data-act="ops-health">🩺 片库体检（查死链）</button>' +
     '</div>' +
     '<p class="platnote">追更＝回源站查已有剧的新集（每 15 分钟一批）。扩容＝从采集站拉新片（默认 03:30）。' +
-    '补全分集＝只补「标称集数多于实际分集」的条目，不动封面。<br>三者都在客户端本地跑，不依赖开发端，这里只是把状态和补跑入口暴露出来。</p>' +
+    '补全分集＝只补「标称集数多于实际分集」的条目，不动封面。<br>片库体检＝逐条真实探活、列死链清单，' +
+    '<b>外发客户版前必须跑一遍</b>（20 路并发，约 4000 部 3-6 分钟）。<br>三者都在客户端本地跑，不依赖开发端，这里只是把状态和补跑入口暴露出来。</p>' +
     '</div>' +
     '<div class="sitebox"><h3>采集站健康度 <span class="pill" id="khOpsSiteSum">—</span></h3>' +
     '<div id="khOpsSites"><p class="platnote">正在读取站点状态…</p></div>' +
@@ -2990,8 +3002,8 @@ function khAdminOpsRefresh(){
   var box = document.getElementById('khOpsBody');
   if(!box) return;
   var J = function(u){ return khFetch(u, {cache:'no-store'}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
-  Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status')]).then(function(a){
-    var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {};
+  Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status'), J('/api/vod/health')]).then(function(a){
+    var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {}, hl = a[3] || {};
     function fmt(ts){ if(!ts) return '—'; try{ return new Date(ts).toLocaleString('zh-CN'); }catch(e){ return String(ts); } }
     function ago(ts){
       if(!ts) return '从未';
@@ -3009,7 +3021,8 @@ function khAdminOpsRefresh(){
           (rf.running ? ' · <b style="color:#7ee0a0">正在跑</b>' : '') +
           ' · 每 ' + Math.round(Number(rf.intervalMs || 900000) / 60000) + ' 分钟一批 ' + (rf.batch || 500) + ' 部' +
           '<br>上次 ' + ago(rf.lastAt) + '：查了 ' + (rf.lastChecked || 0) + ' 部，更新 ' + (rf.lastUpdated || 0) + ' 部' +
-          ' · 全库进度 ' + (rf.cursor || 0) + ' / ' + (rf.total || 0) + '<br>' +
+          ' · 全库进度 ' + (rf.cursor || 0) + ' / ' + (rf.total || 0) +
+          ((rf.capped || rf.lineupd) ? ('（已满上限 ' + (rf.capped || 0) + ' · 末集/线路变化 ' + (rf.lineupd || 0) + '）') : '') + '<br>' +
         '新增片库：<b>' + (ac.enabled ? '开启' : '关闭') + '</b>' +
           ' · 每天 ' + String(ac.hour).padStart(2, '0') + ':' + String(ac.minute).padStart(2, '0') +
           ' · 上次 ' + ago(ac.lastRunAt) + '，入库 ' + (ac.lastPicked || 0) + ' 部' +
@@ -3017,7 +3030,10 @@ function khAdminOpsRefresh(){
           '<br>下次定时：' + fmt(ac.nextAt) + '<br>' +
         '补全分集：' + (bf.running ? '<b style="color:#7ee0a0">正在跑</b>' : (bf.exit === 0 ? '上次成功' : (bf.exit === null || bf.exit === undefined ? '未跑过' : '<b style="color:#ff8a8a">上次 exit ' + bf.exit + '</b>'))) +
           (bf.at ? ' · ' + ago(bf.at) : '') +
-          (bf.msg ? '<br><span style="opacity:.8">' + esc(String(bf.msg).slice(0, 160)) + '</span>' : '') +
+          (bf.msg ? '<br><span style="opacity:.8">' + esc(String(bf.msg).slice(0, 160)) + '</span>' : '') + '<br>' +
+        '片库体检：' + (hl.running ? '<b style="color:#7ee0a0">正在跑</b>' : (hl.at ? ('上次 ' + ago(hl.at)) : '从未跑过')) +
+          (hl.at ? (' · 抽检 ' + (hl.total || 0) + ' 部 · 死链 ' + (hl.dead || 0) + ' 部（' + (hl.deadRate || 0) + '%）· 耗时 ' + Math.round((hl.tookMs || 0) / 1000) + 's') : '') +
+          (hl.at ? '<br><span style="opacity:.75">死链清单：server/data/片库体检报告.txt</span>' : '') +
       '</div>';
   }).catch(function(){
     box.innerHTML = '<p class="platnote">读取失败（中枢连不上）。</p>';
@@ -5793,7 +5809,11 @@ function khDiagRun(){
       });
       try{ v.src = st.url; v.load(); }catch(e){ fin(false, '设置 src 失败'); }
     }
-    timer = setTimeout(function(){ fin(false, '超时 12 秒'); }, 12000);
+    /* 1.7.164：HLS 清单+首个分片要过代理（/api/hlsp）再解析，12 秒对慢源偏紧；
+       分片流给 20 秒，直链（mp4/webm）保持 12 秒 —— 直链慢就是真慢，没必要等。 */
+    var isHlsStream = st.id === 'hls_h264' || /\.m3u8(\?|#|$)/i.test(String(st.url || ''));
+    var limitMs = isHlsStream ? 20000 : 12000;
+    timer = setTimeout(function(){ fin(false, '超时 ' + Math.round(limitMs / 1000) + ' 秒'); }, limitMs);
     if(isHls && window.KaihongHls && typeof window.KaihongHls.ensure === 'function'){
       window.KaihongHls.ensure(function(ready){
         if(finished) return;

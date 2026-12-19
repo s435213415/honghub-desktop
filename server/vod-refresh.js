@@ -25,6 +25,8 @@ const REPORT = path.join(DATA, 'vod-refresh-report.json');
    batch 500、间隔 15 分钟 → 日更剧最坏等待从 3.6 小时降到 15 分钟；
    每轮请求量 500 部（原 400/30 分钟），采集站总压力基本持平。 */
 const DEFAULTS = { batch: 500, intervalMs: 15 * 60 * 1000 };
+/* 站点 play_url 的硬上限：到 300 集的条目不再进热集合（1.7.164） */
+const STATION_CAP = 300;
 
 let running = false;
 let lastRun = { at: null, ok: null, picked: null, updated: 0, error: null };
@@ -52,7 +54,11 @@ function collectSplit() {
     if (!t || seen[t]) continue;
     if (!autoFollow.parseNote(x.note)) continue;
     seen[t] = 1;
-    if (/更新至|更新到/.test(String(x.subtitle || ''))) hot.push(t);
+    /* 1.7.164：站点把 play_url 截在 300 集的条目，再刷也不会涨（实测金牌调解/Running Man 都是 300）。
+       把它们从「热集合」踢到冷集合，热集合留给真还在涨的连载剧 —— 否则每 15 分钟都被这几百条占满额度，
+       追更看起来永远 updated 0。 */
+    const epsN = Array.isArray(x.eps) ? x.eps.length : 1;
+    if (/更新至|更新到/.test(String(x.subtitle || '')) && epsN < STATION_CAP) hot.push(t);
     else cold.push(t);
   }
   return { hot: hot, cold: cold, total: hot.length + cold.length };
@@ -93,7 +99,7 @@ async function runOnce(reason) {
       return Object.assign({ ok: true, picked: 0, note: '本轮没有可刷新的条目' }, lastRun);
     }
     const autoFollow = require('./auto-follow');
-    const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000 });
+    const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000, stationCap: STATION_CAP });
     const updated = Array.isArray(rep.updated) ? rep.updated.length : 0;
     const nextHot = split.hot.length ? (hotCursor + hotPick.length) % split.hot.length : 0;
     const nextCursor = split.cold.length ? (cursor + coldTake) % split.cold.length : 0;
@@ -103,14 +109,15 @@ async function runOnce(reason) {
       hotPicked: hotPick.length, coldPicked: coldPick.length, batch: picked.length,
       at: new Date().toISOString(), tookMs: Date.now() - t0,
       updated: updated, checked: rep.checked || 0,
+      capped: (rep.capped || []).length, lineupd: (rep.lineupd || []).length,
       lastUpdated: (rep.updated || []).slice(0, 20)
     };
     writeState(state);
     try { fs.writeFileSync(REPORT, JSON.stringify(Object.assign({ reason: reason || '定时' }, state, { skippedSample: (rep.skipped || []).slice(0, 10), errors: (rep.errors || []).slice(0, 10) }), null, 2) + '\n', 'utf8'); } catch (e) {}
     /* 1.7.158c：原来 lastRun 只带 at/ok/picked/updated/error，接口里 checked 与
        tookMs 一直是空的，看板只能猜这轮跑了多久。补齐这两个字段。 */
-    lastRun = { at: state.at, ok: true, picked: picked.length, checked: state.checked, updated: updated, tookMs: state.tookMs, error: null };
-    console.log('[片库增量] ' + (reason || '定时') + ' 完成：本轮 ' + picked.length + ' 部（连载 ' + hotPick.length + ' + 完结 ' + coldPick.length + '），补新集 ' + updated + ' 部，游标 ' + nextCursor + '/' + split.cold.length + '，' + state.tookMs + 'ms');
+    lastRun = { at: state.at, ok: true, picked: picked.length, checked: state.checked, updated: updated, tookMs: state.tookMs, error: null, capped: state.capped, lineupd: state.lineupd };
+    console.log('[片库增量] ' + (reason || '定时') + ' 完成：本轮 ' + picked.length + ' 部（连载 ' + hotPick.length + ' + 完结 ' + coldPick.length + '），补新集 ' + updated + ' 部（其中末集/线路变化 ' + (rep.lineupd || []).length + '）· 站点满上限 ' + (rep.capped || []).length + ' 部，游标 ' + nextCursor + '/' + split.cold.length + '，' + state.tookMs + 'ms');
     return Object.assign({ ok: true }, lastRun, { cursor: nextCursor, total: split.total, hotTotal: split.hot.length });
   } catch (e) {
     const msg = String((e && e.message) || e);

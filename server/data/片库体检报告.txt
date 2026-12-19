@@ -1,0 +1,16 @@
+鸿汇影 · 片库体检报告
+时间：2026/12/19 17:37:12
+抽检 20 部 · 可播 9 · 死链 11 · 死链率 55% · 耗时 26s
+（仅体检，未改动片库）
+
+1. [综艺] 第三调解室 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202508/03/688f781f60f07bbb453f8071/633bgb/index.m3u8
+2. [综艺] 你好星期六 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202606/17/6a32835183ea92c0f6c0df2f/fg9800/index.m3u8
+3. [综艺] 欢乐集结号 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202503/20/67d1be371284bc32e09a8a88/9208a5/index.m3u8
+4. [动画] 仙逆 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202504/08/67d34d7c7d3b5136eef7f114/g6926f/index.m3u8
+5. [综艺] 京城美食地图 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202511/09/690fa6c2735c28bb2d4fb18a/e5a7c1/index.m3u8
+6. [综艺] 认识的哥哥 · 子清单不可用：The operation was aborted due to timeout · https://vod.feifei-kan.com/20221115/3386_fdc011cd/index.m3u8
+7. [综艺] Running Man · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play9.com/20260822/48701_971b4cd5/index.m3u8
+8. [综艺] 普法剧场 · The operation was aborted due to timeout · https://vip.ffzy-play9.com/20260721/45130_20ded8fd/index.m3u8
+9. [综艺] 台湾第一等 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.feifei-kan.com/20221107/2402_ff0d05e1/index.m3u8
+10. [综艺] 饥饿游戏 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.feifei-kan.com/20221107/2398_7403fd7c/index.m3u8
+11. [综艺] 金牌调解2024 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play2.com/20240623/61017_520a83b8/index.m3u8
