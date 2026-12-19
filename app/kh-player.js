@@ -46,7 +46,8 @@ function khMarkBadSrc(url){
 function khRankSources(list){
   if(!list || list.length < 2) return list;
   var low = !!state.compatMode;
-  var wrap = list.map(function(s, i){ return { s:s, i:i, br:khEstBitrate(s), bad:khIsBadSrc(s && s.url) ? 1 : 0 }; });
+  var wrap = list.map(function(s, i){ return { s:s, i:i, br:khEstBitrate(s), bad:khIsBadSrc(s && s.url) ? 1 : 0, sp:khSpeedGet(s && s.url) }; });
+  function spRank(v){ return v === null ? 2 : (!isFinite(v) ? 3 : 1); }   // 1=实测可用 2=没测过 3=超时判死
   wrap.sort(function(a, b){
     if(a.bad !== b.bad) return a.bad - b.bad;                       // 本机拉黑的排最后
     if(low && a.br !== b.br){                                       // 低配：低码率优先，未知排后
@@ -54,9 +55,64 @@ function khRankSources(list){
       if(!b.br) return -1;
       return a.br - b.br;
     }
+    /* 1.7.165 换源测速（借鉴 LibreTV）：有实测结果的排前，超时的沉底；
+       两个都有实测时按响应时间升序，没有实测的保持清单原序。 */
+    var ra = spRank(a.sp), rb = spRank(b.sp);
+    if(ra !== rb) return ra - rb;
+    if(ra === 1 && Math.abs(a.sp - b.sp) > 60) return a.sp - b.sp;
     return a.i - b.i;                                              // 其余保持清单原序
   });
   return wrap.map(function(x){ return x.s; });
+}
+/* ---------------- 1.7.165：片源测速缓存 ----------------
+   换源一直只按清单顺序走，经常「连换三路全是死的」。这里用 no-cors 取首包时间
+   （跨域量不到 body，但够排序），2.5 秒没回应就判死，结果缓存 30 分钟。
+   只在打开影片时后台跑，不拖慢首播；下一轮换源/下次打开就按实测速度排。 */
+var KH_SPEED_KEY = 'kh_srcspeed';
+function khSpeedMap(){
+  try{ var o = getStore(KH_SPEED_KEY, {}); return (o && typeof o === 'object') ? o : {}; }catch(e){ return {}; }
+}
+function khSpeedGet(url){
+  if(!url) return null;
+  var r = khSpeedMap()[url];
+  if(!r || !isFinite(r.t) || (Date.now() - r.at) > 30 * 60 * 1000) return null;
+  return r.t;
+}
+function khSpeedSet(url, t){
+  try{
+    var m = khSpeedMap();
+    m[url] = { t: Math.round(t), at: Date.now() };
+    var keys = Object.keys(m);
+    if(keys.length > 200){
+      keys.sort(function(a, b){ return (m[a].at || 0) - (m[b].at || 0); });
+      for(var i = 0; i < keys.length - 200; i++) delete m[keys[i]];
+    }
+    setStore(KH_SPEED_KEY, m);
+  }catch(e){}
+}
+function khProbeOne(url){
+  return new Promise(function(resolve){
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    var ctl = null, timer = null;
+    function finish(ms){ try{ clearTimeout(timer); }catch(e){} khSpeedSet(url, ms); resolve({ url:url, ms:ms }); }
+    try{ ctl = new AbortController(); }catch(e){ ctl = null; }
+    timer = setTimeout(function(){ try{ ctl && ctl.abort(); }catch(e){} finish(Infinity); }, 2500);
+    try{
+      fetch(url, { method:'GET', mode:'no-cors', cache:'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function(){ finish(((window.performance && performance.now) ? performance.now() : Date.now()) - t0); })
+        .catch(function(){ finish(Infinity); });
+    }catch(e){ finish(Infinity); }
+  });
+}
+function khProbeSources(list, done){
+  var urls = (list || []).map(function(s){ return s && s.url; }).filter(function(u){ return u && khSpeedGet(u) === null; });
+  if(!urls.length){ if(done) done([]); return; }
+  var i = 0, out = [];
+  (function step(){
+    if(i >= urls.length){ if(done) done(out); return; }
+    var batch = urls.slice(i, i + 3); i += 3;
+    Promise.all(batch.map(khProbeOne)).then(function(rs){ out = out.concat(rs); step(); });
+  })();
 }
 function customMovie(url){
   return {
@@ -412,11 +468,25 @@ function renderSrcBar(){
   var srcs = currentSources(state.movie);
   var html = '<span class="src-label" id="srcLabel">片源加载中…</span>';
   for(var i=0;i<srcs.length;i++){
+    var _sp = khSpeedGet(srcs[i] && srcs[i].url);
+    var _spTxt = (_sp === null) ? '' : (!isFinite(_sp) ? ' · 超时' : ' · ' + Math.round(_sp) + 'ms');
     html += '<button class="src-btn ' + (i===state.srcIndex?'on':'') + (state.failedSrc[i]?' failed':'') +
-            '" data-act="src" data-index="' + i + '">' + esc(srcs[i].label) +
-            (srcs[i].local ? ' · 备用' : '') + '</button>';
+            '" data-act="src" data-index="' + i + '"' + (_spTxt ? ' title="实测首包 ' + esc(String(Math.round(_sp))) + 'ms"' : '') + '>' + esc(srcs[i].label) +
+            (srcs[i].local ? ' · 备用' : '') + _spTxt + '</button>';
   }
   els.srcBar.innerHTML = html;
+  /* 1.7.165：打开影片时后台给每路测速（不阻塞首播）；测完只在「还没真正播起来」时重排，
+     避免播放中改顺序导致高亮与实际线路错位。 */
+  if(state._probeFor !== state.movie.id && state.movie && !state.movie.live){
+    state._probeFor = state.movie.id;
+    var _mid = state.movie.id;
+    khProbeSources(srcs, function(){
+      if(!state.movie || state.movie.id !== _mid) return;
+      var playing = els.video && (els.video.currentTime > 1.5);
+      if(playing) return;
+      renderSrcBar();
+    });
+  }
 }
 function loadSource(index, keepPos){
   if(!state.movie) return;

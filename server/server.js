@@ -2595,7 +2595,24 @@ function handleRequest(req, res) {
     const reply = function (data) {
       cors(res);
       const b = JSON.stringify(data);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(b) });
+      /* 1.7.165：把「这次为什么拿到/没拿到补丁」写进响应头，现场 curl -I 就能看清，
+         不用再翻中枢日志。格式：offer=<补丁id>@<灰度百分比>% / held=rollout(<pct>%,bucket=<n>) / none */
+      let offer = 'none';
+      try {
+        if (data && data.patch) {
+          offer = 'offer=' + String(data.patch.id || '?') + '@' + Number(data.patch.rollout == null ? 100 : data.patch.rollout) + '%';
+        } else if (data && data.held === 'rollout') {
+          offer = 'held=rollout(' + Number(data.rollout == null ? 0 : data.rollout) + '%,bucket=' + Number(data.bucket == null ? 0 : data.bucket) + ')';
+        } else if (data && data.held) {
+          offer = 'held=' + String(data.held);
+        }
+      } catch (e) { offer = 'none'; }
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Length': Buffer.byteLength(b),
+        'X-KH-Patch-Offer': offer
+      });
       res.end(b);
     };
     let data;

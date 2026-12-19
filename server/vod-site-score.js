@@ -118,23 +118,41 @@ function rank(sites) {
   });
 }
 
-/* 采集前过滤：status=off 的站默认跳过；但过了冷却期（默认 6 小时）会放出来复检一次，
-   复检成功自动回 on，失败继续 off 并重新计时 —— 否则下线的站永远没机会恢复。 */
+/* 采集前过滤：status=off 的站默认跳过；过了冷却期会放出来复检一次，
+   复检成功自动回 on，失败继续 off 并重新计时 —— 否则下线的站永远没机会恢复。
+
+   1.7.165 阶梯冷却（借鉴 LibreTV 的源健康度阶梯）：以前所有站统一 6 小时，
+   结果「偶尔抽风」的站和「已经死透」的站一样被反复放出来浪费采集时间。
+   现在按连续失败台阶拉长：30 分钟 → 2 小时 → 8 小时 → 24 小时封顶。
+   台阶 = 当前 failStreak 超过下线阈值多少级。 */
+const OFF_COOLDOWN_TIERS_MIN = [30, 120, 480, 1440];
 const OFF_COOLDOWN_MS = (function () {
   const m = Number(process.env.KH_SITE_OFF_COOLDOWN_MIN);
-  return (isFinite(m) && m > 0 ? m : 360) * 60 * 1000;
+  return (isFinite(m) && m > 0 ? m : OFF_COOLDOWN_TIERS_MIN[0]) * 60 * 1000;
 })();
+
+function cooldownMsOf(rec) {
+  const streak = Number((rec && rec.failStreak) || 0);
+  let level = Math.max(0, streak - OFF_STREAK);      /* 刚下线=0 级；再多失败一级就拉长一档 */
+  if (level >= OFF_COOLDOWN_TIERS_MIN.length) level = OFF_COOLDOWN_TIERS_MIN.length - 1;
+  const base = OFF_COOLDOWN_TIERS_MIN[level];
+  /* 环境变量只覆盖第一档，其余按倍数放大，保持阶梯形状 */
+  if (OFF_COOLDOWN_MS !== OFF_COOLDOWN_TIERS_MIN[0] * 60 * 1000) {
+    return OFF_COOLDOWN_MS * Math.pow(4, level);
+  }
+  return base * 60 * 1000;
+}
 
 function retryAtOf(rec) {
   if (!rec || rec.status !== 'off') return null;
   const t = Date.parse(rec.lastAt || '');
-  return isFinite(t) ? new Date(t + OFF_COOLDOWN_MS).toISOString() : new Date(0).toISOString();
+  return isFinite(t) ? new Date(t + cooldownMsOf(rec)).toISOString() : new Date(0).toISOString();
 }
 
 function isDueForRetry(rec, now) {
   if (!rec || rec.status !== 'off') return false;
   const t = Date.parse(rec.lastAt || '');
-  return !isFinite(t) || ((now || Date.now()) - t) >= OFF_COOLDOWN_MS;
+  return !isFinite(t) || ((now || Date.now()) - t) >= cooldownMsOf(rec);
 }
 
 function filterActive(sites, now) {
@@ -175,6 +193,7 @@ function snapshot() {
       score: scoreOf(r), okRuns: r.okRuns || 0, runs: (r.runs || []).length,
       failStreak: r.failStreak || 0, lastAt: r.lastAt, lastWhy: r.lastWhy || '',
       retryAt: retryAtOf(r),
+      coolMin: Math.round(cooldownMsOf(r) / 60000),
       lastGot: (r.runs && r.runs.length) ? r.runs[r.runs.length - 1].got : null
     };
   }).sort(function (a, b) { return b.score - a.score; });
@@ -182,4 +201,4 @@ function snapshot() {
     total: list.length, off: list.filter(function (x) { return x.status === 'off'; }).length, sites: list };
 }
 
-module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, completenessOf, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS };
+module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, completenessOf, cooldownMsOf, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS, OFF_COOLDOWN_TIERS_MIN };
