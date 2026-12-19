@@ -2692,8 +2692,8 @@ if(MOVIES.length){
       '<button class="qbtn" id="khBootRefresh">⟳ 重新自检</button>' +
       '<button class="qbtn" id="khBootCopy">📋 复制自检结果</button>' +
       /* 软渲染开关只对 Windows 桌面版有意义（写 soft-gpu.flag），开鸿端隐藏，免留死键 */
-      (function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })()
-        ? '' : '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>' +
+      ((function(){ try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; } })()
+        ? '' : '<button class="qbtn" id="khSoftGpu">🖥 软渲染兼容模式</button>') +
       '</div>' +
       /* 1.7.158：平台裁剪。开鸿商店版上写着「Windows 已保护你的电脑」「soft-gpu.flag 软渲染」纯属误导，
          客户会照着找蓝色窗口。ArkWeb/OpenHarmony/Kaihong UA 视为设备端，只保留设备端真正用得到的说明。 */

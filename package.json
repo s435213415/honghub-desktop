@@ -18,7 +18,7 @@
     "test": "node scripts/test/run-all.js",
     "test:vod": "node scripts/test/vod-probe-test.js && node scripts/test/vod-guard-test.js",
     "test:play": "node scripts/test/play-loop-test.js",
-    "gate": "node scripts/test/run-all.js && node scripts/check-static.js && node scripts/check-alert-evidence.js && node scripts/version.js --check",
+    "gate": "node scripts/test/run-all.js && node scripts/check-static.js && node scripts/check-alert-evidence.js && node scripts/check-settings-blocks.js && node scripts/version.js --check",
     "verify:identity": "node scripts/verify-identity.js",
     "verify:identity:json": "node scripts/verify-identity.js --json",
     "purity": "node scripts/check-client-purity.js",
