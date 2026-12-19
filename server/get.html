@@ -34,6 +34,9 @@
   footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:var(--mut);font-size:12.5px;
          display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
   .empty{opacity:.45}
+  .wx{margin:0 0 26px;padding:13px 16px;border-radius:10px;background:#1c1710;border:1px solid #4a3a1d;
+      color:#f0d9a8;font-size:13.5px;line-height:1.65}
+  .wx span{color:#a8946e;font-size:12.5px}
 </style>
 </head>
 <body>
@@ -41,10 +44,15 @@
   <div class="brand"><div class="logo">鸿</div><h1>鸿汇影</h1></div>
   <p class="sub">桌面端自带完整片库，装好即用；开鸿设备端联网后自动同步。</p>
 
+  <div class="wx" id="wx-tip">
+    在微信里点下载没反应？点右上角「···」→「在浏览器打开」，再点下面的按钮。<br>
+    <span>安装包较大（Win 版约 107 MB），建议连 Wi-Fi。</span>
+  </div>
+
   <div class="grid">
     <div class="card">
       <h2>Windows 安装版</h2>
-      <p class="note">推荐大多数人。双击安装，装完在桌面直接打开。</p>
+      <p class="note">推荐大多数人。<b>内置 3691 部影视资源</b>，装完不联网也能看；双击安装，桌面直接打开。</p>
       <a class="btn" id="b-setup" href="#">下载安装包</a>
       <div class="meta" id="m-setup"></div>
     </div>

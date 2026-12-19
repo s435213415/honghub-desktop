@@ -5354,6 +5354,9 @@ function khDevicePayload(){
     apiVersion: d.apiVersion || ((window.__KH_OS && Number(window.__KH_OS.sdkApiVersion)) || null),
     ua: navigator.userAgent || '', marketName: d.marketName || '', abi: d.abi || nativeAbi || '',
     tier: d.tier || '', arch: p.arch, mem: p.mem, memTier: p.memTier,
+    /* 1.7.161：核数进上报。分档只看 mem/memTier 时，同为 4GB 的 2 核与 8 核机型
+       会被并成一档，没法解释「同样的档位为什么有的机器解码卡」。 */
+    cores: Number(p.cores) || (navigator.hardwareConcurrency || 0),
     apiReal: (window.__KH_OS && Number(window.__KH_OS.sdkApiVersion)) || null,
     osBuild: (window.__KH_OS && (window.__KH_OS.displayVersion || window.__KH_OS.osBuild)) || '',
     appCode: KH_APP_CODE,

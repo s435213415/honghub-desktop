@@ -4934,6 +4934,9 @@ function handleRequest(req, res) {
       || pick('', /Setup.*\.exe$/i, /开发端/i);
     const zipName = pick(ver ? ('鸿汇影免安装 ' + ver + '.zip') : '', /^鸿汇影免安装 .*\.zip$/i, /开发端/i)
       || pick('', /免安装.*\.zip$/i, /开发端/i);
+    /* 1.7.160：HAP 只挂 dev 版（HongHubMovie.hap），store 版不外发。
+       另外 /download/ 只服务 dist/client 目录，dist 根下的 hap 会 404，
+       所以这里挑名字之后要能把文件交付出去才行。 */
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
     const payload = {
       version: ver,
