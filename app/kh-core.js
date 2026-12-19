@@ -1356,7 +1356,7 @@ function poster(m, kw){
       cover +
       (Number(rating || 0) > 0 ? '<div class="badge">★ ' + Number(rating).toFixed(1) + '</div>' : '<div class="badge" style="opacity:.55">未评分</div>') +
       (fav ? '<div class="badge badge-fav" title="已收藏">★ 收藏</div>' : '') +
-  (movieAllDead(m) ? '<div class="badge" style="left:auto;right:8px;background:#7A2323" title="本机探测：全部线路连不上">⚠ 线路不可用</div>' : '') +
+  (typeof movieAllDead === 'function' && movieAllDead(m) ? '<div class="badge" style="left:auto;right:8px;background:#7A2323" title="本机探测：全部线路连不上">⚠ 线路不可用</div>' : '') +
       epBadge + '<div class="play-badge">▶</div>' +
       '<div class="ptitle">' + highlight(esc(m.title), kw) + '</div>' +
       ((m.subtitle && String(m.subtitle) !== String(m.title)) ? '<div class="psub">' + esc(m.subtitle) + '</div>' : '') +

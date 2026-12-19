@@ -759,27 +759,47 @@ html.kh-safe-mode *,html.kh-safe-mode *::before,html.kh-safe-mode *::after{trans
 <div class="ctx-menu" id="khCtxMenu"></div>
 <div id="diag" data-state="idle" data-cards="0" data-sites="0" data-live="0" data-hls="" data-source="" data-ready="0" data-render="0" data-boot="0" data-error="0" data-rate="1" data-volume="1" data-muted="0" data-watchdog="0" data-livemode="live"></div>
 
-<script src="kh-hap-bridge.js"></script>
-<script src="kh-p2.js"></script>
-<script src="kh-pref.js"></script>
-<script src="kh-remote.js"></script>
-<script src="kh-qr.js"></script>
-<script src="kh-theme.js"></script>
-<script src="kh-family.js"></script>
-<script src="kh-meta.js"></script>
-<script src="kh-guard.js"></script>
-<script src="kh-hant.js"></script>
-<script src="kh-tv.js"></script>
-<script src="kh-account.js"></script>
- <script src="kh-backup.js"></script>
-<script src="kh-config.js"></script>
-<script src="kh-core.js"></script>
-<script src="kh-src.js"></script>
-<script src="kh-admin.js"></script>
-<script src="kh-player.js"></script>
-<script src="kh-app.js"></script>
-<script src="kh-extras.js"></script>
-<script src="kh-onboard.js"></script>
-<script src="kh-win-guide.js"></script>
+<script defer src="kh-hap-bridge.js"></script>
+<script defer src="kh-p2.js"></script>
+<script defer src="kh-pref.js"></script>
+<script defer src="kh-remote.js"></script>
+<script defer src="kh-qr.js"></script>
+<script defer src="kh-theme.js"></script>
+<script defer src="kh-family.js"></script>
+<script defer src="kh-meta.js"></script>
+<script defer src="kh-guard.js"></script>
+<script defer src="kh-hant.js"></script>
+<script defer src="kh-tv.js"></script>
+<script defer src="kh-account.js"></script>
+ <script defer src="kh-backup.js"></script>
+<script defer src="kh-config.js"></script>
+<script defer src="kh-core.js"></script>
+<script defer src="kh-src.js"></script>
+<script defer src="kh-admin.js"></script>
+<script defer src="kh-player.js"></script>
+<script defer src="kh-app.js"></script>
+<script defer src="kh-onboard.js"></script>
+<!-- 1.7.165 首屏优化：非首屏模块（扩展/Windows 指引）在 load 之后按序注入，缩短首屏阻塞 -->
+<script>
+(function(){
+  var q = ["kh-extras.js","kh-win-guide.js"];
+  var i = 0;
+  function next(){
+    if (i >= q.length) { try{ window.dispatchEvent(new Event('kh:lazy-ready')); }catch(e){} return; }
+    var s = document.createElement('script');
+    s.src = q[i++];
+    s.async = false;
+    s.onload = next;
+    s.onerror = next;
+    document.body.appendChild(s);
+  }
+  function boot(){
+    if ('requestIdleCallback' in window) requestIdleCallback(next, {timeout: 1200});
+    else setTimeout(next, 60);
+  }
+  if (document.readyState === 'complete') boot();
+  else window.addEventListener('load', boot, {once:true});
+})();
+</script>
 </body>
 </html>
