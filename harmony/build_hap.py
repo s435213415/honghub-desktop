@@ -7,9 +7,10 @@ HongHub HAP（深开鸿 KaihongOS / OpenHarmony）构建脚本
 
   1) 把前端整体拷入 entry/src/main/resources/rawfile/www/（该目录是生成物，别手改，改 app/ 或本脚本）
   2) 中和桌面专属开关（KH_DESKTOP），注入 HAP 专属适配（KH_HARMONY）
-  3) 自动写入「桌面中枢（hub）」网络地址：默认取本机局域网 IP:8787，
-     也可用环境变量 KH_HUB 指定（如 KH_HUB=http://192.168.1.50:8787）。
-     这样 HAP 装到深开鸿设备后默认就能连上桌面端，无需手动填地址。
+  3) 自动写入「桌面中枢（hub）」候选地址：构建机局域网 IP + 公网兜底 + 本机回环，
+     设备启动时逐个探测，命中即用，装完不用手动填地址（1.7.161）。
+     也可用环境变量 KH_HUB 指定首选地址（如 KH_HUB=http://192.168.1.50:8787），
+     用 KH_HUB_PUBLIC 换掉公网兜底域名。
   4) 让 /api/* 自动走中枢；内置免代码「中枢地址」面板可随时改；
      深开鸿端因此成为桌面端的随身客户端（看片 + 远程看板 + 触发自愈/自治）。
 
@@ -83,13 +84,57 @@ def lan_ips():
     return ips
 
 
+# 公网兜底中枢（Tailscale Funnel）。设备不在同一局域网、或中枢机换了网络时，
+# 仍能从这里拉到实时片单。要换域名，构建时设 KH_HUB_PUBLIC 覆盖。
+PUBLIC_FALLBACK = 'https://desktop-cc04793.tailfd4f80.ts.net'
+
+
+def _usable_lan_ip(ip):
+    """排除设备上必然连不通的虚拟网卡，免得探测白等超时：
+    Tailscale CGNAT(100.64/10)、链路本地(169.254)、VirtualBox 宿主(192.168.56/99)、Docker(172.17/18)。"""
+    if not re.match(r'^\d{1,3}(\.\d{1,3}){3}$', ip or ''):
+        return False
+    if ip.startswith('169.254.'):
+        return False
+    if ip.startswith('192.168.56.') or ip.startswith('192.168.99.'):
+        return False
+    if ip.startswith('172.17.') or ip.startswith('172.18.'):
+        return False
+    try:
+        o = [int(x) for x in ip.split('.')]
+    except Exception:
+        return False
+    if o[0] == 100 and 64 <= o[1] <= 127:
+        return False          # Tailscale CGNAT
+    return True
+
+
 def hub_candidates():
     """生成供深开鸿端启动时并行探测的地址列表（注入为 JS 数组字面量）。
 
-    只探本机回环的 8787 / 8788 / 8890（端口占用顺延）。不再枚举构建机的
-    局域网网卡——那些地址在开鸿设备上无意义。KH_HUB 显式指定时排在最前。
+    1.7.161 起按「命中概率」排序，探测是串行的、命中即停：
+      1) 构建机局域网 IP —— 设备与 PC 同 WiFi 时最快，通常 200ms 内命中；
+      2) 公网兜底（Tailscale Funnel）—— 不同网段 / PC 换了网络也能连；
+      3) 本机回环 8787/8788/8890 —— 仅 hdc 反向转发场景。
+    KH_HUB 显式指定时排最前。
     """
-    out = ['http://127.0.0.1:%d' % p for p in (8787, 8788, 8890)]
+    out = []
+    # 出口 IP 一定来自真实网卡（连接默认路由时取到的源地址），排最前，通常 200ms 命中
+    primary = lan_ip()
+    if _usable_lan_ip(primary):
+        out.append('http://%s:8787' % primary)
+    for ip in lan_ips():
+        if _usable_lan_ip(ip):
+            u = 'http://%s:8787' % ip
+            if u not in out:
+                out.append(u)
+    pub = (os.environ.get('KH_HUB_PUBLIC') or PUBLIC_FALLBACK).strip().rstrip('/')
+    if pub and pub not in out:
+        out.append(pub)
+    for p in (8787, 8788, 8890):
+        u = 'http://127.0.0.1:%d' % p
+        if u not in out:
+            out.append(u)
     env = (os.environ.get('KH_HUB') or '').strip().rstrip('/')
     if env and env not in out:
         out.insert(0, env)

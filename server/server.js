@@ -515,6 +515,15 @@ function cors(res) {
   /* 开鸿 ArkWeb：fetch 带 cache:'no-store' 时预检会多要一个名为 cache 的请求头，
      不放行就整条请求被 CORS 拦成 Failed to fetch（设备上表现为口令验证永远失败）。 */
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-KH-Token, X-KH-Fix-Token, X-KH-Access-Token, X-KH-Diag-Key, cache, Cache-Control, Pragma');
+  /* Chromium 私有网络访问（Private Network Access）：页面在回环/本地空间（设备上的资源页 Origin 为 null）
+     去请求局域网地址（192.168.x / 10.x）时，预检会带 Access-Control-Request-Private-Network: true，
+     服务端不回这个头，浏览器直接把请求拦成 Failed to fetch —— 表现为「局域网中枢明明通着，
+     设备却找不到，只能走公网」。只对明确要求的预检回，不额外放宽。 */
+  try {
+    if (String(res.req.headers['access-control-request-private-network'] || '') === 'true') {
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
+  } catch (e) {}
   res.setHeader('Access-Control-Max-Age', '86400');
   if (ok) res.setHeader('Access-Control-Allow-Origin', isAppLocal ? 'null' : origin);
 }
@@ -525,6 +534,49 @@ function send(res, code, obj) {
   res.end(body);
 }
 function clip(v, n) { return String(v === undefined || v === null ? '' : v).slice(0, n); }
+
+/* 内置片库快照（1.7.161）：裁剪成与 HAP 包内 seed 完全同格式，供设备在线自更新。
+   9 MB 原始库每次都解析太贵（约 200ms），按「文件 + mtime + size」缓存，
+   采集/追更改了库文件后自动失效重建。 */
+let _vodSeedCache = { key: '', text: null, gz: null, tag: '', count: 0 };
+function vodSeedPayload() {
+  const cands = [path.join(__dirname, 'data', 'vod.jsonl'), path.join(__dirname, 'seed', 'vod.jsonl')];
+  let src = '', st = null;
+  for (const f of cands) {
+    try { const s = fs.statSync(f); if (s.size > 0) { src = f; st = s; break; } } catch (e) {}
+  }
+  if (!src) return null;
+  const key = src + '|' + st.mtimeMs + '|' + st.size;
+  if (_vodSeedCache.key === key) return _vodSeedCache;
+  let lines = [];
+  try { lines = fs.readFileSync(src, 'utf8').split(/\r?\n/); } catch (e) { return null; }
+  const out = [];
+  for (const ln of lines) {
+    const t = ln.trim();
+    if (!t) continue;
+    let r = null;
+    try { r = JSON.parse(t); } catch (e) { continue; }
+    if (!r || r.enabled === false || !r.title) continue;
+    const u = (typeof r.urls === 'string' && r.urls)
+      ? r.urls
+      : (Array.isArray(r.urls) ? r.urls[0] : (r.url || ''));
+    if (!u) continue;
+    out.push(JSON.stringify({
+      id: r.id || '', title: r.title, category: r.category || '',
+      subtitle: r.subtitle || '', urls: u, format: r.format || '',
+      cover: r.cover || '', rating: r.rating, addedAt: r.addedAt
+    }));
+  }
+  const text = Buffer.from(out.join('\n') + '\n', 'utf8');
+  _vodSeedCache = {
+    key: key,
+    text: text,
+    gz: zlib.gzipSync(text, { level: 6 }),
+    tag: crypto.createHash('sha256').update(text).digest('hex').slice(0, 16),
+    count: out.length
+  };
+  return _vodSeedCache;
+}
 
 /* 开发端子页面（维护决策 / 功能追踪 / 开关台 / 站点管理）统一注入返回条。
    这些页从主看板右下角入口点进来，原本只能靠浏览器后退返回，容易被困住。 */
@@ -2181,7 +2233,7 @@ function handleRequest(req, res) {
      运维页 /diag-view、设备台账 /api/diag/stats、发布与审计一律不对外；
      你要远程看，就带上 diagKey 或访问口令，两者都不给就按不存在处理。 */
   if (_funnel) {
-    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|favicon\.ico|get|remote-manifest\.json)$/.test(u.pathname)
+    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|vod-seed\.jsonl|favicon\.ico|get|remote-manifest\.json)$/.test(u.pathname)
       || /^\/download\//.test(u.pathname)
       || /^\/vod-files\//.test(u.pathname)   /* 1.7.155 自有公版片源直链：支持 Range，设备端与公网都能播 */
       || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
@@ -2447,6 +2499,36 @@ function handleRequest(req, res) {
         sendImg(buf, type);
       } catch (e) { markFail(); sendPlaceholder(); }
     })();
+    return;
+  }
+
+  /* 1.7.161 内置片库在线更新：设备里的出厂种子库（www/seed/vod.jsonl）是打包快照，
+     新片永远进不来。这里按 HAP 同格式（一行一部、只留渲染与播放要的字段）下发最新片单，
+     设备拉下来覆盖本地缓存即可自更新 —— 不需要中枢地址、不需要口令，公网也能取。
+     数据源优先取运行时库（含最新采集），没有才回退出厂种子库。结果按 mtime+size 缓存。 */
+  if ((u.pathname === '/vod-seed.jsonl' || u.pathname === '/vod-seed.json') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const pack = vodSeedPayload();
+    if (!pack) { send(res, 404, { ok: false, error: 'seed unavailable' }); return; }
+    cors(res);
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && inm.indexOf(pack.tag) >= 0) {
+      res.writeHead(304, { ETag: '"' + pack.tag + '"', 'Cache-Control': 'public, max-age=600' });
+      res.end();
+      return;
+    }
+    const useGz = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || '')) && pack.gz.length < pack.text.length;
+    const body = useGz ? pack.gz : pack.text;
+    const h = {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Content-Length': body.length,
+      'ETag': '"' + pack.tag + '"',
+      'Cache-Control': 'public, max-age=600',
+      'Vary': 'Accept-Encoding',
+      'X-KH-Seed-Count': String(pack.count)
+    };
+    if (useGz) h['Content-Encoding'] = 'gzip';
+    res.writeHead(200, h);
+    res.end(req.method === 'HEAD' ? undefined : body);
     return;
   }
 

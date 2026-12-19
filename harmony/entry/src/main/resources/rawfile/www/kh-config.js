@@ -1032,19 +1032,56 @@ function khLoadItemEps(m, cb){
    片库不再整套塞进 localStorage：分类/搜索/「加载更多」都直接向中枢要一页（/vod-page.json），
    库多大都能一页页翻到头，设备端只留当前页；拉不到（离线）时页面自动退回本机缓存的老逻辑。 */
 var KH_LIB_LIMIT = 120;
-var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null };
-var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0 };
+var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null, local: false, retryAt: 0 };
+var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, local: false, retryAt: 0 };
 var KH_LIB_BYID = {};   /* 当页条目登记表：findMovie 找不到本地缓存时来这里找，播放/选集才拿得到 */
 function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }catch(e){ return false; } }
 /* 1.7.161 内置片库：HAP 里带 www/seed/vod.jsonl（出厂种子库），
    中枢连不上时照样能翻分类、能搜、能播；能连中枢就优先用中枢（更全、更新）。
    桌面端自带中枢，本段永远走不到，留着只为双端代码一致。 */
-var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null };
+var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null, syncing: false };
+/* 1.7.161 在线自更新：包内 seed 是出货快照，新片进不来。
+   这里把中枢最新的 /vod-seed.jsonl（同格式裁剪）拉到 localStorage 覆盖，
+   以后翻库/搜索优先用这份更新的；6 小时同步一次，拉不到就继续用旧的，不影响使用。 */
+var KH_SEED_CACHE_KEY = 'kh_seed_remote_v1';
+var KH_SEED_SYNC_AT_KEY = 'kh_seed_sync_at';
+var KH_SEED_TTL = 6 * 3600 * 1000;
 function khSeedCapable(){
   try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; }
 }
 function khSeedUrl(){
   try{ return new URL('seed/vod.jsonl', location.href).href; }catch(e){ return 'seed/vod.jsonl'; }
+}
+function khSeedCached(){
+  try{
+    var raw = localStorage.getItem(KH_SEED_CACHE_KEY);
+    if(!raw) return null;
+    var o = JSON.parse(raw);
+    if(!o || typeof o.text !== 'string' || o.text.length < 1000) return null;
+    return o;
+  }catch(e){ return null; }
+}
+/* 把一份 JSONL 解析成片库条目（包内 seed 与在线更新共用同一套） */
+function khSeedParse(txt){
+  var out = [], lines = String(txt).split('\n');
+  for(var i=0;i<lines.length;i++){
+    var ln = lines[i].trim();
+    if(!ln) continue;
+    var rec = null;
+    try{ rec = JSON.parse(ln); }catch(e){ continue; }
+    if(!rec || rec.enabled === false) continue;
+    var u = (typeof rec.urls === 'string' && rec.urls) ? rec.urls
+          : (Array.isArray(rec.urls) ? rec.urls[0] : (rec.url || ''));
+    if(!u) continue;
+    out.push({
+      id: rec.id || '', title: rec.title,
+      subtitle: rec.subtitle || '', category: rec.category || '',
+      urls: [u], format: rec.format || '', cover: rec.cover || '',
+      rating: rec.rating, year: khSeedYear(rec.subtitle),
+      addedAt: Number(rec.addedAt) || 0
+    });
+  }
+  return out;
 }
 function khSeedYear(sub){
   var m = /(19|20)\d{2}/.exec(String(sub || ''));
@@ -1054,29 +1091,17 @@ function khSeedEnsure(){
   if(KH_SEED.loaded) return Promise.resolve(KH_SEED.items || []);
   if(KH_SEED._p) return KH_SEED._p;
   KH_SEED.loading = true;
-  KH_SEED._p = fetch(khSeedUrl(), { cache: 'force-cache' }).then(function(r){
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    return r.text();
-  }).then(function(txt){
-    var out = [], lines = String(txt).split('\n');
-    for(var i=0;i<lines.length;i++){
-      var ln = lines[i].trim();
-      if(!ln) continue;
-      var rec = null;
-      try{ rec = JSON.parse(ln); }catch(e){ continue; }
-      if(!rec || rec.enabled === false) continue;
-      var u = (typeof rec.urls === 'string' && rec.urls) ? rec.urls
-            : (Array.isArray(rec.urls) ? rec.urls[0] : (rec.url || ''));
-      if(!u) continue;
-      out.push({
-        id: rec.id || '', title: rec.title,
-        subtitle: rec.subtitle || '', category: rec.category || '',
-        urls: [u], format: rec.format || '', cover: rec.cover || '',
-        rating: rec.rating, year: khSeedYear(rec.subtitle),
-        addedAt: Number(rec.addedAt) || 0
+  var cached = khSeedCached();
+  var srcP = cached
+    ? Promise.resolve(cached.text)
+    : fetch(khSeedUrl(), { cache: 'force-cache' }).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
       });
-    }
+  KH_SEED._p = srcP.then(function(txt){
+    var out = khSeedParse(txt);
     KH_SEED.items = out; KH_SEED.loaded = true; KH_SEED.loading = false;
+    if(cached) khLog('INFO', 'seed', '使用在线更新的片库 ' + out.length + ' 条（' + new Date(cached.at || 0).toLocaleString('zh-CN') + '）');
     return out;
   }).catch(function(e){
     KH_SEED.loading = false; KH_SEED.loaded = true; KH_SEED.err = String((e && e.message) || e);
@@ -1084,6 +1109,45 @@ function khSeedEnsure(){
     return KH_SEED.items;
   });
   return KH_SEED._p;
+}
+/* 从当前中枢（局域网或公网，自动探测到的那个）拉最新片库覆盖本地缓存。
+   force=true 忽略 6 小时间隔。返回 Promise<boolean>：是否真的更新了。 */
+function khSeedSync(force){
+  if(KH_SEED.syncing) return Promise.resolve(false);
+  var base = '';
+  try{ base = khVodHubBase(); }catch(e){ base = ''; }
+  if(!base) return Promise.resolve(false);
+  var last = 0;
+  try{ last = Number(localStorage.getItem(KH_SEED_SYNC_AT_KEY) || 0) || 0; }catch(e){}
+  if(!force && Date.now() - last < KH_SEED_TTL) return Promise.resolve(false);
+  KH_SEED.syncing = true;
+  return fetch(base + '/vod-seed.jsonl', { cache: 'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function(txt){
+      if(!txt || txt.length < 1000) throw new Error('返回内容过短');
+      var n = 0, ls = String(txt).split('\n');
+      for(var i=0;i<ls.length;i++) if(ls[i].trim()) n++;
+      if(n < 100) throw new Error('条数异常 ' + n);
+      try{ localStorage.setItem(KH_SEED_CACHE_KEY, JSON.stringify({ at: Date.now(), count: n, text: txt })); }
+      catch(e){ throw new Error('本地存储写入失败（配额可能不足）'); }
+      /* 内存里的旧解析作废，下次取片重新解析 */
+      KH_SEED.loaded = false; KH_SEED._p = null; KH_SEED.items = null; KH_SEED.err = '';
+      khLog('INFO', 'seed', '内置片库已更新 ' + n + ' 条');
+      /* 当前正显示兜底列表就立刻重取：能连上中枢时这次会拿到实时分页数据 */
+      try{
+        if(KH_LIB.key && !KH_LIB.loading){ KH_LIB.retryAt = 0; khLibFetch(false, KH_LIB.key); }
+      }catch(e){}
+      return n;
+    })
+    .catch(function(e){
+      khLog('WARN', 'seed', '片库在线更新失败 ' + (e && e.message || e));
+      return 0;
+    })
+    .then(function(n){
+      KH_SEED.syncing = false;
+      try{ localStorage.setItem(KH_SEED_SYNC_AT_KEY, String(Date.now())); }catch(e){}
+      return n > 0;
+    });
 }
 function khSeedPage(opt){
   opt = opt || {};
@@ -1162,9 +1226,22 @@ function khVodPageFetch(opt){
     .catch(function(){ return khSeedPage(opt); });   /* 中枢不通也退回内置片库 */
 }
 function khLibEnsure(key, opt){
-  if(KH_LIB.key === key) return;
+  /* 1.7.161：同一个 key 正常不重拉（切分类才刷新）。但若当前列表是「内置片库兜底」
+     （KH_LIB.local）——说明当时中枢不通——就限流重试：每 30 秒最多一次，通了立刻换回
+     实时数据。以前中枢抖一下就永久显示旧片单，客户以为片库不更新。 */
+  if(KH_LIB.key === key){
+    if(!KH_LIB.local) return;
+    var now = Date.now();
+    if(KH_LIB.loading) return;
+    if(now - (KH_LIB.retryAt || 0) < 30000) return;
+    KH_LIB.retryAt = now;
+    KH_LIB.loading = true;
+    khLibFetch(false, key);
+    return;
+  }
   KH_LIB.key = key; KH_LIB.loading = true; KH_LIB.loaded = false; KH_LIB.err = '';
   KH_LIB.items = []; KH_LIB.total = 0; KH_LIB.next = 0; KH_LIB.opt = opt || {};
+  KH_LIB.local = false; KH_LIB.retryAt = 0;
   khLibFetch(false, key);
 }
 function khLibFetch(append, keyAt){
@@ -1184,6 +1261,10 @@ function khLibFetch(append, keyAt){
     KH_LIB.total = Number(d && d.total) || merged.length;
     KH_LIB.next = opt.offset + arr.length;
     KH_LIB.loaded = true; KH_LIB.loading = false; KH_LIB.err = '';
+    /* 1.7.161：记住这份数据是不是内置片库兜底。兜底就置 local，让 khLibEnsure 限流重试中枢，
+       中枢恢复后自动切回实时片单，不会一直停在旧快照上。 */
+    KH_LIB.local = !!(d && d.local);
+    if(!KH_LIB.local) KH_LIB.retryAt = 0;
     try{ if(typeof render === 'function') render(); }catch(e){}
   }).catch(function(e){
     if(KH_LIB.key !== keyAt) return;
@@ -1203,9 +1284,20 @@ function khLibMore(){
 function khSearchEnsure(kw){
   var key = String(kw || '').trim();
   if(!key){ KH_SRCH.key = ''; KH_SRCH.loaded = false; KH_SRCH.items = []; KH_SRCH.total = 0; return; }
-  if(KH_SRCH.key === key) return;
+  /* 1.7.161：与片库同一套自愈——搜索结果是内置片库兜底时，限流重试中枢（30 秒一次）。 */
+  if(KH_SRCH.key === key){
+    if(!KH_SRCH.local) return;
+    if(KH_SRCH.loading) return;
+    var now = Date.now();
+    if(now - (KH_SRCH.retryAt || 0) < 30000) return;
+    KH_SRCH.retryAt = now;
+    KH_SRCH.loading = true;
+    khSearchFetch(false, key);
+    return;
+  }
   KH_SRCH.key = key; KH_SRCH.loading = true; KH_SRCH.loaded = false; KH_SRCH.err = '';
   KH_SRCH.items = []; KH_SRCH.total = 0; KH_SRCH.next = 0;
+  KH_SRCH.local = false; KH_SRCH.retryAt = 0;
   khSearchFetch(false, key);
 }
 function khSearchFetch(append, keyAt){
@@ -1223,6 +1315,8 @@ function khSearchFetch(append, keyAt){
     KH_SRCH.total = Number(d && d.total) || merged.length;
     KH_SRCH.next = offset + arr.length;
     KH_SRCH.loaded = true; KH_SRCH.loading = false;
+    KH_SRCH.local = !!(d && d.local);
+    if(!KH_SRCH.local) KH_SRCH.retryAt = 0;
     try{ if(typeof render === 'function') render(); }catch(e){}
   }).catch(function(e){
     if(KH_SRCH.key !== keyAt) return;
@@ -3480,4 +3574,13 @@ try{
   else khPaintBrandSub();
   /* 顶栏是静态节点，正常不会重绘；补一次延迟兜住慢启动。 */
   setTimeout(khPaintBrandSub, 800);
+}catch(e){}
+
+/* ---------------- 1.7.161 内置片库在线自更新 ----------------
+   开鸿端启动 5 秒后（不抢首屏）向中枢要一次最新片单，覆盖本地缓存；
+   6 小时内不重复拉。拉不到就继续用包内 seed，页面上不受影响。 */
+try{
+  if(khSeedCapable()){
+    setTimeout(function(){ try{ khSeedSync(); }catch(e){} }, 5000);
+  }
 }catch(e){}

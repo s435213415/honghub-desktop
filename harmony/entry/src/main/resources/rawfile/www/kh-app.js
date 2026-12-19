@@ -1744,7 +1744,7 @@ window.KH_NO_LANSCAN = true;
 (function () {
   if (!window.KH_HARMONY) return;
   var KH_HUB_DEFAULT = 'http://127.0.0.1:8787';
-  var KH_HUB_CANDIDATES = ["http://127.0.0.1:8787", "http://127.0.0.1:8788", "http://127.0.0.1:8890"];   // 构建时写入的本机所有可达地址
+  var KH_HUB_CANDIDATES = ["http://192.168.1.5:8787", "http://172.20.224.1:8787", "https://desktop-cc04793.tailfd4f80.ts.net", "http://127.0.0.1:8787", "http://127.0.0.1:8788", "http://127.0.0.1:8890"];   // 构建时写入的本机所有可达地址
   function cleanHub(u) {
     return String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
   }
