@@ -2120,10 +2120,41 @@ function serveStatic(res, u, req) {
       if (e3) { send(res, 500, { ok: false, error: 'read error' }); return; }
       const ext = path.extname(fp).toLowerCase();
       const out = (p === '/index.html') ? withUiFlag(buf, devViewer) : buf;
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': out.length, 'Cache-Control': 'no-store, must-revalidate' });
+      const type = MIME[ext] || 'application/octet-stream';
+      /* 1.7.165：文本类静态资源按需 gzip。前端 1.25MB 的 kh-*.js 在局域网/远程设备上
+         压缩后约 1/3，ARKWeb 与浏览器都自带 Accept-Encoding: gzip，客户端不用改。
+         只压 >2KB 的 JS/CSS/HTML/SVG/JSON，避免小文件压缩反而变大；结果按 mtime 缓存。 */
+      const compressible = /^(application\/javascript|text\/css|text\/html|image\/svg\+xml|application\/json)/.test(type)
+        && out.length > 2048 && /gzip/i.test(String((req && req.headers && req.headers['accept-encoding']) || ''));
+      if (compressible) {
+        const gz = gzipCached(fp, st.mtimeMs, out);
+        res.writeHead(200, {
+          'Content-Type': type, 'Content-Length': gz.length, 'Content-Encoding': 'gzip',
+          'Vary': 'Accept-Encoding', 'Cache-Control': 'no-store, must-revalidate'
+        });
+        res.end(gz); return;
+      }
+      res.writeHead(200, { 'Content-Type': type, 'Content-Length': out.length, 'Cache-Control': 'no-store, must-revalidate' });
       res.end(out);
     });
   });
+}
+
+/* 静态资源 gzip 缓存：同一文件（按 mtime 判断是否变化）只压一次，
+   避免每次刷新都重新压缩 1MB+ 的 kh-app.js。最多留 60 个文件，防内存堆积。 */
+const _gzCache = new Map();
+function gzipCached(fp, mtimeMs, buf) {
+  const key = fp + '|' + mtimeMs + '|' + buf.length;
+  const hit = _gzCache.get(key);
+  if (hit) return hit;
+  let gz;
+  try { gz = zlib.gzipSync(buf, { level: 6 }); } catch (e) { gz = buf; }
+  if (_gzCache.size > 60) {
+    const first = _gzCache.keys().next();
+    if (!first.done) _gzCache.delete(first.value);
+  }
+  _gzCache.set(key, gz);
+  return gz;
 }
 
 /* 页面纯净开关：只有「本机回环 + 开发端」才注入 KH_UI_CLEAN=0（开发入口可见）；
