@@ -35,20 +35,21 @@ const LIVE_TIMEOUT = 12000;
 const MAX_REPOS = 36;
 const MAX_LIVE_FILES = 24;
 /* 直播清单会进入服务端探活/前端卡片，和点播“不设入库上限”不同，这里必须有渲染与探活保护；
-   超大仓只取前 3000 路，后续应改成全球源那样的按需搜索。 */
-const MAX_LIVE_CHANNELS = 3000;
+   超大仓只取前 1200 路，后续应改成全球源那样的按需搜索。 */
+const MAX_LIVE_CHANNELS = 1200;
+const SUBS_VERSION = 2;
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+/* 2026-12-19 本机实测可展开的替代订阅。
+   旧的欧歌/七星/摸鱼儿/菜妮丝/GitLab 等在当前网络多为 404、跳转防护、TLS 失败或加密仓，
+   不再作为出厂默认；用户仍可手动添加。 */
 const DEFAULT_SUBS = [
-  { id: 'ouge', name: '欧歌多仓', url: 'http://m.nxog.top/nxog/ou1.php?url=http://tv.nxog.top&b=%E6%AC%A7%E6%AD%8C' },
-  { id: 'moyu', name: '摸鱼儿多仓', url: 'http://我不是.摸鱼儿.cc/' },
-  { id: 'qixing-dc', name: '七星多仓', url: 'http://tvkj.top/DC.txt' },
-  { id: 'qixing-api', name: '七星单线', url: 'https://tvkj.top/tw/api.json' },
-  { id: 'cainisi', name: '菜妮丝 xBPQ', url: 'https://tvbox.cainisi.cf' },
-  { id: 'duomv-gitlab', name: '多仓接口 GitLab', url: 'https://gitlab.com/duomv/apps/-/raw/main/fast.json' },
-  { id: 'duomv-agit', name: '多仓接口 agit', url: 'https://agit.ai/leevi/apps/raw/branch/main/fast.json' },
-  { id: 'duomv-codeberg', name: '多仓接口 Codeberg', url: 'https://codeberg.org/leevi/apps/raw/branch/main/fast.json' },
-  { id: 'baohe', name: '宝盒多仓', url: 'https://jihulab.com/ygbh1/box/-/raw/main/dcang/dc2.json' }
+  { id: 'v2-clun', name: 'Clun 多线', url: 'https://clun.top/box.json' },
+  { id: 'v2-liucn', name: 'OK 多线', url: 'https://raw.liucn.cc/box/m.json' },
+  { id: 'v2-hezimi-live', name: '盒子迷直播表', url: 'https://盒子迷.top/ZB' },
+  { id: 'v2-xiaoma', name: '小马线路', url: 'http://47.96.82.41:5188/svip/svip.json' },
+  { id: 'v2-wangxiaoer', name: '王小二线路', url: 'https://jijietvbox.lol/tv/wangxiaoer.json' },
+  { id: 'v2-dxawi', name: 'dxawi 线路', url: 'https://dxawi.github.io/0/0.json' }
 ];
 
 let running = false;
@@ -73,8 +74,22 @@ function writeJsonAtomic(file, obj) {
 
 function loadSubs() {
   const j = readJson(SUBS_FILE, null);
-  if (j && Array.isArray(j.subscriptions)) return j;
+  if (j && Array.isArray(j.subscriptions)) {
+    if (Number(j.version || 1) < SUBS_VERSION) {
+      /* 出厂默认源整体换代：删除旧内置项，保留用户手动添加（builtin !== true）。 */
+      const custom = j.subscriptions.filter((s) => s && s.builtin !== true && s.url);
+      const existing = new Set(custom.map((s) => s.url));
+      const next = DEFAULT_SUBS
+        .filter((d) => !existing.has(d.url))
+        .map((d) => Object.assign({ enabled: true, builtin: true }, d));
+      j.version = SUBS_VERSION;
+      j.subscriptions = next.concat(custom);
+      saveSubs(j);
+    }
+    return j;
+  }
   const seed = {
+    version: SUBS_VERSION,
     schema: 1,
     updatedAt: new Date().toISOString(),
     subscriptions: DEFAULT_SUBS.map((x) => Object.assign({ enabled: true, builtin: true }, x))
@@ -120,10 +135,47 @@ function extractIframe(text, baseUrl) {
   return m ? normalizeUrl(m[1], baseUrl) : '';
 }
 
+function parseJsonLoose(text) {
+  let s = String(text || '').replace(/^﻿/, '');
+  try { return JSON.parse(s); } catch (e) {}
+  /* TVBox 配置常见 // 注释、尾逗号；直接 JSON.parse 会把整个仓判成网页。
+     扫描时跳过字符串，避免误删 URL 里的 //。 */
+  let out = '';
+  let inStr = false;
+  let quote = '';
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const next = s[i + 1];
+    if (inStr) {
+      out += ch;
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === quote) inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true; quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') { while (i < s.length && s[i] !== '\n') i++; out += '\n'; continue; }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++;
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+  out = out.replace(/,\s*([}\]])/g, '$1');
+  return JSON.parse(out);
+}
+
 async function decodeMaybe(text) {
   let s = String(text || '').trim().replace(/^﻿/, '');
   if (!s) return { json: null, kind: 'empty' };
-  try { return { json: JSON.parse(s), kind: 'json' }; } catch (e) {}
+  try { return { json: parseJsonLoose(s), kind: 'json' }; } catch (e) {}
 
   /* 整段十六进制：先尝试 hex→gzip/deflate；解不开就是加密仓，不伪造结果。 */
   if (/^[0-9a-fA-F]{64,}$/.test(s)) {
@@ -143,7 +195,7 @@ async function decodeMaybe(text) {
   /* 去掉 JSONP/JS 包裹后再试一次，例如 var config = {...} */
   const m = s.match(/\{[\s\S]*\}/);
   if (m) {
-    try { return { json: JSON.parse(m[0]), kind: 'json-loose' }; } catch (e) {}
+    try { return { json: parseJsonLoose(m[0]), kind: 'json-loose' }; } catch (e) {}
   }
   return { json: null, kind: /#EXTM3U|,#genre#/i.test(s) ? 'live-text' : 'html-or-unknown' };
 }
@@ -185,6 +237,8 @@ function parseTxtLive(text, groupFallback) {
     const name = line.slice(0, comma).trim().slice(0, 28);
     const urlsPart = line.slice(comma + 1).trim();
     if (!name || !urlsPart) continue;
+    /* 部分 TXT 把更新时间/公告写成“名称,URL”，避免进频道列表 */
+    if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(name) || /更新时间|公告|请勿|加群|广告|声明|作者/.test(name)) continue;
     const urls = urlsPart.split('#').map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x));
     for (const url of urls.slice(0, 3)) out.push({ name, group, url, logo: '' });
   }
@@ -403,7 +457,7 @@ function mergeLiveChannels(channels) {
   /* 旧订阅保留，新结果按 URL 覆盖名称/分组，避免源失效后永远残留 */
   for (const c of old) if (c && c.url) byUrl.set(c.url, c);
   for (const c of channels) byUrl.set(c.url, c);
-  const all = [...byUrl.values()].slice(-MAX_LIVE_CHANNELS * 2);
+  const all = [...byUrl.values()].slice(-MAX_LIVE_CHANNELS);
   writeJsonAtomic(LIVE_EXTRA_FILE, { updatedAt: new Date().toISOString(), channels: all });
   return { added: channels.length, total: all.length };
 }
@@ -475,7 +529,8 @@ async function syncAll(opt) {
   const validSites = [];
   let checked = 0;
   await mapLimit(allSites, 6, async (s) => {
-    const v = await probeCmsSite(s);
+    let v = { ok: false, reason: '探活异常' };
+    try { v = await probeCmsSite(s); } catch (e) { v.reason = String((e && e.message) || e).slice(0, 80); }
     checked++;
     if (v.ok) validSites.push(s);
     else s.probeError = v.reason;
