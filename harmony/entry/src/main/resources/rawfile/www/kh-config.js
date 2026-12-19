@@ -798,16 +798,20 @@ function issueRemoteSend(manual){
   var _hw = (function(){
     try{
       var d = window.KH_DEVICE || {};
+      /* 1.7.164：HAP 侧优先用原生注入的真值（__KH_OS.cores/memGB/brand/model），
+         navigator.deviceMemory 按规范封顶 8GB，会把 16GB 机器报成 8GB。 */
+      var o = (window.__KH_OS && typeof window.__KH_OS === 'object') ? window.__KH_OS : {};
+      var nc = Number(o.cores) || 0, nm = Number(o.memGB) || 0;
       return {
-        cores: navigator.hardwareConcurrency || 0,
-        memGB: (navigator.deviceMemory || 0) || 0,
+        cores: nc || navigator.hardwareConcurrency || 0,
+        memGB: nm || (navigator.deviceMemory || 0) || 0,
         dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
         screen: (screen.width || 0) + 'x' + (screen.height || 0),
         platform: String(navigator.platform || '').slice(0, 32),
-        arch: String(d.arch || d.cpuArch || '').slice(0, 16),
-        os: String(d.osName || d.os || '').slice(0, 32),
-        brand: String(d.brand || d.manufacturer || '').slice(0, 32),
-        model: String(d.model || '').slice(0, 48)
+        arch: String(d.arch || d.cpuArch || o.abi || '').slice(0, 16),
+        os: String(d.osName || d.os || o.distributionOSName || '').slice(0, 32),
+        brand: String(o.brand || d.brand || d.manufacturer || '').slice(0, 32),
+        model: String(o.model || d.model || '').slice(0, 48)
       };
     }catch(e){ return null; }
   })();

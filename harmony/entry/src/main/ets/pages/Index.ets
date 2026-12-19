@@ -23,6 +23,60 @@ import { HarmonyInstaller } from '../common/HarmonyInstaller';
    3) 返回键：网页用 KHNative.setBackHandle(true) 声明"还能退一层"，原生才拦下返回键
    4) JS → 原生代理 KHNative：getDeviceInfo / setOrientation / setBackHandle */
 
+/* 1.7.164：内存 / 核数只在原生侧能拿到真值。
+   网页的 navigator.deviceMemory 按规范封顶 8 —— 16GB 的机器也只会报 8，
+   navigator.hardwareConcurrency 在 ArkWeb 里也会给偏小的数，于是面板
+   把一台 16GB 机器记成 8GB，档位与降档策略跟着判错。改成读 /proc。 */
+function khProcText(path: string, cap: number): string {
+  try {
+    const f = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    try {
+      /* 注意：本机实测这两个伪文件单次 read 只回 ≤4KB，且文件偏移不会随读推进，
+         循环读会把同一段内容重复累加（4 线程被数成 90 核）。所以只读一次。 */
+      const buf = new ArrayBuffer(cap);
+      const n = fs.readSync(f.fd, buf, { offset: 0, length: cap });
+      if (n <= 0) {
+        return '';
+      }
+      return util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buf.slice(0, n)));
+    } finally {
+      fs.closeSync(f);
+    }
+  } catch (e) {
+    return '';
+  }
+}
+
+function khMemGB(): number {
+  const txt = khProcText('/proc/meminfo', 8192);
+  const m = /MemTotal:\s*(\d+)\s*kB/i.exec(txt);
+  if (!m) {
+    return 0;
+  }
+  /* 留一位小数：16GB 条子在系统里通常报 15.x GB（内核/保留内存差） */
+  return Math.round(Number(m[1]) / 1048576 * 10) / 10;
+}
+
+function khCores(): number {
+  /* 逻辑核数优先取 present（"0-3" 这种，4 字节就能读完），cpuinfo 只作兜底：
+     它单次读不满 4 线程的整段内容，会少数。 */
+  const pres = khProcText('/sys/devices/system/cpu/present', 64).trim();
+  const m = /^(\d+)\s*(?:-\s*(\d+))?/.exec(pres);
+  if (m) {
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    if (b >= a && b < 4096) {
+      return b - a + 1;
+    }
+  }
+  const txt = khProcText('/proc/cpuinfo', 65536);
+  if (!txt) {
+    return 0;
+  }
+  const n = txt.split('\n').filter((l: string) => /^\s*processor\s*:/i.test(l)).length;
+  return n > 0 ? n : 0;
+}
+
 class KHNativeBridge {
   private emitOrientation: (mode: string) => void;
 
@@ -982,7 +1036,13 @@ struct Index {
       /* 1.7.158（#60）：架构 / 完整版本号由原生给出，网页不再按 UA 猜 */
       'abi': String(deviceInfo.abiList || ''),
       'displayVersion': String(deviceInfo.displayVersion || ''),
-      'osBuild': String(deviceInfo.osFullName || '')
+      'osBuild': String(deviceInfo.osFullName || ''),
+      /* 1.7.164：硬件画像也用原生真值，网页侧 deviceMemory 封顶 8 会误判 */
+      'cores': String(khCores()),
+      'memGB': String(khMemGB()),
+      'brand': String(deviceInfo.brand || deviceInfo.manufacture || ''),
+      'model': String(deviceInfo.productModel || deviceInfo.marketName || ''),
+      'hardwareModel': String(deviceInfo.hardwareModel || '')
     };
     try {
       this.controller.runJavaScript(
