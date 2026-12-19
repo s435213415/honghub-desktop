@@ -57,6 +57,13 @@ function khMemGB(): number {
   return Math.round(Number(m[1]) / 1048576 * 10) / 10;
 }
 
+/* DMI 机型信息：x86 机器在 /sys/class/dmi/id 下有厂商/机型/主板型号/序列号，
+   设备侧 deviceInfo 只给 x86_64_system 这种内部代号。ARM 板没有 DMI，读不到返回空串。 */
+function khDmi(field: string, def: string): string {
+  const v = khProcText('/sys/class/dmi/id/' + field, 256).trim();
+  return v || def;
+}
+
 function khCores(): number {
   /* 逻辑核数优先取 present（"0-3" 这种，4 字节就能读完），cpuinfo 只作兜底：
      它单次读不满 4 线程的整段内容，会少数。 */
@@ -1040,8 +1047,15 @@ struct Index {
       /* 1.7.164：硬件画像也用原生真值，网页侧 deviceMemory 封顶 8 会误判 */
       'cores': String(khCores()),
       'memGB': String(khMemGB()),
-      'brand': String(deviceInfo.brand || deviceInfo.manufacture || ''),
-      'model': String(deviceInfo.productModel || deviceInfo.marketName || ''),
+      'brand': String(khDmi('sys_vendor', '') || deviceInfo.brand || ''),
+      /* 机型取 DMI：设备侧 deviceInfo 只给 x86_64_system 这种内部代号，
+         客户报「我这台卡」时认不出来是哪个型号。x86 机器 DMI 里是
+         "Dell Inc. / Inspiron 5557" 这种人能认的值；ARM 机器 DMI 不存在，
+         自然回落到 productModel。 */
+      'model': String(khDmi('product_name', '') || deviceInfo.marketName || deviceInfo.productModel || ''),
+      'board': String(khDmi('board_name', '')),
+      'serial': String(khDmi('product_serial', '')),
+      'productModel': String(deviceInfo.productModel || ''),
       'hardwareModel': String(deviceInfo.hardwareModel || '')
     };
     try {
@@ -1273,3 +1287,4 @@ struct Index {
     .height('100%')
   }
 }
+

@@ -680,13 +680,22 @@ function issueAccessToken(){
    真机实测表现是 Failed to connect（24 次）、累计上报 0 条。设备上的中枢地址存在 khHub 里，
    这里优先用它；khHub 是 trycloudflare 临时隧道或 loopback 时视为无效。 */
 function issueHubBase(){
-  try{
-    var h = String(localStorage.getItem('khHub') || '').trim();
-    if(!/^https?:\/\//i.test(h)) return '';
-    if(/trycloudflare\.com/i.test(h)) return '';
-    if(/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(h)) return '';
-    return h.replace(/\/+$/, '');
-  }catch(e){ return ''; }
+  /* 中枢地址四个来源都认（与 kh-core 的 khHubBase 同口径）：
+     运行时 KH_HUB（局域网发现/运维条写入）→ kh_hub_url（设置页）→ 存储层 khHub。
+     只认 localStorage.khHub 的话，客户版首次装完走向导发现中枢，上报地址会解析成空。 */
+  var cands = [];
+  try{ if(window.KH_HUB) cands.push(String(window.KH_HUB)); }catch(e){}
+  try{ if(typeof getStore === 'function') cands.push(String(getStore('kh_hub_url', '') || '')); }catch(e){}
+  try{ cands.push(String(localStorage.getItem('kh_hub_url') || '')); }catch(e){}
+  try{ cands.push(String(localStorage.getItem('khHub') || '')); }catch(e){}
+  for(var i = 0; i < cands.length; i++){
+    var h = String(cands[i] || '').trim().replace(/\/+$/, '');
+    if(!/^https?:\/\//i.test(h)) continue;
+    if(/trycloudflare\.com/i.test(h)) continue;
+    if(/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(h)) continue;
+    return h;
+  }
+  return '';
 }
 function issueDefaultUrl(){
   if(window.KH_HARMONY){
@@ -811,7 +820,12 @@ function issueRemoteSend(manual){
         arch: String(d.arch || d.cpuArch || o.abi || '').slice(0, 16),
         os: String(d.osName || d.os || o.distributionOSName || '').slice(0, 32),
         brand: String(o.brand || d.brand || d.manufacturer || '').slice(0, 32),
-        model: String(o.model || d.model || '').slice(0, 48)
+        model: String(o.model || d.model || '').slice(0, 48),
+        /* 内部代号另存一份：型号名可能被厂商改成大白话，对账时还要能落到 productModel */
+        modelRaw: String(o.productModel || '').slice(0, 48),
+        /* 主板型号 + 序列号：客户报「我这台卡」时能精确落到是哪一台 */
+        board: String(o.board || '').slice(0, 32),
+        serial: String(o.serial || '').slice(0, 32)
       };
     }catch(e){ return null; }
   })();

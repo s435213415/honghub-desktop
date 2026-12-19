@@ -667,7 +667,8 @@ function cleanReport(r) {
   const hw = hwIn ? {
     cores: Number(hwIn.cores) || 0, memGB: Number(hwIn.memGB) || 0, dpr: Number(hwIn.dpr) || 0,
     screen: clip(hwIn.screen, 16), platform: clip(hwIn.platform, 32), arch: clip(hwIn.arch, 16),
-    os: clip(hwIn.os, 32), brand: clip(hwIn.brand, 32), model: clip(hwIn.model, 48)
+    os: clip(hwIn.os, 32), brand: clip(hwIn.brand, 32), model: clip(hwIn.model, 48),
+    modelRaw: clip(hwIn.modelRaw, 48), board: clip(hwIn.board, 32), serial: clip(hwIn.serial, 32)
   } : null;
   let codec = null;
   if (r.codec && typeof r.codec === 'object') {
@@ -1934,7 +1935,7 @@ const BOARD = [
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=(s.top||[]).map(x=>"<div class=item><div class=t>"+esc(x.kind)+" · "+x.n+" 次</div></div>").join("")||"<div class=empty>暂无数据</div>";',
   'var dvs=d.devices||[];if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+x.version):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
-  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+esc(x.deviceId||"?")+(x.safeMode?" ⚠ 进过安全模式":"")+"</div><div class=m>"+esc(x.device||"")+" · v"+esc(x.version||"-")+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+" · "+esc(hw.platform||"")+" "+esc(hw.arch||"")+"</div><div class=m>编解码 "+esc(cdm)+" · 最近 "+tm(x.lastAt)+"</div></div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
+  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+esc(x.deviceId||"?")+(x.safeMode?" ⚠ 进过安全模式":"")+"</div><div class=m>"+esc(x.device||"")+" · v"+esc(x.version||"-")+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+" · "+esc(hw.platform||"")+" "+esc(hw.arch||"")+(hw.model?(" · 型号 "+esc(hw.model)):"")+"</div><div class=m>编解码 "+esc(cdm)+" · 最近 "+tm(x.lastAt)+"</div></div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
   'var di=document.getElementById("devInfo");if(di)di.textContent=dv?("已筛选 "+dv+" · "+d.reports.length+" 条"):("共 "+dvs.length+" 台设备 / "+d.total+" 条上报");',
   'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(r.version)+" · "+esc(r.deviceId)+(r.safeMode?" · ⚠安全模式":"")+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(r.device)+"</div><div class=m>"+((r.hw&&r.hw.cores)?(r.hw.cores+" 核 · "+(r.hw.memGB||"?")+"GB · "+esc(r.hw.screen||"")+" · "):"")+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
   'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));',
