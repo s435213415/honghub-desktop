@@ -22,6 +22,23 @@ const pass = (m) => console.log('  [通过] ' + m);
 const warn = (m) => console.log('  [告警] ' + m);
 const at = (p) => path.join(ROOT, p);
 
+/* 问题上报默认地址口径（1.7.161 起）：
+   - 旧口径：字面量 window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT（客户纯净版无默认地址）
+   - 新口径：issueDefaultUrl() —— 仅桌面端且页面是 http(s) 时，把相对默认 '/api/report' 补成
+     同源（本机内嵌中枢）绝对地址；非桌面端仍按 KH_UI_CLEAN 判空；任何情况不把客户版指向外部陌生域名。 */
+function clientSafeIssueDefault(cfg) {
+  if (cfg.indexOf("window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT") >= 0) return true;
+  const fnM = cfg.match(/function issueDefaultUrl\s*\([^)]*\)\s*\{[\s\S]*?\n\}/);
+  if (!fnM) return false;
+  const body = fnM[0];
+  return /ISSUE_REMOTE_DEFAULT\s*=\s*'\/api\/report'/.test(cfg)
+    && /window\.KH_DESKTOP/.test(body)
+    && /location\.origin/.test(body)
+    && /location\.protocol/.test(body)
+    && /window\.KH_UI_CLEAN \? '' : d/.test(body)
+    && /:\s*issueDefaultUrl\(\)/.test(cfg);
+}
+
 const PAGES = ['app/index.html', 'harmony/entry/src/main/resources/rawfile/www/index.html'];
 const MANIFEST = 'server/manifest.json';
 
@@ -300,7 +317,7 @@ function get(pathname) {
     const storeOffByDefault = /window\.KH_STORE\s*\?/.test(cfg) && /c\.enabled\s*===\s*true/.test(cfg);
     if (!onDefault) fail('上报默认开启失效（issueRemoteCfg.enabled 应以 c.enabled !== false 为默认）');
     else if (!storeOffByDefault) fail('商店变体默认关闭失效（KH_STORE 分支应要求 c.enabled === true）');
-    else if (cfg.indexOf("window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT") < 0) fail('客户版无预置地址时会盲发（url 回落未拦住）');
+    else if (!clientSafeIssueDefault(cfg)) fail('客户版无预置地址时会盲发（url 回落未拦住）');
     else if (core.indexOf('issue-remote-toggle') < 0) fail('客户版缺少匿名上报开关');
     else if (core.indexOf('默认开启') < 0) fail('隐私文案未声明默认开启');
     else pass('问题收集：默认开启、点关即停（enabled=false 持久化）、无地址不盲发，开关与文案已就位');
