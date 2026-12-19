@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>开鸿装机步骤 · 鸿汇影</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#263041;--fg:#e6edf3;--mut:#8b949e;--acc:#f78166;--ok:#3fb950}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:680px;margin:0 auto;padding:26px 18px 56px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#f78166,#d94b2b);display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff}
+h1{font-size:19px;margin:0;font-weight:650}
+.sub{color:var(--mut);font-size:13.5px;margin:0 0 22px}
+.sub b{color:var(--fg)}
+.steps{display:flex;flex-direction:column;gap:12px;margin:0 0 24px}
+.step{display:flex;gap:13px;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:15px 16px}
+.step .n{flex:0 0 26px;height:26px;border-radius:50%;background:#232b38;color:var(--acc);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.step h2{font-size:15px;margin:0 0 3px;font-weight:650}
+.step p{margin:0;color:var(--mut);font-size:13.5px}
+.step p b{color:var(--fg)}
+code{background:#1d242f;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12.5px}
+.btn{display:block;text-align:center;background:linear-gradient(135deg,#f78166,#d94b2b);color:#fff;text-decoration:none;font-weight:650;font-size:15.5px;padding:14px;border-radius:12px;margin:4px 0 8px;box-shadow:0 6px 20px rgba(217,75,43,.28)}
+.meta{text-align:center;color:var(--mut);font-size:12px;margin-bottom:26px;word-break:break-all}
+h3{font-size:15px;margin:26px 0 8px;font-weight:650}
+ul{padding-left:20px;margin:0 0 18px;color:var(--mut);font-size:13.5px}
+li{margin:5px 0}
+li b{color:var(--fg)}
+.tip{background:#161b22;border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:9px;padding:11px 14px;color:var(--mut);font-size:13px}
+a.back{color:var(--mut);font-size:13px;text-decoration:none;display:inline-block;margin-bottom:14px}
+a.back:hover{color:var(--fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/get">← 返回下载页</a>
+  <div class="brand"><div class="logo">鸿</div><h1>开鸿设备装机</h1></div>
+  <p class="sub">四步装好，打开就有 <b>3764 部</b>影视资源，不需要填任何服务器地址。</p>
+
+  <div class="steps">
+    <div class="step"><span class="n">1</span><div>
+      <h2>下载安装包</h2>
+      <p>点页面底部的按钮，把 <code>.hap</code> 文件存到设备里（约 2.7 MB）。</p>
+    </div></div>
+    <div class="step"><span class="n">2</span><div>
+      <h2>打开「允许安装未知来源」</h2>
+      <p>进「设置」找<b>安全</b>、<b>应用管理</b>或<b>开发者选项</b>，把「允许安装未知来源应用」打开。不同机型名字不一样，找不到就在设置里搜「未知来源」。</p>
+    </div></div>
+    <div class="step"><span class="n">3</span><div>
+      <h2>找到文件并安装</h2>
+      <p>用「文件管理」打开下载目录，点 <code>HongHubMovie.hap</code>，按提示点安装、允许。</p>
+    </div></div>
+    <div class="step"><span class="n">4</span><div>
+      <h2>打开，等 5 秒</h2>
+      <p>首屏先显示 <b>3764 部</b>；联网后几秒内会自动拉到最新片单，列表条数变大就说明连上了。</p>
+    </div></div>
+  </div>
+
+  <a class="btn" href="/download/HongHubMovie.hap" download>下载 HAP 安装包</a>
+  <div class="meta">HongHubMovie.hap · 约 2.7 MB · 适用于开鸿 / OpenHarmony 设备</div>
+
+  <h3>装不上时</h3>
+  <ul>
+    <li><b>提示签名不匹配 / 安装被拒绝</b>：先把旧版卸掉（包括以前装的测试包），再装这一版。</li>
+    <li><b>点 hap 没反应</b>：「允许安装未知来源」没打开，回到第 2 步。</li>
+    <li><b>装完首屏 0 部</b>：等十几秒；还是 0 就重启一次应用。</li>
+    <li><b>条数一直停在 3764 不涨</b>：设备没连上网，或提供下载的那台电脑关机了。先确认 Wi-Fi 正常。</li>
+    <li><b>播放黑屏</b>：片源临时失效，点播放器里的「换源」，多试一路。</li>
+  </ul>
+
+  <div class="tip">还有问题：打开「设置 → 版本与服务状态 → 导出诊断包」，把生成的文件发回来，日志里的用户名和路径已打码。</div>
+</div>
+</body>
+</html>

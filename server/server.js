@@ -2233,7 +2233,7 @@ function handleRequest(req, res) {
      运维页 /diag-view、设备台账 /api/diag/stats、发布与审计一律不对外；
      你要远程看，就带上 diagKey 或访问口令，两者都不给就按不存在处理。 */
   if (_funnel) {
-    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|vod-seed\.jsonl|favicon\.ico|get|remote-manifest\.json)$/.test(u.pathname)
+    const _pubOpen = /^\/(health|vod-config\.json|vod-page\.json|vod-item\.json|vod-seed\.jsonl|favicon\.ico|get|hap-guide|remote-manifest\.json)$/.test(u.pathname)
       || /^\/download\//.test(u.pathname)
       || /^\/vod-files\//.test(u.pathname)   /* 1.7.155 自有公版片源直链：支持 Range，设备端与公网都能播 */
       || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
@@ -4980,6 +4980,17 @@ function handleRequest(req, res) {
   }
   /* 对外下载页（/get）：客户拿包的入口，只露交付物，不露任何运维信息。
      公网只放行这一页和 /download/ 下的文件；看板、统计、发布仍只对内网。 */
+  /* 1.7.161 开鸿装机指引：纯静态一页，散户在微信里点开也能看，不依赖脚本 */
+  if ((u.pathname === '/hap-guide' || u.pathname === '/hap-guide/' || u.pathname === '/guide') && req.method === 'GET') {
+    let html = '';
+    try { html = fs.readFileSync(path.join(__dirname, 'hap-guide.html'), 'utf8'); } catch (e) { html = ''; }
+    if (!html) { send(res, 500, { ok: false, error: 'hap-guide.html 缺失' }); return; }
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(html) });
+    res.end(html);
+    return;
+  }
+
   if ((u.pathname === '/get' || u.pathname === '/get/') && req.method === 'GET') {
     let html = '';
     try { html = fs.readFileSync(path.join(__dirname, 'get.html'), 'utf8'); } catch (e) { html = ''; }

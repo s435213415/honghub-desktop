@@ -52,7 +52,8 @@
   <div class="grid">
     <div class="card">
       <h2>Windows 安装版</h2>
-      <p class="note">推荐大多数人。<b>内置 3691 部影视资源</b>，装完不联网也能看；双击安装，桌面直接打开。</p>
+      <p class="note">推荐大多数人。<b>内置 3764 部影视资源</b>，装完不联网也能看。<br>
+        装的时候如果弹「Windows 已保护你的电脑」，点 <b>更多信息</b> → <b>仍要运行</b> 就行（没买代码签名证书，属正常提示）。</p>
       <a class="btn" id="b-setup" href="#">下载安装包</a>
       <div class="meta" id="m-setup"></div>
     </div>
@@ -64,7 +65,8 @@
     </div>
     <div class="card">
       <h2>开鸿 / OpenHarmony 设备</h2>
-      <p class="note">KaihongOS、OpenHarmony 平板与一体机安装包（.hap）。</p>
+      <p class="note">KaihongOS、OpenHarmony 平板与一体机（.hap）。首次装要先开「允许安装未知来源」，<a href="/hap-guide" style="color:var(--acc)">看 4 步装机指引 →</a><br>
+        装完打开就有 <b>3764 部</b>，不用填任何地址。</p>
       <a class="btn ghost" id="b-hap" href="#">下载 HAP</a>
       <div class="meta" id="m-hap"></div>
     </div>
@@ -74,13 +76,14 @@
   <ol>
     <li>安装或解压后打开「鸿汇影」，首次启动会自动建库，等它读一会儿。</li>
     <li>桌面版自带片库，不需要联网也能看；联网时会自动拉到最新片源。</li>
-    <li>开鸿设备端第一次启动要同步一千多部片，约半分钟，别急着关。</li>
+    <li>开鸿设备端第一次打开就有 3764 部内置片，不用配置；联网后几秒内自动拉到最新片单。</li>
   </ol>
 
   <h3>常见问题</h3>
   <ul>
-    <li><b>提示“Windows 已保护你的电脑”</b>：点「更多信息」→「仍要运行」。安装包没有购买代码签名证书，属于正常提示。</li>
-    <li><b>首屏显示 0 部</b>：还在同步，等十几秒到半分钟，数字会自己跳上来。</li>
+    <li><b>提示“Windows 已保护你的电脑”</b>：点「更多信息」→「仍要运行」。安装包没买代码签名证书，属正常提示，不是病毒。</li>
+    <li><b>开鸿设备点 hap 装不上</b>：先去设置里打开「允许安装未知来源应用」，完整步骤见 <a href="/hap-guide" style="color:var(--acc)">装机指引</a>。</li>
+    <li><b>首屏显示 0 部</b>：还在读库，等十几秒；仍是 0 就重启一次应用。</li>
     <li><b>想反馈问题</b>：打开「设置 → 版本与服务状态 → 导出诊断包」，把生成的文件发回来即可，日志里的用户名和路径已打码。</li>
   </ul>
 
