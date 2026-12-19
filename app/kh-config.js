@@ -648,11 +648,13 @@ var ISSUE_REMOTE_DEFAULT = '/api/report';
 window.KH_DESKTOP = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
 /* 1.7.160：上报地址可用性判断。trycloudflare 是临时隧道，cloudflared 一重启就换域名，
-   写进客户端等于永久失效。桌面端本来就有本机中枢 /api/report 同源可达，完全不需要隧道；
-   开鸿 / HAP / 纯网页端没有本机中枢，仍然按清单下发的地址走（隧道对它们总比没有强）。 */
+   写进客户端等于永久失效。
+   1.7.163：这条判断原来只对桌面端生效，开鸿设备上一条早先落库的 trycloudflare 地址
+   会永久盖住新的默认地址（真机实测：HTTP 405 失败 21 次、累计上报 0 条，客户的反馈
+   一条都收不到）。现在不分平台一律视为不可用，自动回落到当前中枢地址。 */
 function issueUrlUsable(u){
   if(typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
-  if(window.KH_DESKTOP && /trycloudflare\.com/i.test(u)) return false;
+  if(/trycloudflare\.com/i.test(u)) return false;
   return true;
 }
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
@@ -673,7 +675,24 @@ function issueAccessToken(){
    ISSUE_REMOTE_DEFAULT 写的是相对路径 /api/report，之前这里只认绝对 http(s) 地址，
    相对路径被当成「没有地址」→ 客户纯净版拿到空 url，「立即上报」提示「请先填写远程收集地址」，
    后台循环报 Failed to fetch。这里把相对默认地址补成同源绝对地址；非桌面端（开鸿 / 浏览器）维持原口径。 */
+/* 1.7.163：HAP 端上报地址必须以「设备上真正能连到的中枢」为准。
+   打包时注入的默认地址是构建机的 loopback（http://127.0.0.1:8787）——那在设备上指向设备自己，
+   真机实测表现是 Failed to connect（24 次）、累计上报 0 条。设备上的中枢地址存在 khHub 里，
+   这里优先用它；khHub 是 trycloudflare 临时隧道或 loopback 时视为无效。 */
+function issueHubBase(){
+  try{
+    var h = String(localStorage.getItem('khHub') || '').trim();
+    if(!/^https?:\/\//i.test(h)) return '';
+    if(/trycloudflare\.com/i.test(h)) return '';
+    if(/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(h)) return '';
+    return h.replace(/\/+$/, '');
+  }catch(e){ return ''; }
+}
 function issueDefaultUrl(){
+  if(window.KH_HARMONY){
+    var hb = issueHubBase();
+    if(hb) return hb + '/api/report';
+  }
   var d = (typeof ISSUE_REMOTE_DEFAULT === 'string') ? ISSUE_REMOTE_DEFAULT : '';
   if(/^https?:\/\//i.test(d)) return d;
   if(d.charAt(0) !== '/') return '';

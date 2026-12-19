@@ -195,10 +195,17 @@ def inject(html, hub):
     html = html.replace('var KH_FEATURE_SNAPSHOT_VERSION = null;',
                         'var KH_FEATURE_SNAPSHOT_VERSION = ' + ver_json + ';', 1)
     # 1) 远程收集默认值：默认指向中枢 /api/report（解析时即带上默认地址）
+    #    1.7.163：khHub 里如果存的是已失效的 trycloudflare 临时隧道，不要拿它当默认值
+    #    （否则真机上一条反馈都发不出去，还会一直报 HTTP 405），直接回落到打包注入的中枢地址。
     rep1 = "var ISSUE_REMOTE_DEFAULT = '/api/report';"
     if rep1 in html:
+        # 构建机的 loopback 地址对设备毫无意义（设备上的 127.0.0.1 是它自己），
+        # 这种情况注入空串：运行时用设备保存的中枢地址（khHub）拼 /api/report。
+        hub_inj = hub
+        if re.search(r'^https?://(127\.0\.0\.1|localhost)(:|\/|$)', hub or '', re.I):
+            hub_inj = ''
         html = html.replace(rep1,
-            "var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || '%s'; return h ? (h.replace(/\\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();" % hub,
+            "var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || '%s'; if(/trycloudflare\\.com/i.test(h)) h = '%s'; if(!h) h = '%s'; return h ? (h.replace(/\\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();" % (hub_inj, hub_inj, hub_inj),
             1)
     # 2) 中和桌面开关，改置 HAP 开关（桌面块因 KH_DESKTOP 未定义而自动 inert）
     rep2 = "window.KH_DESKTOP = true;"

@@ -644,15 +644,17 @@ function issueFileName(ext){
    默认端点由发版流水线写入 ISSUE_REMOTE_DEFAULT；用户可在问题中心改成自己的接口。
    只上报脱敏摘要 + 匿名设备 ID，本地完整记录始终保留，可随时暂停。 */
 var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
-var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || 'http://127.0.0.1:8787'; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
+var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || ''; if(/trycloudflare\.com/i.test(h)) h = ''; if(!h) h = ''; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
 window.KH_HARMONY = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
 /* 1.7.160：上报地址可用性判断。trycloudflare 是临时隧道，cloudflared 一重启就换域名，
-   写进客户端等于永久失效。桌面端本来就有本机中枢 /api/report 同源可达，完全不需要隧道；
-   开鸿 / HAP / 纯网页端没有本机中枢，仍然按清单下发的地址走（隧道对它们总比没有强）。 */
+   写进客户端等于永久失效。
+   1.7.163：这条判断原来只对桌面端生效，开鸿设备上一条早先落库的 trycloudflare 地址
+   会永久盖住新的默认地址（真机实测：HTTP 405 失败 21 次、累计上报 0 条，客户的反馈
+   一条都收不到）。现在不分平台一律视为不可用，自动回落到当前中枢地址。 */
 function issueUrlUsable(u){
   if(typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
-  if(window.KH_DESKTOP && /trycloudflare\.com/i.test(u)) return false;
+  if(/trycloudflare\.com/i.test(u)) return false;
   return true;
 }
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
@@ -673,7 +675,24 @@ function issueAccessToken(){
    ISSUE_REMOTE_DEFAULT 写的是相对路径 /api/report，之前这里只认绝对 http(s) 地址，
    相对路径被当成「没有地址」→ 客户纯净版拿到空 url，「立即上报」提示「请先填写远程收集地址」，
    后台循环报 Failed to fetch。这里把相对默认地址补成同源绝对地址；非桌面端（开鸿 / 浏览器）维持原口径。 */
+/* 1.7.163：HAP 端上报地址必须以「设备上真正能连到的中枢」为准。
+   打包时注入的默认地址是构建机的 loopback（http://127.0.0.1:8787）——那在设备上指向设备自己，
+   真机实测表现是 Failed to connect（24 次）、累计上报 0 条。设备上的中枢地址存在 khHub 里，
+   这里优先用它；khHub 是 trycloudflare 临时隧道或 loopback 时视为无效。 */
+function issueHubBase(){
+  try{
+    var h = String(localStorage.getItem('khHub') || '').trim();
+    if(!/^https?:\/\//i.test(h)) return '';
+    if(/trycloudflare\.com/i.test(h)) return '';
+    if(/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(h)) return '';
+    return h.replace(/\/+$/, '');
+  }catch(e){ return ''; }
+}
 function issueDefaultUrl(){
+  if(window.KH_HARMONY){
+    var hb = issueHubBase();
+    if(hb) return hb + '/api/report';
+  }
   var d = (typeof ISSUE_REMOTE_DEFAULT === 'string') ? ISSUE_REMOTE_DEFAULT : '';
   if(/^https?:\/\//i.test(d)) return d;
   if(d.charAt(0) !== '/') return '';
@@ -774,12 +793,45 @@ function issueRemoteSend(manual){
     if((dl.n || 0) + inc.length > ISSUE_DAILY_MAX) inc = inc.slice(0, ISSUE_DAILY_MAX - (dl.n || 0));
   }
   var st = srcHealthStat(), m = srcMeta(), at = Date.now();
+  /* 1.7.163：把「编解码能力 + 硬件画像 + 是否安全模式」一并带上，
+     这样面板侧不用再让客户手动截图问「你这台是什么机器」。字段都做长度收敛。 */
+  var _hw = (function(){
+    try{
+      var d = window.KH_DEVICE || {};
+      return {
+        cores: navigator.hardwareConcurrency || 0,
+        memGB: (navigator.deviceMemory || 0) || 0,
+        dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+        screen: (screen.width || 0) + 'x' + (screen.height || 0),
+        platform: String(navigator.platform || '').slice(0, 32),
+        arch: String(d.arch || d.cpuArch || '').slice(0, 16),
+        os: String(d.osName || d.os || '').slice(0, 32),
+        brand: String(d.brand || d.manufacturer || '').slice(0, 32),
+        model: String(d.model || '').slice(0, 48)
+      };
+    }catch(e){ return null; }
+  })();
+  var _codec = null;
+  try{
+    var _c = window.KH_CODEC_CAP
+      || (typeof window.khCodecCap === 'function' ? (function(){ try { return window.khCodecCap(); } catch(e){ return null; } })() : null)
+      || window.KH_CODEC || (window.KH_DEVICE && window.KH_DEVICE.codec) || null;
+    if(_c && typeof _c === 'object'){
+      _codec = {};
+      for(var _k in _c){ if(Object.prototype.hasOwnProperty.call(_c,_k)) _codec[String(_k).slice(0,16)] = String(_c[_k]).slice(0,16); }
+    }
+  }catch(e){ _codec = null; }
   var body = JSON.stringify({
     schema:1, app:'HongHubMovie', deviceId:issueDeviceId(),
     version:(window.KH_DEVICE && window.KH_DEVICE.appVersion) || '?',
     device:issueDevice(), sentAt:at,
     edition:String(window.KH_EDITION || ''),
     customer:String(window.KH_EDITION_CUSTOMER || ''),
+    safeMode:!!window.KH_SAFE_MODE,
+    hw:_hw, codec:_codec,
+    env:(function(){ try{ var e = window.KH_ENV_INFO || null; if(!e) return null;
+      return { gpuCompat:!!e.gpuCompat, softGpu:!!e.softGpu, dataWritable:e.dataWritable !== false,
+               port:e.port || 0, freeDiskMB:Number(e.diskFreeMB || 0) || 0 }; }catch(_e){ return null; } })(),
     summary:{total:issueTotalCount(), day:issueStats().day,
              channels:LIVE_CHANNELS.length, platforms:BUILTIN_SITES.length,
              manifest:m.v || 0, good:st.good, bad:st.bad},
@@ -3667,9 +3719,20 @@ function khHotpatchBoot(){
   try{ base = khVodHubBase(); }catch(e){}
   if(!base) return;
   var fp = khHotFingerprint();
+  var did = '';
+  try{ did = issueDeviceId(); }catch(e){}
   var qs = 'platform=' + encodeURIComponent(fp.platform) + '&arch=' + encodeURIComponent(fp.arch) +
-    '&version=' + encodeURIComponent(fp.version) + '&appCode=' + fp.appCode + '&tier=' + encodeURIComponent(fp.tier);
+    '&version=' + encodeURIComponent(fp.version) + '&appCode=' + fp.appCode + '&tier=' + encodeURIComponent(fp.tier) +
+    '&deviceId=' + encodeURIComponent(did);
   fetch(base + '/api/hotpatch/check?' + qs, { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+    /* 1.7.163 灰度：这台机器暂时不在灰度范围内 —— 只记一条日志，不重试、不提示用户 */
+    if(d && d.ok && !d.patch && d.held === 'rollout'){
+      if(!khHotpatchBoot._heldLogged){
+        khHotpatchBoot._heldLogged = true;
+        try{ console.log('[热补丁] 灰度未命中 ' + d.heldId + '（' + d.rollout + '% · 本机桶 ' + d.bucket + '），等放开后再取'); }catch(e){}
+      }
+      return;
+    }
     if(!d || !d.ok || !d.patch || !Array.isArray(d.patch.files) || !d.patch.files.length) return;
     var p = d.patch;
     if(KH_HOTPATCH.applied === p.id) return;

@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.honghub.harmony.dev",
     "vendor": "kaihong",
-    "versionCode": 1000275,
-    "versionName": "1.7.161",
+    "versionCode": 1000279,
+    "versionName": "1.7.163",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
