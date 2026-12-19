@@ -1,8 +1,12 @@
 {
   "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容至 24 站；2026-12-19 复测 22/24 活，另测 81 个公开候选仅 2 个可用（玉兔/黑料），并入后 26 站。单站库容 5~13 万部、分类 21~63 个。",
   "schema": 1,
-  "updatedAt": "2026-12-19T08:43:23.094Z",
+  "updatedAt": "2026-12-19T09:52:24.732Z",
   "sites": [
+    {
+      "name": "巨量资源",
+      "api": "https://api.juliang.live/api/provide/vod"
+    },
     {
       "name": "光速资源",
       "api": "https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8"
