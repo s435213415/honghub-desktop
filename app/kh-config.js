@@ -3317,9 +3317,56 @@ function filteredLive(){
   if(state.liveGroup === '已收藏') return all.filter(inFav);
   if(state.liveGroup !== '全部') all = all.filter(function(c){ return c.group === state.liveGroup; });
   /* 收藏频道置顶，稳定排序：未收藏的保持原相对顺序 */
-  return all.slice().sort(function(a,b){
+  all = all.slice().sort(function(a,b){
     return (inFav(b) ? 1 : 0) - (inFav(a) ? 1 : 0);
   });
+  /* 1.7.166 全球源（iptv-org 1.1 万频道）不进内置列表，只在搜索时由中枢实时检索追加 */
+  if(kw && (!state.liveGroup || state.liveGroup === '全部' || state.liveGroup === '全球搜索') && KH_GLOBAL.chs.length){
+    var exist = {};
+    all.forEach(function(c){ (c.sources||[]).forEach(function(s){ exist[s.url] = 1; }); });
+    KH_GLOBAL.chs.forEach(function(c){
+      if(!(c.sources||[]).some(function(s){ return exist[s.url]; })) all.push(c);
+    });
+  }
+  return all;
+}
+/* 全球搜索状态与拉取：550ms 防抖，结果按 URL 去重后作为临时频道追加，点击/换台复用原直播链路 */
+var KH_GLOBAL = { q:'', chs:[], seq:0, timer:0 };
+function khGlobalMaybe(kw){
+  kw = String(kw || '').trim();
+  clearTimeout(KH_GLOBAL.timer);
+  if(kw.length < 2){
+    if(KH_GLOBAL.q || KH_GLOBAL.chs.length){ KH_GLOBAL.q=''; KH_GLOBAL.chs=[]; }
+    return;
+  }
+  KH_GLOBAL.timer = setTimeout(function(){
+    if(KH_GLOBAL.q === kw) return;
+    var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+    if(!base || typeof fetch !== 'function') return;
+    var seq = ++KH_GLOBAL.seq;
+    KH_GLOBAL.q = kw;
+    fetch(base + '/api/live/global?q=' + encodeURIComponent(kw) + '&limit=40')
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(seq !== KH_GLOBAL.seq) return;
+        var local = {};
+        try { allLiveChannels().forEach(function(c){ (c.sources||[]).forEach(function(s){ local[s.url]=1; }); }); } catch(e) {}
+        var seen = {};
+        KH_GLOBAL.chs = ((j && j.rows) || []).filter(function(r){
+          return r && r.url && !local[r.url] && !seen[r.url] && (seen[r.url]=1);
+        }).slice(0, 30).map(function(r, i){
+          return {
+            id: 'g' + (typeof hashId === 'function' ? hashId(r.url) : i),
+            no: 9000 + i, name: String(r.name || '全球频道').slice(0, 24),
+            group: '全球搜索', logo: String(r.name || 'G').slice(0, 1),
+            color: '#0E7490', epg: EPG_NEWS, net: true, global: true,
+            sources: [{ label: 'iptv-org', url: r.url }]
+          };
+        });
+        try { if(typeof khSafeRender === 'function') khSafeRender(); else if(typeof render === 'function') render(); } catch(e) {}
+      })
+      .catch(function(){ if(seq === KH_GLOBAL.seq) KH_GLOBAL.chs = []; });
+  }, 550);
 }
 /* 性能：收藏状态由调用方一次性建表传入，避免每个频道重复解析 localStorage（155 频道曾 = 155 次 JSON.parse） */
 function liveCard(ch, favSet){
@@ -3349,9 +3396,76 @@ function liveCard(ch, favSet){
       })() + '</div>' +
   '</div>';
 }
+/* TVBox/影视仓多仓：客户机本机 server 直连同步，不依赖开发者中枢 */
+var KH_TVBOX = { at: 0, status: null, timer: 0, loading: false };
+function khTvboxPaint(){
+  var box = document.getElementById('khTvboxBox');
+  if(!box) return;
+  var st = KH_TVBOX.status;
+  if(!st){ box.innerHTML = '<div class="sitebox"><h3>📦 TVBox / 影视仓多仓自动同步</h3><p style="color:#9AA6C4;font-size:13px">正在读取本机订阅状态…</p></div>'; return; }
+  var sy = st.sync || {};
+  var sm = sy.summary;
+  var head = st.running
+    ? '⏳ 正在展开多仓、探活采集接口和直播表…'
+    : (sm ? ('上次同步：新增采集站 ' + (sm.sitesAdded || 0) + ' / 有效 ' + (sm.sitesValid || 0) +
+        '，直播源 ' + (sm.liveFound || 0) + ' 条，展开子仓 ' + (sm.expandedRepos || 0) + ' 个')
+      : '启动 2 分钟后自动首轮，之后每 ' + (st.intervalHours || 6) + ' 小时刷新；也可立即同步。');
+  var rows = (sy.subs || []).slice(0, 12).map(function(x){
+    var color = x.ok ? '#34D399' : (x.error ? '#FBBF24' : '#9AA6C4');
+    var detail = x.ok
+      ? ('采集 ' + (x.sites||0) + ' · 直播 ' + (x.live||0) + (x.unsupported ? ' · 不兼容 ' + x.unsupported : ''))
+      : esc(x.error || '未取得标准源');
+    return '<div style="display:flex;gap:8px;align-items:baseline;font-size:12px;line-height:1.7">' +
+      '<span style="color:' + color + '">●</span><b style="min-width:86px">' + esc(x.name || '') + '</b>' +
+      '<span style="color:#9AA6C4;flex:1;min-width:0;word-break:break-all">' + detail + '</span></div>';
+  }).join('');
+  box.innerHTML =
+    '<div class="section-head"><h2>TVBox / 影视仓多仓</h2><span>本机自动拉取 · 标准采集站与直播表入库</span></div>' +
+    '<div class="sitebox"><h3>一次添加，自动展开多仓</h3>' +
+    '<p style="font-size:13px;line-height:1.6;color:#C8D0E4">' + esc(head) + '</p>' +
+    '<div class="sitetools">' +
+      '<button class="btn-primary" data-act="tvbox-sync"' + (st.running ? ' disabled' : '') + '>' +
+        (st.running ? '同步中…' : '⟳ 立即同步多仓') + '</button>' +
+      '<button class="qbtn" data-act="tvbox-refresh">刷新状态</button>' +
+    '</div>' +
+    '<div class="siteform" style="margin-top:10px">' +
+      '<input id="tvboxName" class="n" type="text" placeholder="名称（可选）" maxlength="30" style="max-width:150px">' +
+      '<input id="tvboxUrl" class="u" type="text" placeholder="粘贴多仓 JSON / TXT / 订阅地址">' +
+      '<button class="btn-primary" data-act="tvbox-add">＋ 添加订阅</button>' +
+    '</div>' +
+    (rows ? '<div style="margin-top:10px">' + rows + '</div>' : '') +
+    '<p style="margin:10px 0 0;font-size:12px;color:#7E88A3">jar/csp 爬虫仓、加密仓和防盗链跳转页不会硬导入；同步到的苹果 CMS 站经轻量探活后进入采集清单，直播表进入直播列表。</p>' +
+    '</div>';
+}
+function khTvboxRefresh(){
+  if(KH_TVBOX.loading) return Promise.resolve();
+  var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+  if(!base) return Promise.resolve();
+  KH_TVBOX.loading = true;
+  return fetch(base + '/api/tvbox/status', { cache: 'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      KH_TVBOX.loading = false; KH_TVBOX.at = Date.now();
+      if(j && j.ok){ KH_TVBOX.status = j; khTvboxPaint(); }
+      if(j && j.running){ clearTimeout(KH_TVBOX.timer); KH_TVBOX.timer = setTimeout(khTvboxRefresh, 3000); }
+    })
+    .catch(function(){ KH_TVBOX.loading = false; });
+}
+function khTvboxMaybe(){
+  if(!document.getElementById('khTvboxBox')) return;
+  if(!KH_TVBOX.status || Date.now() - KH_TVBOX.at > 30000){ khTvboxRefresh(); }
+  else khTvboxPaint();
+}
+
 function renderLiveView(){
   var list = filteredLive();
+  /* 1.7.166 分类源+全球搜索后频道可能上千，首屏只渲染 120 张卡，「加载更多」增量追加，避免 DOM 卡死 */
+  var sig = (state.liveGroup || '全部') + '|' + (state.liveKeyword || '');
+  if(state._liveSig !== sig){ state._liveSig = sig; state.liveLimit = 120; }
+  if(!state.liveLimit || state.liveLimit < 120) state.liveLimit = 120;
+  var shown = list.slice(0, state.liveLimit);
   var all = allLiveChannels();
+  setTimeout(function(){ try { khGlobalMaybe(state.liveKeyword); } catch(e) {} try { khTvboxMaybe(); } catch(e) {} }, 0);
   var mine = getLive();
   var favMap = {};
   var favArr = getLiveFav();
@@ -3393,8 +3507,18 @@ function renderLiveView(){
   h += '</div>';
   if(list.length){
     h += '<div class="live-grid">';
-    for(var i=0;i<list.length;i++) h += liveCard(list[i], favMap);
+    for(var i=0;i<shown.length;i++) h += liveCard(shown[i], favMap);
     h += '</div>';
+    if(list.length > shown.length){
+      h += '<div style="text-align:center;margin:14px 0 4px"><button class="qbtn" data-act="live-more" style="padding:9px 26px">加载更多（还剩 ' +
+        (list.length - shown.length) + ' 个）</button></div>';
+    }
+    if((state.liveKeyword || '').trim().length >= 2 && (!state.liveGroup || state.liveGroup === '全部')){
+      h += '<div id="khGlobalHint" style="text-align:center;font-size:12px;color:#9AA6C4;margin:8px 0 0">' +
+        (KH_GLOBAL.q === state.liveKeyword.trim()
+          ? (KH_GLOBAL.chs.length ? '🌍 全球公开源额外匹配 ' + KH_GLOBAL.chs.length + ' 个（iptv-org，未逐条探活，失败可换台）' : '🌍 全球源未找到额外匹配')
+          : '🌍 正在搜索全球 1.1 万个公开频道…') + '</div>';
+    }
   } else {
     h += '<div class="empty"><span class="ico">📺</span>这个分组还没有频道<br>点「我添加的」自建，或先在下面添加直播源</div>';
   }
@@ -3450,6 +3574,8 @@ function renderLiveView(){
     }
     h += '</div>';
   }
+
+  h += '<div id="khTvboxBox"><div class="sitebox"><h3>📦 TVBox / 影视仓多仓自动同步</h3><p style="color:#9AA6C4;font-size:13px">正在读取本机订阅状态…</p></div></div>';
 
   h += '<div class="live-note">直播说明：全部频道直连 <b>iptv-org 社区收录的公开免费频道</b>与公开测试流' +
     '（含 CCTV / CGTN / ARD / 4Fun / Al Arabiya 等实测可播源），每个频道都配了 3 路可自动切换的线路，卡住 6.5 秒自动换线。' +
@@ -3704,6 +3830,8 @@ function liveAction(act, node){
     toggleLiveFav(node.getAttribute('data-id'));
   } else if(act === 'live-group'){
     state.liveGroup = node.getAttribute('data-group'); render();
+  } else if(act === 'live-more'){
+    state.liveLimit = (state.liveLimit || 120) + 200; render();
   } else if(act === 'live-add'){
     addLive();
   } else if(act === 'live-cancel'){
@@ -3735,6 +3863,31 @@ function liveAction(act, node){
     clearLive(true);
   } else if(act === 'live-clear-no'){
     state.liveConfirmClear = false; render();
+  } else if(act === 'tvbox-refresh'){
+    KH_TVBOX.at = 0; khTvboxRefresh();
+  } else if(act === 'tvbox-sync'){
+    var tbBase = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+    if(!tbBase){ toast('本机中枢未就绪，稍后再试'); return; }
+    toast('开始展开多仓并探活，后台运行不影响看片');
+    fetch(tbBase + '/api/tvbox/sync', { method:'POST' })
+      .then(function(r){ return r.json(); })
+      .then(function(){ KH_TVBOX.status = null; khTvboxRefresh(); })
+      .catch(function(){ toast('同步请求失败'); });
+  } else if(act === 'tvbox-add'){
+    var tbNameEl = document.getElementById('tvboxName');
+    var tbUrlEl = document.getElementById('tvboxUrl');
+    var tbUrl = tbUrlEl ? tbUrlEl.value.trim() : '';
+    if(!/^https?:\/\//i.test(tbUrl)){ toast('请粘贴 http(s) 开头的订阅地址'); return; }
+    var tbBase2 = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+    fetch(tbBase2 + '/api/tvbox/subs', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'add', name: tbNameEl ? tbNameEl.value.trim() : '', url: tbUrl })
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if(!j || !j.ok){ toast((j && j.error) || '添加失败'); return; }
+      if(tbNameEl) tbNameEl.value = ''; if(tbUrlEl) tbUrlEl.value = '';
+      KH_TVBOX.status = j; khTvboxPaint(); toast('订阅已添加，开始首次同步');
+      return fetch(tbBase2 + '/api/tvbox/sync', { method:'POST' });
+    }).catch(function(){ toast('添加失败'); });
   }
 }
 

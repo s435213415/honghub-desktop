@@ -2287,7 +2287,7 @@ function handleRequest(req, res) {
     || /^\/api\/pair\/(request|status)$/.test(u.pathname)   // 配对码：设备此时还没有口令
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
     || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
-    || /^\/api\/live\/(clbug|all)$/.test(u.pathname)   // 1.7.166 直播源清单：只读、无用户数据，开屏就要用，不能卡口令
+    || /^\/api\/live\/(clbug|all|global)$/.test(u.pathname)   // 1.7.166 直播源清单/全球搜索：只读、无用户数据，开屏就要用，不能卡口令
     || /^\/api\/epg$/.test(u.pathname)   // 1.7.166 节目单：公开只读代理
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
@@ -2520,7 +2520,7 @@ function handleRequest(req, res) {
   }
 
   /* 1.7.166 直播源：中枢拉 clbug 各分类清单并逐条探活，只把活着的频道给前端 */
-  if (u.pathname === '/api/live/clbug' || u.pathname === '/api/live/all') {
+  if (u.pathname === '/api/live/clbug' || u.pathname === '/api/live/all' || u.pathname === '/api/live/global') {
     cors(res);
     try { require('./live').handle(req, res, u, send); }
     catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
@@ -3187,6 +3187,34 @@ function handleRequest(req, res) {
       const r = require('./vod-auto-collect').update(o);
       if (!r.ok) { send(res, 400, r); return; }
       send(res, 200, Object.assign({ ok: true }, require('./vod-auto-collect').status()));
+    });
+    return;
+  }
+
+  /* 1.7.166 TVBox/影视仓多仓：客户机本机直连订阅，定时同步 CMS 采集站与直播表 */
+  if (u.pathname === '/api/tvbox/status' && req.method === 'GET') {
+    try { send(res, 200, require('./tvbox-sync').status()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/tvbox/sync' && req.method === 'POST') {
+    const mod = require('./tvbox-sync');
+    if (mod.status().running) { send(res, 409, { ok: false, error: '多仓同步正在运行' }); return; }
+    send(res, 202, { ok: true, started: true });
+    Promise.resolve(mod.syncAll({ manual: true })).catch(function () {});
+    return;
+  }
+  if (u.pathname === '/api/tvbox/subs' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const mod = require('./tvbox-sync');
+      let r;
+      if (o.action === 'remove') r = mod.removeSubscription(o.id);
+      else if (o.action === 'toggle') r = mod.toggleSubscription(o.id, o.enabled);
+      else r = mod.addSubscription(o);
+      if (!r.ok) { send(res, 400, r); return; }
+      send(res, 200, Object.assign({ ok: true }, mod.status()));
     });
     return;
   }
@@ -5994,6 +6022,7 @@ server.listen(PORT, HOST, () => {
   try { scheduleDailyReport(); } catch (e) { console.warn('[HongHub-Desktop] 每日体检排期跳过：' + (e && e.message || e)); }
   try { scheduleEpsBackfill(); } catch (e) { console.warn('[分集回捞] 排期跳过：' + (e && e.message || e)); }
   try { require('./vod-auto-collect').start(); } catch (e) { console.warn('[自动扩容] 排期跳过：' + (e && e.message || e)); }
+  try { require('./tvbox-sync').start(); } catch (e) { console.warn('[TVBox多仓] 排期跳过：' + (e && e.message || e)); }
   /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
      结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */
   try {
