@@ -2286,7 +2286,7 @@ function handleRequest(req, res) {
     || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
     || /^\/api\/pair\/(request|status)$/.test(u.pathname)   // 配对码：设备此时还没有口令
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
-    || /^\/api\/(search\/hot|search-live|collections|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
+    || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
   /* 只读诊断令牌只放行「写诊断」，别的 /api 一律不认 */
@@ -2671,6 +2671,71 @@ function handleRequest(req, res) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
       res.end(json);
+    })();
+    return;
+  }
+
+  /* 1.7.166 豆瓣热榜（借鉴 LibreTV / MoonTV 的「豆瓣榜单」首页位）：
+     官方 j/search_subjects 需要 UA + Referer 才给数据，服务端抓一次缓存 30 分钟，
+     失败就回上一次缓存，不让首页空着。豆瓣只提供片名/评分/海报，点进去要再走片库或在线搜源。 */
+  const DOUBAN_TTL = 30 * 60 * 1000;
+  const doubanCache = new Map();
+  function doubanFetch(type, tag) {
+    return new Promise((resolve) => {
+      const key = type + '|' + tag;
+      const hit = doubanCache.get(key);
+      if (hit && Date.now() - hit.at < DOUBAN_TTL) { resolve(hit.rows); return; }
+      const url = 'https://movie.douban.com/j/search_subjects?type=' + encodeURIComponent(type) +
+        '&tag=' + encodeURIComponent(tag) + '&page_limit=24&page_start=0';
+      let lib;
+      try { lib = url.indexOf('https:') === 0 ? require('https') : require('http'); } catch (e) { resolve(hit ? hit.rows : []); return; }
+      const req2 = lib.get(url, {
+        timeout: 8000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+          'Referer': 'https://movie.douban.com/',
+          'Accept': 'application/json'
+        }
+      }, (r2) => {
+        if (r2.statusCode !== 200) { r2.resume(); resolve(hit ? hit.rows : []); return; }
+        let buf = '';
+        r2.setEncoding('utf8');
+        r2.on('data', (c) => { buf += c; if (buf.length > 512 * 1024) { try { r2.destroy(); } catch (e) {} } });
+        r2.on('end', () => {
+          let rows = [];
+          try {
+            const j = JSON.parse(buf);
+            rows = (j.subjects || []).map((s) => ({
+              title: String(s.title || ''), rate: String(s.rate || ''), cover: String(s.cover || ''),
+              url: String(s.url || ''), id: String(s.id || '')
+            })).filter((x) => x.title);
+          } catch (e) { rows = hit ? hit.rows : []; }
+          if (rows.length) doubanCache.set(key, { at: Date.now(), rows: rows });
+          resolve(rows);
+        });
+      });
+      req2.on('timeout', () => { try { req2.destroy(); } catch (e) {} resolve(hit ? hit.rows : []); });
+      req2.on('error', () => resolve(hit ? hit.rows : []));
+    });
+  }
+  if (u.pathname === '/api/douban' && req.method === 'GET') {
+    (async () => {
+      const type = String(u.searchParams.get('type') || 'movie');
+      const tag = String(u.searchParams.get('tag') || '热门');
+      const want = Math.min(24, Math.max(4, Number(u.searchParams.get('limit')) || 12));
+      const host = String((req.headers && req.headers.host) || '') || ('127.0.0.1:' + PORT);
+      const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http');
+      let rows = [];
+      try { rows = await doubanFetch(type, tag); } catch (e) { rows = []; }
+      rows = rows.slice(0, want).map((r) => ({
+        title: r.title, rate: r.rate || '',
+        cover: r.cover ? (proto + '://' + host + '/cover?u=' + encodeURIComponent(r.cover) + '&t=' + encodeURIComponent(r.title)) : '',
+        page: r.url || ''
+      }));
+      const body = JSON.stringify({ ok: rows.length > 0, type: type, tag: tag, rows: rows, generatedAt: new Date().toISOString() });
+      cors(res);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Length': Buffer.byteLength(body) });
+      res.end(body);
     })();
     return;
   }
