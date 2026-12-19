@@ -2414,7 +2414,7 @@ function parseLiveTxt(txt, whInfo) {
    源站 19 个分类共 400+ 条，30% 已死，中枢 /api/live/clbug 会先探活再返回。
    这里只做「并进现有直播面板」：同名频道并成备用线路，新频道按源站分组追加，
    这样切台、收藏、EPG 那套逻辑一行都不用改。 */
-var CLBUG_CACHE = 'kh_clbug_ch3';
+var CLBUG_CACHE = 'kh_live_all_v1';
 var CLBUG_TTL = 6 * 3600 * 1000;
 function khClbugKey(n) { return String(n || '').replace(/[\s·\-—_()（）]/g, '').toLowerCase(); }
 /* 源站写「CCTV13」，本地叫「CCTV-13 新闻」；只做全等匹配会多出一堆重复频道。
@@ -2477,7 +2477,7 @@ function khSyncClbug(done) {
   if (c && c.at && Date.now() - c.at < CLBUG_TTL) { if (done) done(0); return; }
   var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
   if (!base || typeof fetch !== 'function') { if (done) done(0); return; }
-  fetch(base + '/api/live/clbug').then(function (r) { return r.json(); }).then(function (j) {
+  fetch(base + '/api/live/all').then(function (r) { return r.json(); }).then(function (j) {
     if (!j || !j.ok || !Array.isArray(j.channels) || !j.channels.length) { if (done) done(0); return; }
     try { setStore(CLBUG_CACHE, { at: Date.now(), list: j.channels }); } catch (e) {}
     var n = 0;

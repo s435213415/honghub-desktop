@@ -1,13 +1,16 @@
-/* 1.7.166 直播源接入：iptv.clbug.com（社区维护的 IPv4 直播源站）
-   站上 19 个分类各给一份 m3u，但直连播放地址 30% 已死、还有「支持作者」这种引流项，
-   照搬进来会让直播面板一半是黑屏。这里在中枢做一次「拉清单 + 逐条探活」，
-   只把真能出流的频道发给前端，并缓存 30 分钟，避免每次开面板都等十几秒。 */
+/* 1.7.166 直播源接入（多源）
+   源站：iptv.clbug.com（社区维护，19 个 IPv4 分类）+ iptv-org 的公开 m3u（cn / hk / tw / zho）。
+   问题：clbug 400+ 条里约三成已死；iptv-org 是国外托管，能拉清单但未必能出流。
+   做法：中枢统一「拉清单 → 清单探活 → 首分片探活 → 按分片耗时排序」，只下发真能播的；
+        结果缓存 30 分钟，冷启 ~30s，之后开面板即出。 */
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
-const REF = 'https://iptv.clbug.com/';
-const BASE = 'https://iptv.clbug.com/';
+const CLBUG_REF = 'https://iptv.clbug.com/';
+const CLBUG_BASE = 'https://iptv.clbug.com/';
+const IPTVORG = 'https://iptv-org.github.io/iptv/';
+const PROBE_CONC = 24;
 
-/* 分类 → 前端直播面板既有分组，避免多出十几个孤立分组 */
-const CATS = [
+/* clbug 分类 → 前端直播面板既有分组 */
+const CLBUG_CATS = [
   ['央视频道', '央视频道'], ['卫视频道', '卫视频道'], ['地方频道', '网络直播'],
   ['电影频道', '影视剧场'], ['综艺频道', '影视剧场'], ['春晚频道', '影视剧场'],
   ['儿童频道', '少儿动画'], ['纪录频道', '纪录科教'], ['戏曲频道', '影视剧场'],
@@ -15,13 +18,37 @@ const CATS = [
   ['游戏频道', '网络直播'], ['数字频道', '网络直播'], ['直播中国', '网络直播'],
   ['其他频道', '网络直播']
 ];
-/* 站上拿不到数据的分类先不请求：香港/台湾/澳门当前返回 503，省一轮空跑 */
-const DEAD_NAMES = /支持作者|请作者|打赏|广告位|公告|测试频道|飞机|加群/i;
+/* iptv-org 的 group-title 是英文的，映射到中文分组 */
+const EN_GROUP = {
+  news: '新闻资讯', movies: '影视剧场', series: '影视剧场', entertainment: '影视剧场',
+  kids: '少儿动画', animation: '少儿动画', documentary: '纪录科教', education: '纪录科教',
+  science: '纪录科教', culture: '纪录科教', music: '音乐娱乐', sports: '体育竞技',
+  business: '财经生活', lifestyle: '财经生活', travel: '财经生活', weather: '财经生活',
+  shop: '财经生活', religious: '网络直播', general: '网络直播', family: '网络直播',
+  classic: '影视剧场', legislative: '新闻资讯', outdoor: '纪录科教', auto: '网络直播', undefined: '网络直播'
+};
+const PLAYLISTS = [
+  { id: 'iptvorg-cn', url: IPTVORG + 'countries/cn.m3u', group: 'auto' },
+  { id: 'iptvorg-hk', url: IPTVORG + 'countries/hk.m3u', group: '中国港澳台地区' },
+  { id: 'iptvorg-tw', url: IPTVORG + 'countries/tw.m3u', group: '中国港澳台地区' },
+  { id: 'iptvorg-zho', url: IPTVORG + 'languages/zho.m3u', group: 'auto' }
+];
+const DEAD_NAMES = /支持作者|请作者|打赏|广告位|公告|测试频道|加群|^\s*$/i;
 
 const TTL = 30 * 60 * 1000;
 let CACHE = { at: 0, payload: null, building: null };
 
-function parseM3U(text) {
+function mapGroup(raw) {
+  var g = String(raw || '').split(';')[0].trim();
+  if (!g) return '网络直播';
+  if (EN_GROUP[g.toLowerCase()]) return EN_GROUP[g.toLowerCase()];
+  /* 已经是中文分组（clbug / 部分 zho 源）就直接用 */
+  if (/[\u4e00-\u9fa5]/.test(g)) return g.slice(0, 10);
+  return '网络直播';
+}
+
+function parseM3U(text, opt) {
+  opt = opt || {};
   const out = [];
   let cur = null;
   for (const raw of String(text || '').split(/\r?\n/)) {
@@ -29,23 +56,30 @@ function parseM3U(text) {
     if (!line) continue;
     if (line.startsWith('#EXTINF')) {
       const attr = (k) => { const m = line.match(new RegExp(k + '="([^"]*)"')); return m ? m[1] : ''; };
+      let name = (line.split(',').slice(1).join(',') || '').trim();
+      name = name.replace(/\s*\((?:[^()]*?(?:p|HD|SD|UHD|4K))\)\s*$/i, '').trim();  /* 去掉结尾的 (1080p) */
       cur = {
-        name: (line.split(',').slice(1).join(',') || '').trim(),
+        name: name.slice(0, 28),
         logo: attr('tvg-logo'),
-        group: attr('group-title'),
-        tvg: attr('tvg-id') || attr('tvg-name')
+        tvg: attr('tvg-id') || attr('tvg-name'),
+        group: opt.group && opt.group !== 'auto' ? opt.group : mapGroup(attr('group-title'))
       };
     } else if (/^https?:\/\//i.test(line) && cur) { out.push({ ...cur, url: line }); cur = null; }
   }
   return out;
 }
 
-async function fetchCat(cat) {
-  const url = BASE + 'download.php?type=ipv4&category=' + encodeURIComponent(cat) + '&format=m3u';
+async function fetchText(url, extraHeaders) {
+  const headers = Object.assign({ 'user-agent': UA }, extraHeaders || {});
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('http ' + r.status);
+  return r.text();
+}
+
+async function fetchClbugCat(cat) {
   try {
-    const r = await fetch(url, { headers: { 'user-agent': UA, referer: REF }, signal: AbortSignal.timeout(20000) });
-    if (!r.ok) return [];
-    return parseM3U(await r.text());
+    const url = CLBUG_BASE + 'download.php?type=ipv4&category=' + encodeURIComponent(cat) + '&format=m3u';
+    return parseM3U(await fetchText(url, { referer: CLBUG_REF }));
   } catch (e) { return []; }
 }
 
@@ -55,23 +89,26 @@ async function probe(url) {
     const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(4500) });
     const ct = String(r.headers.get('content-type') || '').toLowerCase();
     const ok = r.status >= 200 && r.status < 400 && /mpegurl|m3u8|mp4|octet-stream|video\//.test(ct);
-    if (!ok) { try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {} return { ok: false, ms: Date.now() - t0 }; }
-    /* 清单能拉不等于能播：真实教训是「清单 223ms 回来、分片却 38 秒不出画面」。
-       这里顺手把首个 .ts/.m4s 分片也拉一下，按分片响应快慢排序才靠谱。 */
+    if (!ok) { try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {} return { ok: false, ms: 9999 }; }
+    /* 清单能拉不等于能播：实测有「清单 223ms 回来、分片 38 秒不出画面」的源，
+       所以顺手把首个分片也拉一下，按分片响应耗时排序才靠谱。 */
     if (/mpegurl|m3u8/.test(ct)) {
       let txt = '';
       try { txt = await r.text(); } catch (e) { txt = ''; }
-      const segs = String(txt).split(/\r?\n/).map((s) => s.trim()).filter((s) => s && s.charAt(0) !== '#' && /\.(ts|m4s|mp4|aac)(\?|$)/i.test(s));
+      const segs = String(txt).split(/\r?\n/).map((s) => s.trim())
+        .filter((s) => s && s.charAt(0) !== '#' && /\.(ts|m4s|mp4|aac)(\?|$)/i.test(s));
       if (segs.length) {
         const seg = new URL(segs[segs.length - 1], url).toString();
         const t1 = Date.now();
         try {
           const rs = await fetch(seg, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(5000) });
-          if (!(rs.status >= 200 && rs.status < 400)) return { ok: false, ms: Date.now() - t0 };
-          /* 只读一小段就掐断，别把整片拖下来 */
-          try { if (rs.body && rs.body.getReader) { const rd = rs.body.getReader(); await rd.read(); try { rd.cancel(); } catch (e) {} } else if (rs.body && rs.body.cancel) rs.body.cancel(); } catch (e) {}
+          if (!(rs.status >= 200 && rs.status < 400)) return { ok: false, ms: 9999 };
+          try {
+            if (rs.body && rs.body.getReader) { const rd = rs.body.getReader(); await rd.read(); try { rd.cancel(); } catch (e) {} }
+            else if (rs.body && rs.body.cancel) rs.body.cancel();
+          } catch (e) {}
           return { ok: true, ms: Date.now() - t1 };
-        } catch (e) { return { ok: false, ms: Date.now() - t0 }; }
+        } catch (e) { return { ok: false, ms: 9999 }; }
       }
     } else {
       try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
@@ -83,18 +120,26 @@ async function probe(url) {
 async function build() {
   const t0 = Date.now();
   const raw = [];
-  for (let i = 0; i < CATS.length; i += 5) {
-    const chunk = CATS.slice(i, i + 5);
-    const rs = await Promise.all(chunk.map((c) => fetchCat(c[0])));
-    rs.forEach((list, k) => list.forEach((x) => raw.push({ ...x, group: chunk[k][1] })));
+
+  for (let i = 0; i < CLBUG_CATS.length; i += 5) {
+    const chunk = CLBUG_CATS.slice(i, i + 5);
+    const rs = await Promise.all(chunk.map((c) => fetchClbugCat(c[0])));
+    rs.forEach((list, k) => list.forEach((x) => raw.push({ ...x, group: chunk[k][1], src: 'clbug' })));
   }
-  /* 同 URL 去重；同名合并成多线路 */
+  const clbugRaw = raw.length;
+
+  const lists = await Promise.all(PLAYLISTS.map((p) => fetchText(p.url).then((t) => parseM3U(t, p)).catch(() => [])));
+  lists.forEach((list, k) => list.forEach((x) => raw.push({ ...x, src: PLAYLISTS[k].id })));
+  const orgRaw = raw.length - clbugRaw;
+
+  /* 同 URL 去重（不同清单会重复收录同一路流） */
   const byUrl = new Map();
   for (const c of raw) {
-    if (!c.url || DEAD_NAMES.test(c.name) || !c.name) continue;
+    if (!c.url || !c.name || DEAD_NAMES.test(c.name)) continue;
     if (!byUrl.has(c.url)) byUrl.set(c.url, c);
   }
   const uniq = [...byUrl.values()];
+
   const verdict = new Map();
   let idx = 0;
   async function worker() {
@@ -103,27 +148,29 @@ async function build() {
       verdict.set(c.url, await probe(c.url));
     }
   }
-  await Promise.all(Array.from({ length: 16 }, worker));
-  /* 探活带耗时：同一频道多条线路按「清单响应快慢」排，最顺的当主源。
-     清单都要 3.5 秒以上的线基本是卡死源，除非只剩它，否则不进列表。 */
+  await Promise.all(Array.from({ length: PROBE_CONC }, worker));
+
   const alive = uniq.filter((c) => verdict.get(c.url).ok);
   const fast = alive.filter((c) => verdict.get(c.url).ms < 3500);
   const useList = fast.length >= alive.length * 0.5 ? fast : alive;
+
   const byName = new Map();
   for (const c of useList) {
-    const key = c.name.replace(/\s+/g, '');
-    if (!byName.has(key)) byName.set(key, { name: c.name, group: c.group, logo: c.logo || '', tvg: c.tvg || '', urls: [], ms: [] });
+    const key = c.name.replace(/\s+/g, '').toLowerCase();
+    if (!byName.has(key)) byName.set(key, { name: c.name, group: c.group, logo: c.logo || '', tvg: c.tvg || '', urls: [], ms: [], srcs: [] });
     const t = byName.get(key);
-    if (t.urls.length < 3 && t.urls.indexOf(c.url) < 0) { t.urls.push(c.url); t.ms.push(verdict.get(c.url).ms); }
+    if (t.urls.length < 3 && t.urls.indexOf(c.url) < 0) { t.urls.push(c.url); t.ms.push(verdict.get(c.url).ms); t.srcs.push(c.src); }
   }
   const channels = [...byName.values()].map((c) => {
-    const pairs = c.urls.map((u, i) => ({ u, ms: c.ms[i] })).sort((a, b) => a.ms - b.ms);
-    return { name: c.name, group: c.group, logo: c.logo, tvg: c.tvg, urls: pairs.map((p) => p.u), ms: pairs.map((p) => p.ms) };
+    const pairs = c.urls.map((u, i) => ({ u, ms: c.ms[i], src: c.srcs[i] })).sort((a, b) => a.ms - b.ms);
+    return { name: c.name, group: c.group, logo: c.logo, tvg: c.tvg, urls: pairs.map((p) => p.u), ms: pairs.map((p) => p.ms), srcs: pairs.map((p) => p.src) };
   });
+
   return {
     ok: true,
-    source: 'iptv.clbug.com',
+    sources: ['iptv.clbug.com', 'iptv-org/cn', 'iptv-org/hk', 'iptv-org/tw', 'iptv-org/zho'],
     fetched: raw.length,
+    clbugRaw, orgRaw,
     alive: alive.length,
     total: channels.length,
     elapsedMs: Date.now() - t0,
@@ -133,7 +180,8 @@ async function build() {
 }
 
 async function handle(req, res, u, send) {
-  if (u.pathname !== '/api/live/clbug') return false;
+  /* 老路径 /api/live/clbug 继续保留，内容已升级为多源合并 */
+  if (u.pathname !== '/api/live/clbug' && u.pathname !== '/api/live/all') return false;
   const fresh = CACHE.payload && Date.now() - CACHE.at < TTL;
   if (fresh && u.searchParams.get('refresh') !== '1') {
     send(res, 200, CACHE.payload);
@@ -145,8 +193,7 @@ async function handle(req, res, u, send) {
       .catch((e) => { CACHE.building = null; throw e; });
   }
   try {
-    const p = await CACHE.building;
-    send(res, 200, p);
+    send(res, 200, await CACHE.building);
   } catch (e) {
     if (CACHE.payload) send(res, 200, CACHE.payload);
     else send(res, 503, { ok: false, error: String((e && e.message) || e) });
