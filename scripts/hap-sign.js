@@ -78,6 +78,13 @@ if (process.env.KH_HAP_SKIP_REBUILD === '1') {
   console.log('  前端已按「' + (IS_DEV ? '开发端' : '客户版') + '」变体重建（KH_DEVUI=' + variantEnv.KH_DEVUI + '）');
 }
 
+/* 1.7.161 带影视资源版：内置片库必须在 build_hap.py 之后生成。
+   build_hap.py 按 app/ 重建 www，www 下多出来的文件会被清掉 ——
+   提前放进去的 seed 会被这一步删掉，打出来的还是空壳（2026-12-19 踩过）。 */
+const rSeed = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-hap-seed.js')], { cwd: ROOT, stdio: 'inherit' });
+if (rSeed.error) fail('内置片库脚本无法启动：' + rSeed.error.message);
+if (rSeed.status !== 0) fail('内置片库生成失败（exit=' + rSeed.status + '）');
+
 const r = spawnSync(py, [SCRIPT], {
   cwd: ROOT,
   stdio: 'inherit',

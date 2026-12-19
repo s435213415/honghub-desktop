@@ -1035,7 +1035,75 @@ var KH_LIB_LIMIT = 120;
 var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null };
 var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0 };
 var KH_LIB_BYID = {};   /* 当页条目登记表：findMovie 找不到本地缓存时来这里找，播放/选集才拿得到 */
-function khLibAvailable(){ try{ return !!khVodHubBase(); }catch(e){ return false; } }
+function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }catch(e){ return false; } }
+/* 1.7.161 内置片库：HAP 里带 www/seed/vod.jsonl（出厂种子库），
+   中枢连不上时照样能翻分类、能搜、能播；能连中枢就优先用中枢（更全、更新）。
+   桌面端自带中枢，本段永远走不到，留着只为双端代码一致。 */
+var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null };
+function khSeedCapable(){
+  try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; }
+}
+function khSeedUrl(){
+  try{ return new URL('seed/vod.jsonl', location.href).href; }catch(e){ return 'seed/vod.jsonl'; }
+}
+function khSeedYear(sub){
+  var m = /(19|20)\d{2}/.exec(String(sub || ''));
+  return m ? m[0] : '';
+}
+function khSeedEnsure(){
+  if(KH_SEED.loaded) return Promise.resolve(KH_SEED.items || []);
+  if(KH_SEED._p) return KH_SEED._p;
+  KH_SEED.loading = true;
+  KH_SEED._p = fetch(khSeedUrl(), { cache: 'force-cache' }).then(function(r){
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  }).then(function(txt){
+    var out = [], lines = String(txt).split('\n');
+    for(var i=0;i<lines.length;i++){
+      var ln = lines[i].trim();
+      if(!ln) continue;
+      var rec = null;
+      try{ rec = JSON.parse(ln); }catch(e){ continue; }
+      if(!rec || rec.enabled === false) continue;
+      var u = (typeof rec.urls === 'string' && rec.urls) ? rec.urls
+            : (Array.isArray(rec.urls) ? rec.urls[0] : (rec.url || ''));
+      if(!u) continue;
+      out.push({
+        id: rec.id || '', title: rec.title,
+        subtitle: rec.subtitle || '', category: rec.category || '',
+        urls: [u], format: rec.format || '', cover: rec.cover || '',
+        rating: rec.rating, year: khSeedYear(rec.subtitle),
+        addedAt: Number(rec.addedAt) || 0
+      });
+    }
+    KH_SEED.items = out; KH_SEED.loaded = true; KH_SEED.loading = false;
+    return out;
+  }).catch(function(e){
+    KH_SEED.loading = false; KH_SEED.loaded = true; KH_SEED.err = String((e && e.message) || e);
+    KH_SEED.items = [];
+    return KH_SEED.items;
+  });
+  return KH_SEED._p;
+}
+function khSeedPage(opt){
+  opt = opt || {};
+  return khSeedEnsure().then(function(all){
+    var cat = (opt.cat && opt.cat !== '全部') ? opt.cat : '';
+    var year = (opt.year && opt.year !== '全部') ? String(opt.year) : '';
+    var q = opt.q ? String(opt.q).toLowerCase() : '';
+    var list = (all || []).filter(function(r){
+      if(cat && r.category !== cat) return false;
+      if(year && r.year !== year) return false;
+      if(q && (String(r.title||'') + ' ' + String(r.subtitle||'')).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    if(opt.sort === 'rating') list.sort(function(a,b){ return (Number(b.rating)||0) - (Number(a.rating)||0); });
+    else if(opt.sort === 'new' || opt.sort === 'time') list.sort(function(a,b){ return (b.addedAt||0) - (a.addedAt||0); });
+    var off = Math.max(0, Number(opt.offset) || 0);
+    var lim = Math.max(1, Number(opt.limit) || KH_LIB_LIMIT);
+    return { resources: list.slice(off, off + lim), total: list.length, local: true };
+  });
+}
 function khHubResToItem(r, srcUrl){
   if(!r || typeof r.title !== 'string' || !r.title.trim()) return null;
   var urls = [];
@@ -1082,15 +1150,16 @@ function khHubResToItem(r, srcUrl){
 }
 function khVodPageFetch(opt){
   var base = khVodHubBase();
-  if(!base) return Promise.resolve(null);
   opt = opt || {};
+  if(!base) return khSeedPage(opt);   /* 1.7.161：没有中枢就用内置片库 */
   var qs = 'offset=' + Math.max(0, Number(opt.offset) || 0) + '&limit=' + (Number(opt.limit) || KH_LIB_LIMIT);
   if(opt.cat && opt.cat !== '全部') qs += '&cat=' + encodeURIComponent(opt.cat);
   if(opt.year && opt.year !== '全部') qs += '&year=' + encodeURIComponent(opt.year);
   if(opt.q) qs += '&q=' + encodeURIComponent(opt.q);
   if(opt.sort) qs += '&sort=' + encodeURIComponent(opt.sort);
   return fetch(base + '/vod-page.json?' + qs, { cache: 'no-store' })
-    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .catch(function(){ return khSeedPage(opt); });   /* 中枢不通也退回内置片库 */
 }
 function khLibEnsure(key, opt){
   if(KH_LIB.key === key) return;

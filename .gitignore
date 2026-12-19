@@ -104,3 +104,5 @@ harmony/signing/keys-kaihong/
 # vod.jsonl.1.gz / .2.gz 是运行期切分的历史数据，非源码
 server/data/*.jsonl.*.gz
 run-cycle-frag.js
+
+harmony/entry/src/main/resources/rawfile/www/seed/
