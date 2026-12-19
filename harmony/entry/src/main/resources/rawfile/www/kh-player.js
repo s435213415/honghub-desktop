@@ -1058,7 +1058,16 @@ function khHlsProxyUrl(url){
     var enc = function(s){
       return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
     };
-    return b + '/api/hlsp?u=' + enc(url) + '&h=' + enc(JSON.stringify(hdr));
+    var px = b + '/api/hlsp?u=' + enc(url) + '&h=' + enc(JSON.stringify(hdr));
+    /* hls.js 自己发清单/分片请求，不能走 khFetch 自动注入请求头；局域网中枢开启口令时
+       必须把 token 放进查询参数，否则首清单 401 后会错误回退直连并被 CORS 拦截。 */
+    try{
+      var tok = '';
+      if(typeof khAccessToken === 'function') tok = khAccessToken();
+      if(!tok) tok = String(localStorage.getItem('kh_access_token') || localStorage.getItem('khHubToken') || '');
+      if(tok) px += '&token=' + encodeURIComponent(tok);
+    }catch(eTok){}
+    return px;
   }catch(e){ return ''; }
 }
 function startHls(url, startPos){

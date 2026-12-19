@@ -14,8 +14,8 @@
     },
     "hap": {
       "file": "honghub-harmony.hap",
-      "size": 2813647,
-      "sha256": "a81a6aa1de4456a9c76e82015556ea1741c46a50b5852bfbb59f4242822b9e27",
+      "size": 2813644,
+      "sha256": "cc99bec8135ce91da81048459709873a7da41cf01e867541950bf71d94cafa0a",
       "versionCode": 1000282,
       "reused": false
     }

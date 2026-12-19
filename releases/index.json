@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-19T12:48:26.180Z",
+  "generatedAt": "2026-12-19T13:21:24.135Z",
   "latest": {
     "versionName": "1.7.166",
     "versionCode": 1000282
@@ -66,8 +66,8 @@
         },
         "hap": {
           "path": "releases/v1.7.166/HongHubMovie.hap",
-          "size": 2813647,
-          "sha256": "a81a6aa1de4456a9c76e82015556ea1741c46a50b5852bfbb59f4242822b9e27"
+          "size": 2813644,
+          "sha256": "cc99bec8135ce91da81048459709873a7da41cf01e867541950bf71d94cafa0a"
         }
       },
       "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.166.exe",

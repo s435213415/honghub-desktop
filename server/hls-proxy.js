@@ -27,6 +27,13 @@ let cacheBytes = 0;
 function b64e(s) { return Buffer.from(String(s), 'utf8').toString('base64url'); }
 function b64d(s) { try { return Buffer.from(String(s), 'base64url').toString('utf8'); } catch (e) { return ''; } }
 
+/* hls.js / 原生媒体请求不能像 khFetch 一样统一注入 X-KH-Access-Token，
+   局域网开启口令后，首条清单和服务端重写出的子清单/分片都必须把 token 放在 query 上。 */
+function withToken(u, token) {
+  if (!token) return u;
+  return u + (u.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token);
+}
+
 function fetchBuf(url, headers) {
   return new Promise((resolve, reject) => {
     let u;
@@ -67,17 +74,17 @@ const agentHttps = new https.Agent({ keepAlive: true, maxSockets: 16 });
 
 function abs(u, base) { try { return new URL(u, base).toString(); } catch (e) { return u; } }
 
-function proxyManifest(target, hdr) {
-  return '/api/hlsp?u=' + b64e(target) + '&h=' + b64e(JSON.stringify(hdr || {}));
+function proxyManifest(target, hdr, token) {
+  return withToken('/api/hlsp?u=' + b64e(target) + '&h=' + b64e(JSON.stringify(hdr || {})), token);
 }
 /* 加密源的 #EXT-X-KEY 与 fMP4 的 #EXT-X-MAP 指向的是二进制（key / init 段），
    不能按清单处理：早期把它们也塞进 /api/hlsp，接口一看内容不是 #EXTM3U 就回 502，
    播放器拿不到 key 直接黑屏（2026-12-18 v.gsuus.com 的 AES-128 源实测）。 */
-function proxyBin(target, hdr) {
-  return '/api/hlsp?u=' + b64e(target) + '&h=' + b64e(JSON.stringify(hdr || {})) + '&k=1';
+function proxyBin(target, hdr, token) {
+  return withToken('/api/hlsp?u=' + b64e(target) + '&h=' + b64e(JSON.stringify(hdr || {})) + '&k=1', token);
 }
-function proxySeg(pkey, i) {
-  return '/api/hseg?p=' + pkey + '&i=' + i;
+function proxySeg(pkey, i, token) {
+  return withToken('/api/hseg?p=' + pkey + '&i=' + i, token);
 }
 
 function evict() {
@@ -145,7 +152,7 @@ function prefetch(pkey, i) {
   }
 }
 
-function rewriteManifest(txt, base, hdr) {
+function rewriteManifest(txt, base, hdr, token) {
   const isMaster = /#EXT-X-STREAM-INF/.test(txt);
   const lines = txt.split(/\r?\n/);
   const segUrls = [];
@@ -156,17 +163,17 @@ function rewriteManifest(txt, base, hdr) {
     if (!t) { out.push(L); continue; }
     if (t.charAt(0) === '#') {
       if (/URI="/.test(L)) {
-        L = L.replace(/URI="([^"]+)"/g, (m, u) => 'URI="' + proxyBin(abs(u, base), hdr) + '"');
+        L = L.replace(/URI="([^"]+)"/g, (m, u) => 'URI="' + proxyBin(abs(u, base), hdr, token) + '"');
       }
       out.push(L);
       continue;
     }
     const target = abs(t, base);
     if (isMaster) {
-      out.push(proxyManifest(target, hdr));
+      out.push(proxyManifest(target, hdr, token));
     } else {
       segUrls.push(target);
-      out.push(proxySeg(b64e(base), segUrls.length - 1));
+      out.push(proxySeg(b64e(base), segUrls.length - 1, token));
     }
   }
   return { text: out.join('\n'), isMaster: isMaster, segUrls: segUrls, base: base };
@@ -174,6 +181,7 @@ function rewriteManifest(txt, base, hdr) {
 
 async function handle(req, res, u, send, cors) {
   const p = u.pathname;
+  const authToken = String((req.headers && req.headers['x-kh-access-token']) || u.searchParams.get('token') || '');
   if (p === '/api/hlsp') {
     const target = b64d(u.searchParams.get('u') || '');
     let hdr = {};
@@ -195,7 +203,7 @@ async function handle(req, res, u, send, cors) {
       }
       const txt = r.body.toString('utf8');
       if (!/^\s*#EXTM3U/.test(txt)) { cors(res); send(res, 502, { ok: false, error: '不是 m3u8' }); return; }
-      const rw = rewriteManifest(txt, target, hdr);
+      const rw = rewriteManifest(txt, target, hdr, authToken);
       if (!rw.isMaster) {
         const pl = plSet(b64e(target), rw.segUrls);
         pl.headers = hdr;
