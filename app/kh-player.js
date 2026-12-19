@@ -1564,7 +1564,21 @@ function failReasonText(){
      改为先按错误码判，只有网络类失败（code 0/2）或无其它线索时才落到 E-OFFLINE；
      本机 file:/docs: 源一律不算断网。 */
   if(code === 1) r = 'E-ABORT · 播放被中断（页面切换或线路中止）：点重试继续播放';
-  else if(code === 4) r = 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换一条线路，中枢会在源体检时把它降权';
+  else if(code === 4) r = (function(){
+    /* 1.7.162：code=4 有两类完全不同的原因，文案必须分开 ——
+       ①源失效（404/HTML）②本机根本不吃这个容器/编码（MKV、H.265）。
+       旧版一律说「线路失效」，客户据此换了十次源也播不了。 */
+    var cap = null;
+    try{ cap = (typeof khCodecCap === 'function') ? khCodecCap() : null; }catch(e){ cap = null; }
+    var isMkv = /\.mkv(\?|$)/i.test(src);
+    var noHevc = cap && !cap.hevc;
+    var noMkv = cap && isMkv && !cap.mkv;
+    if(noMkv || (noHevc && fk === 'hevc')){
+      return 'E-CODEC · 这台设备播不了这个格式' + (isMkv ? '（MKV 封装）' : '（H.265 / HEVC 编码）') +
+        '：本机解码能力不支持，换个 H.264 的线路就能看，不是片子坏了';
+    }
+    return 'E-SRC · 片源无效或格式不支持（404 / 非视频内容）：这条线路大概率已失效，建议换一条线路，中枢会在源体检时把它降权';
+  })();
   else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
   else if(code === 2) r = offline ? 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试' : 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
   else if(fk === 'hevc') r = 'E-HEVC · 片源是 H.265 编码，本机硬件解码不支持：已试过其他线路仍失败，请换台或换低清线路' + (fd ? '（' + fd + '）' : '');
@@ -1931,7 +1945,8 @@ function khHideBuffering(){
 }
 /* ---- 弱网提示条（借鉴 #67）----
    只在国内片源常见的那种「能连上、但一直转圈」场景出现：
-   缓冲满 6 秒还没出画面才弹，给「一键降档 / 换个源」两个动作，
+   缓冲 4.5 秒还没出画面就弹（1.7.162 从 6 秒下调：采集源普遍偏慢，
+   等到 6 秒客户已经在骂了），给「一键降档 / 换个源」两个动作，
    关掉后本次播放不再打扰（换个片或重新加载会重置）。 */
 function khSlowNetArm(){
   if(!els.slowNet) return;
@@ -1942,7 +1957,7 @@ function khSlowNetArm(){
     if(!els.buffering || !els.buffering.classList.contains('show')) return;
     if(!state.movie) return;
     khSlowNetShow();
-  }, 6000);
+  }, 4500);
 }
 function khSlowNetDisarm(){
   if(state.slowNetTimer){ try{ clearTimeout(state.slowNetTimer); }catch(e){} state.slowNetTimer = 0; }

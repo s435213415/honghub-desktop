@@ -4406,7 +4406,7 @@ if(window.khDl && window.khDl.on){
 /* ---------------- 中英切换：覆盖顶栏导航、播放器控制、设置页标题（其余中文兜底） ---------------- */
 var KH_L10N = {
   en: {
-    nav: { home:'Home', live:'Live', category:'Categories', fav:'Favorites', history:'History', url:'URL', sites:'Sites', resources:'Library', issues:'Issues', settings:'Settings', about:'About' },
+    nav: { home:'Home', live:'Live', category:'Categories', fav:'Favorites', history:'History', url:'URL', sites:'Sites', resources:'Library', issues:'Diagnose', settings:'Settings', about:'About' },
     ctrl: {
       'live-prev':'Prev', 'live-next':'Next', 'live-fav':'Favorite', 'live-list':'Channels',
       back10:'«10s', fwd10:'10s»', rate:'Speed', fullscreen:'Fullscreen', pip:'PiP',
@@ -4550,7 +4550,7 @@ var KH_L10N = {
     placeholder: 'Search title / cast / tag'
   },
   zh: {
-    nav: { home:'首页', live:'直播', category:'分类', fav:'收藏', history:'历史', url:'网址', sites:'网站', resources:'资源', issues:'🩺 问题', settings:'⚙ 设置', about:'关于' },
+    nav: { home:'首页', live:'直播', category:'分类', fav:'收藏', history:'历史', url:'网址', sites:'网站', resources:'资源', issues:'🩺 诊断', settings:'⚙ 设置', about:'关于' },
     ctrl: {
       'live-prev':'▲ 上一台', 'live-next':'▼ 下一台', 'live-fav':'☆ 收藏', 'live-list':'▦ 频道',
       back10:'«10s', fwd10:'10s»', rate:'倍速', fullscreen:'⛶ 全屏', pip:'🖼 画中画',
@@ -5469,6 +5469,25 @@ try{
 }catch(e){}
 
 /* 1.7.154 设备心跳：每 60 秒自动上报在线/IP/版本/型号，设备面板实时显示在线离线，换 IP 自动更新 */
+/* 1.7.162：编解码能力探测。
+   客户机架构/显卡千差万别，H.264 能播不代表 HEVC 能播、MKV 更是看系统。
+   起播前把这些问一遍 <video>，随心跳上报，中枢就能攒出「这台机器能播什么」的兼容表，
+   而不是等客户点了报了错才知道。结果同时给播放器文案用。 */
+function khCodecCap(){
+  if(window.KH_CODEC_CAP) return window.KH_CODEC_CAP;
+  var cap = { h264: '', hevc: '', vp9: '', av1: '', mkv: '' };
+  try{
+    var v = document.createElement('video');
+    var t = function(mime){ try{ return String(v.canPlayType(mime) || ''); }catch(e){ return ''; } };
+    cap.h264 = t('video/mp4; codecs="avc1.42E01E"');
+    cap.hevc = t('video/mp4; codecs="hvc1.1.6.L93.B0"');
+    cap.vp9 = t('video/webm; codecs="vp9"');
+    cap.av1 = t('video/mp4; codecs="av01.0.05M.08"');
+    cap.mkv = (t('video/x-matroska') || t('video/mkv'));
+  }catch(e){}
+  window.KH_CODEC_CAP = cap;
+  return cap;
+}
 function khHeartbeat(){
   if(!window.fetch) return;
   try{
@@ -5486,7 +5505,8 @@ function khHeartbeat(){
       name: d.marketName || d.model || (pf === 'harmony' ? '鸿汇影开鸿设备' : '鸿汇影桌面端'),
       model: d.model || d.marketName || '', platform: pf,
       osVersion: d.osVersion || '', appVersion: d.appVersion || (typeof KH_APP_VERSION !== 'undefined' ? KH_APP_VERSION : ''),
-      appCode: KH_APP_CODE || 0, ua: ua.slice(0, 160)
+      appCode: KH_APP_CODE || 0, ua: ua.slice(0, 160),
+      codec: khCodecCap()
     };
     khFetch('/api/device/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), cache: 'no-store' }).catch(function(){});

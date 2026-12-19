@@ -15,7 +15,11 @@ const OUT = path.join(OUTDIR, 'vod.jsonl');
 if (!fs.existsSync(SRC)) { console.error('  缺少 server/seed/vod.jsonl，无法生成内置片库'); process.exit(1); }
 
 const lines = fs.readFileSync(SRC, 'utf8').split(/\r?\n/);
-const out = [];
+/* 1.7.162：出厂库按类封顶。全量 3869 条 / 1.2MB 打进 HAP，每改一条片库
+   整个包就变一次，增量更新等于永远失效；设备首屏也白白拉一堆用不上的条目。
+   每类留 KH_SEED_PER_CAT 条（默认 220），够翻够搜，剩下交给中枢实时拉。 */
+const PER_CAT = Math.max(20, Number(process.env.KH_SEED_PER_CAT) || 220);
+const buckets = new Map();
 let skip = 0;
 for (const ln of lines) {
   const t = ln.trim();
@@ -27,7 +31,11 @@ for (const ln of lines) {
     ? r.urls
     : (Array.isArray(r.urls) ? r.urls[0] : (r.url || ''));
   if (!u) { skip++; continue; }
-  out.push(JSON.stringify({
+  const cat = r.category || '未分类';
+  if (!buckets.has(cat)) buckets.set(cat, []);
+  const arr = buckets.get(cat);
+  if (arr.length >= PER_CAT) continue;
+  arr.push(JSON.stringify({
     id: r.id || '',
     title: r.title,
     category: r.category || '',
@@ -39,6 +47,8 @@ for (const ln of lines) {
     addedAt: r.addedAt
   }));
 }
+const out = [];
+buckets.forEach(function (arr) { arr.forEach(function (l) { out.push(l); }); });
 
 fs.mkdirSync(OUTDIR, { recursive: true });
 fs.writeFileSync(OUT, out.join('\n') + '\n');
@@ -47,6 +57,6 @@ const sz = fs.statSync(OUT).size;
 const cats = {};
 out.forEach(function (l) { try { const c = JSON.parse(l).category || '未分类'; cats[c] = (cats[c] || 0) + 1; } catch (e) {} });
 console.log('  内置片库：' + out.length + ' 条 · ' + (sz / 1048576).toFixed(2) + ' MB → ' + path.relative(ROOT, OUT) +
-  (skip ? '（跳过 ' + skip + ' 条：禁用/无地址/格式坏）' : ''));
+  '（每类上限 ' + PER_CAT + (skip ? '；跳过 ' + skip + ' 条：禁用/无地址/格式坏' : '') + '）');
 console.log('  分类：' + Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; })
   .map(function (k) { return k + ' ' + cats[k]; }).join(' · '));

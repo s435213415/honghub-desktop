@@ -377,6 +377,16 @@ function noteHeartbeat(payload, remoteIp) {
       appVersion: String(p.appVersion || cur.appVersion || '').slice(0, 40),
       appCode: Number(p.appCode || cur.appCode || 0) || 0,
       ua: String(p.ua || cur.ua || '').slice(0, 160),
+      /* 编解码能力表：设备自报「能播什么」，中枢据此判断该给它推哪条线路 */
+      codec: (p.codec && typeof p.codec === 'object')
+        ? {
+          h264: String(p.codec.h264 || '').slice(0, 8),
+          hevc: String(p.codec.hevc || '').slice(0, 8),
+          vp9: String(p.codec.vp9 || '').slice(0, 8),
+          av1: String(p.codec.av1 || '').slice(0, 8),
+          mkv: String(p.codec.mkv || '').slice(0, 8)
+        }
+        : (cur.codec || null),
       lastVia: 'heartbeat',
       source: cur.source || 'heartbeat'
     });
