@@ -66,6 +66,14 @@ async function runInBrowser(lib, calls, out) {
     }
     out.browser = exe || 'bundled chromium';
     const page = await browser.newPage();
+    /* 1.7.158o：Win 首启三条提示（#khWinGuide）只弹一次，但冒烟页面每次都是干净 localStorage，
+       它会盖在页面上吃掉指针事件，把面板真点全拦掉。这里在页面脚本跑之前当成「已看过」，
+       与下面摘 khConsentOverlay 同属冒烟环境处理，不改产品逻辑。 */
+    try {
+      const markWinGuideSeen = () => { try { localStorage.setItem('kh_win_guide_v1', '1'); } catch (e) {} };
+      if (page.addInitScript) await page.addInitScript(markWinGuideSeen);
+      else if (page.evaluateOnNewDocument) await page.evaluateOnNewDocument(markWinGuideSeen);
+    } catch (e) {}
     page.on('pageerror', e => out.errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') (out.consoleErrors || (out.consoleErrors = [])).push(m.text().slice(0, 200)); });
     // 副作用隔离：只读 GET 放行，任何写操作 / 下载 / 安装端点一律 stub
