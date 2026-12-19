@@ -104,6 +104,14 @@ function normItem(raw) {
   if (/^https?:\/\//i.test(cover)) out.cover = cover.slice(0, 400);
   const rating = Number(raw.rating);
   if (isFinite(rating) && rating > 0) out.rating = Math.min(10, Math.round(rating * 10) / 10);
+  /* 1.7.164：站点原生二级分类（动作片 / 国产剧 / 日韩动漫 …）。以前 normItem 不认 tags，
+     采集侧写了这字段，读库时也被丢掉，前端标签筛选只剩「自建」一个值。
+     这里原样保留，toResource 会带出去给分类页做二级筛选。 */
+  const tags = (Array.isArray(raw.tags) ? raw.tags : [])
+    .map((t) => String(t == null ? '' : t).trim().slice(0, 12)).filter(Boolean);
+  if (tags.length) out.tags = Array.from(new Set(tags)).slice(0, 4);
+  const cast = String(raw.cast == null ? '' : raw.cast).trim();
+  if (cast) out.cast = cast.slice(0, 60);
   return out;
 }
 
@@ -241,6 +249,18 @@ function query(opt) {
   if (cat && cat !== '全部') items = items.filter((x) => x.category === cat);
   const yr = String(o.year || '').trim();
   if (yr && yr !== '全部') items = items.filter((x) => matchYear(yearOf(x), yr));
+  /* 1.7.164 二级分类：按原生分类（tags）统计一份可点清单，再按选中项过滤。
+     统计放在筛选之前，切二级分类时上方可选清单不会自己缩没。 */
+  const tagSel = String(o.tag || '').trim();
+  const tagMap = {};
+  items.forEach((x) => {
+    (Array.isArray(x.tags) ? x.tags : []).forEach((t) => { if (t) tagMap[t] = (tagMap[t] || 0) + 1; });
+  });
+  const tagCounts = Object.keys(tagMap)
+    .map((t) => ({ tag: t, n: tagMap[t] }))
+    .sort((a, b) => (b.n - a.n) || a.tag.localeCompare(b.tag, 'zh'))
+    .slice(0, 60);
+  if (tagSel && tagSel !== '全部') items = items.filter((x) => Array.isArray(x.tags) && x.tags.indexOf(tagSel) >= 0);
   const q = String(o.q || '').trim().toLowerCase();
   if (q) {
     const qs = q.split(/\s+/).filter(Boolean);
@@ -281,6 +301,7 @@ function query(opt) {
     max: MAX,
     categories: CATS,
     catCounts,
+    tagCounts,
     generatedAt: new Date().toISOString(),
     resources: page
   };

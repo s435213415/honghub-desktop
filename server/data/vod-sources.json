@@ -1,7 +1,7 @@
 {
-  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容：新增速播资源（subocj.com，独立片库）与 360资源站(备)、金鹰(备) 两个备用入口，当前 16 站。",
+  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容至 24 站；2026-12-19 复测 22/24 活，另测 81 个公开候选仅 2 个可用（玉兔/黑料），并入后 26 站。单站库容 5~13 万部、分类 21~63 个。",
   "schema": 1,
-  "updatedAt": "2026-12-17T04:22:19.977Z",
+  "updatedAt": "2026-12-19T08:43:23.094Z",
   "sites": [
     {
       "name": "光速资源",
@@ -106,6 +106,16 @@
       "name": "无尽备用线",
       "api": "https://api.wujinapi.com/api.php/provide/vod/",
       "addedFrom": "public-list"
+    },
+    {
+      "api": "https://apiyutu.com/api.php/provide/vod/",
+      "addedFrom": "probe-1219",
+      "name": "玉兔资源"
+    },
+    {
+      "api": "https://www.heiliaozyapi.com/api.php/provide/vod/",
+      "addedFrom": "probe-1219",
+      "name": "黑料资源"
     }
   ]
 }

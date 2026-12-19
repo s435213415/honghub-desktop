@@ -17,8 +17,9 @@ if (!fs.existsSync(SRC)) { console.error('  缺少 server/seed/vod.jsonl，无�
 const lines = fs.readFileSync(SRC, 'utf8').split(/\r?\n/);
 /* 1.7.162：出厂库按类封顶。全量 3869 条 / 1.2MB 打进 HAP，每改一条片库
    整个包就变一次，增量更新等于永远失效；设备首屏也白白拉一堆用不上的条目。
-   每类留 KH_SEED_PER_CAT 条（默认 220），够翻够搜，剩下交给中枢实时拉。 */
-const PER_CAT = Math.max(20, Number(process.env.KH_SEED_PER_CAT) || 220);
+   1.7.163：客户反馈「内置片库种类少、资源少」——每类 220 条太空，按类顶到 600
+   （源里不够 600 的类就全量带），出厂约 3200 条 / 1MB，六类都满；剩下仍由中枢实时拉。 */
+const PER_CAT = Math.max(20, Number(process.env.KH_SEED_PER_CAT) || 600);
 const buckets = new Map();
 let skip = 0;
 for (const ln of lines) {

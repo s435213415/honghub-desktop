@@ -1125,7 +1125,7 @@ function khLoadItemEps(m, cb){
    片库不再整套塞进 localStorage：分类/搜索/「加载更多」都直接向中枢要一页（/vod-page.json），
    库多大都能一页页翻到头，设备端只留当前页；拉不到（离线）时页面自动退回本机缓存的老逻辑。 */
 var KH_LIB_LIMIT = 120;
-var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null, local: false, retryAt: 0 };
+var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null, local: false, retryAt: 0, tagCounts: [] };
 var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, local: false, retryAt: 0 };
 var KH_LIB_BYID = {};   /* 当页条目登记表：findMovie 找不到本地缓存时来这里找，播放/选集才拿得到 */
 function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }catch(e){ return false; } }
@@ -1312,6 +1312,8 @@ function khVodPageFetch(opt){
   var qs = 'offset=' + Math.max(0, Number(opt.offset) || 0) + '&limit=' + (Number(opt.limit) || KH_LIB_LIMIT);
   if(opt.cat && opt.cat !== '全部') qs += '&cat=' + encodeURIComponent(opt.cat);
   if(opt.year && opt.year !== '全部') qs += '&year=' + encodeURIComponent(opt.year);
+  /* 1.7.164：二级分类（站点原生分类名，如「动作片」）由中枢侧过滤，翻页也能跨全库 */
+  if(opt.tag && opt.tag !== '全部') qs += '&tag=' + encodeURIComponent(opt.tag);
   if(opt.q) qs += '&q=' + encodeURIComponent(opt.q);
   if(opt.sort) qs += '&sort=' + encodeURIComponent(opt.sort);
   return fetch(base + '/vod-page.json?' + qs, { cache: 'no-store' })
@@ -1334,6 +1336,7 @@ function khLibEnsure(key, opt){
   }
   KH_LIB.key = key; KH_LIB.loading = true; KH_LIB.loaded = false; KH_LIB.err = '';
   KH_LIB.items = []; KH_LIB.total = 0; KH_LIB.next = 0; KH_LIB.opt = opt || {};
+  KH_LIB.tagCounts = [];   /* 1.7.164：换大类/年份就清掉旧的二级分类清单，避免显示上一个分类的长尾 */
   KH_LIB.local = false; KH_LIB.retryAt = 0;
   khLibFetch(false, key);
 }
@@ -1352,6 +1355,9 @@ function khLibFetch(append, keyAt){
     for(var j=0;j<src.length;j++){ if(seen[src[j].id]) continue; seen[src[j].id] = 1; merged.push(src[j]); }
     KH_LIB.items = merged;
     KH_LIB.total = Number(d && d.total) || merged.length;
+    /* 1.7.164：中枢给的全库二级分类统计（按当前大类/年份算），分类页据此出 chips，
+       不再只能从已加载的那一页里凑标签。 */
+    KH_LIB.tagCounts = Array.isArray(d && d.tagCounts) ? d.tagCounts : (KH_LIB.tagCounts || []);
     KH_LIB.next = opt.offset + arr.length;
     KH_LIB.loaded = true; KH_LIB.loading = false; KH_LIB.err = '';
     /* 1.7.161：记住这份数据是不是内置片库兜底。兜底就置 local，让 khLibEnsure 限流重试中枢，

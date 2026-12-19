@@ -1971,9 +1971,12 @@ function render(){
   } else if(state.view === 'category'){
     /* 1.7.152 片库无上限：能连中枢就按需分页（库多大都翻得到），连不上退回本机缓存 */
     var yr = state.catYear || '全部';
+    /* 1.7.164：二级分类（站点原生分类，如「动作片」「日韩动漫」）。要和分类/年份一起进 key，
+       否则切二级分类不会重新向中枢取数，只能筛当前这一页，翻页就断。 */
+    var tg = state.catTag || '';
     var _libRemote = (typeof khLibAvailable === 'function' && khLibAvailable());
-    var _lkey = state.category + '|' + yr + '|' + kw;
-    if(_libRemote) khLibEnsure(_lkey, { cat: state.category, year: yr, q: kw });
+    var _lkey = state.category + '|' + yr + '|' + (tg || '') + '|' + kw;
+    if(_libRemote) khLibEnsure(_lkey, { cat: state.category, year: yr, tag: tg, q: kw });
     var _libActive = _libRemote && KH_LIB.key === _lkey && (KH_LIB.loaded || KH_LIB.loading);
     var _libHead;
     if(_libActive && KH_LIB.loaded) _libHead = '共 ' + KH_LIB.total + ' 部，点击海报直接播放';
@@ -1994,15 +1997,24 @@ function render(){
       }).join('') + '</div>';
     /* 1.7.95 标签筛选（台账 P2-B04）：内置片源没有「地区」字段，不编造地区维度，
        改用真实存在的标签（开源授权 / 动画 / 科幻 / 剧情 …）做第三维筛选。 */
-    var _tagAll = [];
-    allMovies().forEach(function(m){ (m.tags || []).forEach(function(t){ if(t && _tagAll.indexOf(t) < 0) _tagAll.push(t); }); });
-    var _tagTop = _tagAll.slice(0, 10);
-    var tg = state.catTag || '';
-    if(tg && tg !== '全部' && _tagTop.indexOf(tg) < 0) { tg = ''; state.catTag = ''; }
-    if(_tagTop.length){
+    /* 1.7.95 / 1.7.164 二级分类筛选：以前只能从「已加载的那一页」里凑标签（最多 10 个），
+       片库上万部时等于形同虚设。现在优先用中枢返回的全库 tagCounts（带条数），
+       连不上中枢或中枢版本旧时才退回本页聚合。点选后由中枢侧过滤，翻页仍覆盖全库。 */
+    var _tagAll = [], _tagTopN = [];
+    if(_libActive && KH_LIB.loaded && KH_LIB.tagCounts && KH_LIB.tagCounts.length){
+      KH_LIB.tagCounts.forEach(function(x){
+        if(!x || !x.tag) return;
+        _tagAll.push(x.tag); _tagTopN.push(x.tag);
+      });
+    } else {
+      allMovies().forEach(function(m){ (m.tags || []).forEach(function(t){ if(t && _tagAll.indexOf(t) < 0) _tagAll.push(t); }); });
+      _tagTopN = _tagAll.slice(0, 16);
+    }
+    if(tg && tg !== '全部' && _tagAll.indexOf(tg) < 0){ tg = ''; state.catTag = ''; }
+    if(_tagTopN.length){
       html += '<div class="chips" style="margin-top:6px">' +
-        '<button class="chip ' + (!tg || tg === '全部' ? 'on' : '') + '" data-act="cat-tag" data-t="全部">全部标签</button>' +
-        _tagTop.map(function(t){
+        '<button class="chip ' + (!tg || tg === '全部' ? 'on' : '') + '" data-act="cat-tag" data-t="全部">全部二级分类</button>' +
+        _tagTopN.map(function(t){
           return '<button class="chip ' + (tg === t ? 'on' : '') + '" data-act="cat-tag" data-t="' + esc(t) + '">' + esc(t) + '</button>';
         }).join('') + '</div>';
     }

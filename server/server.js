@@ -1593,7 +1593,10 @@ function autoAddPresetFeatures() {
 const AUTO_RUN_ENABLED = process.env.AUTO_RUN_ENABLED !== '0';           // 默认开启；置 0 关闭
 const AUTO_OPTIMIZE = process.env.AUTO_OPTIMIZE !== '0';                  // 自动优化：默认开启（中枢按计划自我优化）
 const AUTO_GOVERN = process.env.AUTO_GOVERN === '1' || AUTO_OPTIMIZE;    // 默认开启「智能自治 / 自动优化」；置 AUTO_OPTIMIZE=0 关闭
-const AUTO_RUN_INTERVAL_MS = (Number(process.env.AUTO_RUN_INTERVAL_HOURS) || 24) * 3600 * 1000; // 默认每 24 小时
+/* 1.7.164：默认从「每 24 小时」缩到「每 6 小时」。用户反馈「跟不上节奏」——
+   新剧上站后最长要等一天才进库；改后与追更、直播源巡检同频。
+   AUTO_RUN_INTERVAL_HOURS 可覆盖，AUTO_OPTIMIZE=0 可整体关闭。 */
+const AUTO_RUN_INTERVAL_MS = (Number(process.env.AUTO_RUN_INTERVAL_HOURS) || 6) * 3600 * 1000;
 const AUTO_RUN_HOUR = (function () {                                    // 可选：指定本地小时(0-23)每日定点运行
   const h = Number(process.env.AUTO_RUN_HOUR);
   return Number.isInteger(h) && h >= 0 && h <= 23 ? h : null;
@@ -2407,6 +2410,8 @@ function handleRequest(req, res) {
         offset: u.searchParams.get('offset'),
         limit: u.searchParams.get('limit') || 120,
         cat: u.searchParams.get('cat') || '',
+        /* 1.7.164：二级分类（站点原生分类名，如「动作片」），配合返回的 tagCounts 做分类页二级筛选 */
+        tag: u.searchParams.get('tag') || '',
         year: u.searchParams.get('year') || '',
         q: u.searchParams.get('q') || '',
         sort: u.searchParams.get('sort') || ''

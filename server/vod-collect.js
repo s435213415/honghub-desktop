@@ -22,14 +22,19 @@ const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 
 const DEFAULTS = {
-  limit: 4000,        /* 1.7.144：库上限 3000，一轮多抓做余量 */
-  pages: 24,
-  perSource: 700,
-  perCategory: 600,   /* 1.7.144：六类满配可到 3600，实际看站点库容 */
-  balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>） */
+  /* 1.7.164：片库不设上限。limit / perSource / perCategory 全设 0 = 不封顶，
+     能收多少取决于站点真有多少片；唯一的时间边界是 pages 与 nativePerClass 两个「深度」参数。 */
+  limit: 0,
+  pages: 0,              /* 0 = 翻到站点 pagecount 为止（内部最多 60 页，防个别站无 pagecount 死循环） */
+  perSource: 0,
+  perCategory: 0,
+  balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>）；不设上限时自动跳过 */
+  nativeCats: true,  /* 1.7.164：按站点原生分类表逐类扫一遍（长尾类目靠它才进得来） */
+  nativePerClass: 60,    /* 每个原生分类的深度（时间成本，不是条数上限） */
+  nativeMax: 0,          /* 0 = 原生分类扫库的总量也不设上限 */
   probe: true,
-  probeTimeout: 8000,
-  concurrency: 8,
+  probeTimeout: 5000,    /* 1.7.164：8s→5s。慢源本来就不该占首页，压超时等于顺带筛掉 */
+  concurrency: 20,       /* 1.7.164：探活并发 8→20 —— 采集时长的大头全在探活 */
   dry: false,
   sourcesFile: ''
 };
@@ -197,7 +202,8 @@ async function fetchPage(api, page, typeId, site) {
 /* 1.7.141：站点自己声明的分类表（苹果CMS 的 class 字段），用来给「缺口类别」定向发请求。
    站点各自的 type_id 编号五花八门，只能按分类名回推，不能写死 1/2/3/4。 */
 const classCache = new Map();
-async function classIds(api, cat, site) {
+/* 1.7.164：分类表整表返回（不只按 6 大类回推）。原生分类扫库要用全部 20~60 个二级分类。 */
+async function classListOf(api, site) {
   let list = classCache.get(api);
   if (!list) {
     try {
@@ -210,7 +216,11 @@ async function classIds(api, cat, site) {
     } catch (e) { list = []; }
     classCache.set(api, list);
   }
-  return list.filter((x) => CAT_MAP.some(([re, c]) => c === cat && re.test(x.name)))
+  return list;
+}
+async function classIds(api, cat, site) {
+  return (await classListOf(api, site))
+    .filter((x) => CAT_MAP.some(([re, c]) => c === cat && re.test(x.name)))
     /* 1.7.143：把分类名一起带出去 —— 站点里「电影/纪录片」这种混合分类，只有纯「纪录片」
        才敢整类归到纪录片，混合分类仍按片名判断，否则电影会被塞进纪录片。 */
     .map((x) => ({ id: x.id, name: x.name }));
@@ -546,12 +556,18 @@ async function run(opt) {
   const seen = new Set();
   const existingTitles = new Set((vod.readAll() || []).map((x) => vod.titleKey(x.title)).filter(Boolean));
   const bucket = {};
-  const quota = Math.max(4, Number(o.perCategory) || 40);
+  /* 1.7.164：一切配额都可以设为 0 = 不设上限。
+     总量/每类/每站都不封顶，唯一的边界是「翻页深度」（pages）和「每类深度」（nativePerClass）——
+     那两个是时间成本，不是条数上限。片库能长多大，取决于站点真有多少片。 */
+  const quota = Number(o.perCategory) > 0 ? Number(o.perCategory) : Infinity;
+  const perSourceCap = Number(o.perSource) > 0 ? Number(o.perSource) : Infinity;
+  const pickLimit = Number(o.limit) > 0 ? Number(o.limit) : Infinity;
+  const pageCap = Number(o.pages) > 0 ? Number(o.pages) : 60;
 
   /* 1.7.141：入库判据统一走 take()，按品类配额收，而不是「前 N 条收满就停」。
      2026-12-17：默认跳过片库里已有同名剧，把探活名额留给真正的新片（多站同剧不再重复占额度；
      想刷新老片地址时传 refreshExisting:true）。 */
-  function take(v, rec, forceCat) {
+  function take(v, rec, forceCat, noQuota) {
     const pe = parseEpisodes(v);
     const urls = pe.urls;
     if (!urls.length) return false;
@@ -560,10 +576,13 @@ async function run(opt) {
     const tk = vod.titleKey(title);
     if (!o.refreshExisting && tk && existingTitles.has(tk)) return false;
     const category = forceCat || catOf(v);
-    if ((bucket[category] || 0) >= quota) return false;
+    if (!noQuota && (bucket[category] || 0) >= quota) return false;
     seen.add(title);
-    bucket[category] = (bucket[category] || 0) + 1;
+    if (!noQuota) bucket[category] = (bucket[category] || 0) + 1;
     rec.usable++;
+    /* 1.7.164：站点原生二级分类（动作片 / 国产剧 / 日韩动漫 / 港台综艺…）随片落库。
+       这是「种类少」的真正来源：站点 20~60 个分类以前被压成 6 个大类。 */
+    const nativeName = String(v.type_name || v.vod_class || v.vod_type_name || '').trim().slice(0, 12);
     cands.push({
       title,
       category,
@@ -572,6 +591,8 @@ async function run(opt) {
       /* 1.7.141：封面/评分随片源落库，客户端不用再靠刮削兜底 */
       cover: picOf(v),
       rating: scoreOf(v),
+      tags: nativeName ? [nativeName] : undefined,
+      cast: String(v.vod_actor || '').trim().slice(0, 60) || undefined,
       /* 只有真多集才下发 eps，单集片源保持旧形态，老客户端照常吃 */
       eps: pe.eps.length > 1 ? pe.eps : undefined,
       note: '采集：' + rec.name + '（' + (v.vod_id || '-') + '）',
@@ -599,8 +620,8 @@ async function run(opt) {
      并且某站取够 perSource 立刻停，不再白跑剩下的页。 */
   await mapLimit(active, Math.max(1, Math.min(16, o.listConcurrency || 8)), async (site) => {
     const rec = recOf.get(site.api);
-    for (let p = 1; p <= o.pages; p++) {
-      if (rec.usable >= o.perSource) break;
+    for (let p = 1; p <= pageCap; p++) {
+      if (rec.usable >= perSourceCap) break;
       try {
         const page = await fetchPage(site.api, p, null, site);
         rec.pages++;
@@ -608,7 +629,7 @@ async function run(opt) {
           const pe = parseEpisodes(v);
           if (!pe.urls.length) continue;
           if (String(v.vod_name || '').trim()) rec.got++;
-          if (rec.usable >= o.perSource) break;
+          if (rec.usable >= perSourceCap) break;
           take(v, rec);
         }
         if (page.pagecount && p >= page.pagecount) break;
@@ -622,7 +643,8 @@ async function run(opt) {
 
   /* 1.7.141：缺口类别定向补采 —— 站点分类表里按类名回推 type_id，
      直接请求该分类，把短剧/纪录片这类「翻页永远翻不到」的类目补起来 */
-  if (o.balanced) {
+  /* 1.7.164：不设上限时每个类都不缺，缺口补采没有意义，跳过省 900 多次请求 */
+  if (o.balanced && isFinite(quota)) {
     const gaps = (vod.CATS || ['电影', '动画', '短剧', '剧集', '纪录片', '综艺']).filter((c) => (bucket[c] || 0) < quota);
     report.byCategoryBefore = Object.assign({}, bucket);
     report.fills = [];
@@ -657,8 +679,43 @@ async function run(opt) {
   }
   report.byCategory = Object.assign({}, bucket);
 
-  // 分类配额，避免全是电影（take() 已按 perCategory 收口，这里只做总量截断）
-  const catCap = Math.max(quota, Math.round(o.limit / 2));
+  /* 1.7.164：原生分类扫库。26 个站各自声明 20~60 个二级分类（动作片/伦理片/日韩动漫/港台综艺…），
+     只按 6 大类翻页时，长尾分类永远翻不到，这就是用户说的「种类少」。
+     这里按站点分类表逐类请求，每类深度 nativePerClass，总量 nativeMax=0 时不封顶；
+     take() 用 noQuota 放行，不再被 6 大类配额挡回去。 */
+  if (o.nativeCats !== false) {
+    const perClass = Number(o.nativePerClass) > 0 ? Number(o.nativePerClass) : Infinity;
+    const nativeMax = Number(o.nativeMax) > 0 ? Number(o.nativeMax) : Infinity;
+    const stat = { sites: 0, classes: 0, added: 0, byClass: {}, truncated: false };
+    await mapLimit(active, Math.max(1, Math.min(8, o.listConcurrency || 6)), async (site) => {
+      if (stat.added >= nativeMax) return;
+      const list = await classListOf(site.api, site);
+      if (!list.length) return;
+      stat.sites++;
+      const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
+      for (const c of list) {
+        if (stat.added >= nativeMax) { stat.truncated = true; break; }
+        let n = 0;
+        for (let p = 1; p <= 3 && n < perClass; p++) {
+          let page;
+          try { page = await fetchPage(site.api, p, c.id, site); } catch (e) { break; }
+          for (const v of page.list) {
+            if (n >= perClass || stat.added >= nativeMax) break;
+            if (take(v, rec, '', true)) { n++; stat.added++; }
+          }
+          if (page.pagecount && p >= page.pagecount) break;
+        }
+        if (n) {
+          stat.classes++;
+          stat.byClass[c.name] = (stat.byClass[c.name] || 0) + n;
+        }
+      }
+    });
+    report.native = stat;
+  }
+
+  // 分类配额，避免全是电影（take() 已按 perCategory 收口，这里只做总量截断；不设上限时两处都不截）
+  const catCap = isFinite(pickLimit) ? Math.max(quota, Math.round(pickLimit / 2)) : Infinity;
   const catCount = {};
   const pool = [];
   for (const c of cands) {
@@ -666,7 +723,7 @@ async function run(opt) {
     if (catCount[c.category] >= catCap) continue;
     catCount[c.category]++;
     pool.push(c);
-    if (pool.length >= o.limit * 2) break;
+    if (isFinite(pickLimit) && pool.length >= pickLimit * 2) break;
   }
 
   let final = pool;
@@ -715,12 +772,12 @@ async function run(opt) {
     byCatFrom[cat] = Object.keys(m).map((k) => m[k]);
   }
   const picked = [];
-  for (let round = 0; picked.length < o.limit; round++) {
+  for (let round = 0; picked.length < pickLimit; round++) {
     let added = false;
     for (const cat of Object.keys(byCatFrom)) {
       const groups = byCatFrom[cat];
       for (const g of groups) {
-        if (round < g.length && picked.length < o.limit) { picked.push(g[round]); added = true; }
+        if (round < g.length && picked.length < pickLimit) { picked.push(g[round]); added = true; }
       }
     }
     if (!added) break;
@@ -798,6 +855,10 @@ if (require.main === module) {
     perSource: Number(argVal('per-source', DEFAULTS.perSource)) || DEFAULTS.perSource,
     perCategory: Number(argVal('per-category', DEFAULTS.perCategory)) || DEFAULTS.perCategory,
     balanced: argVal('no-balanced', false) ? false : true,
+    /* 1.7.164：原生分类扫库（长尾类目）与它的深度 */
+    nativeCats: argVal('no-native', false) ? false : true,
+    nativePerClass: Number(argVal('native-per-class', DEFAULTS.nativePerClass)) || DEFAULTS.nativePerClass,
+    nativeMax: Number(argVal('native-max', DEFAULTS.nativeMax)) || DEFAULTS.nativeMax,
     probe: argVal('no-probe', false) ? false : true,
     dry: !!argVal('dry', false),
     sourcesFile: argVal('sources', '') || '',

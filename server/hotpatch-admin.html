@@ -109,17 +109,11 @@ function load(){
       if(t.maxAppCode) tt.push('code≤' + t.maxAppCode);
       var sig = p.signed ? (p.sigOk ? '<span class="tag ok">签名有效</span>' : '<span class="tag e">签名异常 ' + esc(p.sigWhy) + '</span>') : '<span class="tag e">未签名·不下发</span>';
       var act = p.active === false ? '<span class="tag w">已停用</span>' : '<span class="tag ok">生效中</span>';
-      var ro = Number(p.rollout == null ? 100 : p.rollout);
-      var rotag = ro >= 100 ? '<span class="tag ok">全量</span>'
-        : (ro <= 0 ? '<span class="tag e">灰度 0%·已止血</span>' : '<span class="tag w">灰度 ' + ro + '%</span>');
-      var prev = p.prevId ? '<span class="m">上一版 ' + esc(p.prevId) + '</span>' : '';
       return '<div class="row"><div style="flex:1;min-width:240px">' +
         '<div class="t">' + esc(p.id) + ' <span style="color:#8A8FA3;font-weight:400">v' + esc(p.version) + '</span></div>' +
-        '<div class="m">' + sig + act + rotag + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
-        '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + ' ' + prev + '</div>' +
+        '<div class="m">' + sig + act + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
+        '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
         '</div>' +
-        (p.active !== false ? '<button class="dan" onclick="setRo(\'' + esc(p.id) + '\',' + ro + ')">调灰度</button>' : '') +
-        (p.active !== false ? '<button class="dan" onclick="rb(\'' + esc(p.id) + '\')">回滚</button>' : '') +
         (p.active !== false ? '<button class="dan" onclick="off(\'' + esc(p.id) + '\')">停用</button>' : '') +
         '</div>';
     }).join('');
@@ -162,28 +156,6 @@ function publish(){
       load();
     })
     .catch(function(e){ el('pv').innerHTML = '<div class="pv" style="color:#FFB4BC">发布失败：' + esc(e.message) + '</div>'; });
-}
-
-function setRo(id, cur){
-  var v = prompt('设置灰度比例（0-100）\n0 = 新设备立即停止命中（止血）\n100 = 全量放开\n\n按设备 ID 稳定分桶，同一台机器不会来回跳。', String(cur == null ? 100 : cur));
-  if(v === null) return;
-  var n = Math.round(Number(v));
-  if(!isFinite(n) || n < 0 || n > 100){ alert('要填 0-100 的整数'); return; }
-  api('/api/hotpatch/rollout', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id, pct: n }) })
-    .then(function(r){ return r.json(); })
-    .then(function(d){ if(!d.ok) alert('调整失败：' + (d.error||'')); load(); })
-    .catch(function(e){ alert('调整失败：' + e.message); });
-}
-
-function rb(id){
-  if(!confirm('回滚 ' + id + '？\n会停掉这条，并把同条件的上一版重新放开。\n已装过这条的机器，下次启动回到上一版或包内原版。')) return;
-  api('/api/hotpatch/rollback', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id }) })
-    .then(function(r){ return r.json(); })
-    .then(function(d){
-      if(!d.ok){ alert('回滚失败：' + (d.error||'')); } else { alert(d.note || '已回滚'); }
-      load();
-    })
-    .catch(function(e){ alert('回滚失败：' + e.message); });
 }
 
 function off(id){
