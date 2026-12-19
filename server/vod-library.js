@@ -266,7 +266,9 @@ function query(opt) {
   if (q) {
     const qs = q.split(/\s+/).filter(Boolean);
     items = items.filter((x) => {
-      const hay = ((x.title || '') + ' ' + (x.subtitle || '') + ' ' + (x.category || '') + ' ' + (x.note || '')).toLowerCase();
+      /* 1.7.165：把主演（cast）纳入搜索面。此前只搜标题/副标题/分类/备注，
+         片库里明明存了 vod_actor，客户搜「沈腾」「吴京」却永远 0 条。 */
+      const hay = ((x.title || '') + ' ' + (x.subtitle || '') + ' ' + (x.category || '') + ' ' + (x.note || '') + ' ' + (x.cast || '')).toLowerCase();
       let py = null;
       for (const w of qs) {
         if (hay.indexOf(w) >= 0) continue;

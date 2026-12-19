@@ -42,6 +42,8 @@ const insights = require('./insights');             // 维护决策：收视热�
 const extras = require('./extras');                 // 远程功能开关 / 升级遥测 / 儿童时段 / 双端接力 / 双指标选源 / 聚合搜索
 const cfgCenter = require('./config-center');        // 远端配置中心：#69 默认值 / #70 灰度 / #71 锁定 / #77 公告 / #66 云同步
 const shares = require('./shares');                 // 分享短链：#65 二维码 / 短链（/api/share + /s/<code>）
+const liveSearch = require('./vod-live-search');    // 1.7.165 实时搜源：本地库没有时并发打在线采集站
+const searchMiss = require('./search-miss');        // 1.7.165 缺口报告：客户搜不到的词落盘，指导定向补源
 /* 1.7.94 短链落地页要拼标题，统一转义一次，避免标题里带标签 */
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2284,7 +2286,7 @@ function handleRequest(req, res) {
     || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
     || /^\/api\/pair\/(request|status)$/.test(u.pathname)   // 配对码：设备此时还没有口令
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
-    || /^\/api\/(search\/hot|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据（热词 / 新集更新 / 热补丁检查），与 /vod-page.json 同源公开
+    || /^\/api\/(search\/hot|search-live|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据（热词 / 新集更新 / 热补丁检查）+ 1.7.165 实时搜源，与 /vod-page.json 同源公开
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
   /* 只读诊断令牌只放行「写诊断」，别的 /api 一律不认 */
@@ -2464,6 +2466,13 @@ function handleRequest(req, res) {
     } catch (e) {
       body = { ok: false, error: String((e && e.message) || e), offset: 0, count: 0, total: 0, resources: [] };
     }
+    /* 1.7.165 缺口报告：真搜了但一条都没有的词落盘（只在首页那一下记，翻页不记） */
+    try {
+      const _qm = String(u.searchParams.get('q') || '').trim();
+      if (_qm && (Number(u.searchParams.get('offset')) || 0) === 0 && (Number(body.total) || 0) === 0) {
+        searchMiss.record(_qm, { cat: u.searchParams.get('cat') || '' });
+      }
+    } catch (e) { /* 记录失败不影响搜索 */ }
     const json = JSON.stringify(body);
     cors(res);
     const _ae2 = String((req.headers && req.headers['accept-encoding']) || '');
@@ -2611,6 +2620,105 @@ function handleRequest(req, res) {
     cors(res);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
     res.end(body);
+    return;
+  }
+
+  /* 1.7.165 PWA 清单：手机/开鸿浏览器访问中枢时能「添加到桌面」，像 App 一样全屏打开 */
+  if (u.pathname === '/manifest.webmanifest' && req.method === 'GET') {
+    const mf = {
+      name: PRODUCT_NAME,
+      short_name: PRODUCT_NAME,
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#0b0f17',
+      theme_color: '#0b0f17',
+      lang: 'zh-CN',
+      icons: [{ src: '/favicon.ico', sizes: '64x64', type: 'image/x-icon', purpose: 'any' }]
+    };
+    const body = JSON.stringify(mf);
+    res.writeHead(200, {
+      'Content-Type': 'application/manifest+json; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+      'Content-Length': Buffer.byteLength(body)
+    });
+    res.end(body);
+    return;
+  }
+
+  /* 1.7.165 实时搜源：本地库搜不到时，前端用它在所有在线采集站并发搜同一个词。
+     只读、不落库；结果 5 分钟内复用，站点冷却/下线自动跳过。 */
+  if (u.pathname === '/api/search-live' && req.method === 'GET') {
+    (async () => {
+      let body;
+      try {
+        const r = await liveSearch.run(u.searchParams.get('q'), { limit: u.searchParams.get('limit') });
+        if (r && r.ok && Array.isArray(r.rows)) r.rows = liveSearch.decorate(r.rows, req);
+        body = r;
+      } catch (e) {
+        body = { ok: false, error: '实时搜源失败：' + String((e && e.message) || e), rows: [] };
+      }
+      const json = JSON.stringify(body);
+      cors(res);
+      const _aeL = String((req.headers && req.headers['accept-encoding']) || '');
+      if (/gzip/i.test(_aeL) && json.length > 2048) {
+        try {
+          const gz = zlib.gzipSync(Buffer.from(json, 'utf8'), { level: 6 });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', 'Content-Length': gz.length, 'Vary': 'Accept-Encoding' });
+          res.end(gz);
+          return;
+        } catch (e) { /* 压缩失败退回明文 */ }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
+      res.end(json);
+    })();
+    return;
+  }
+
+  /* 1.7.165 缺口报告：客户真搜不到的词排行（开发端看，用来定向补源） */
+  if (u.pathname === '/api/diag/gaps' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    let body;
+    try { body = searchMiss.gaps(u.searchParams.get('days'), u.searchParams.get('n')); }
+    catch (e) { body = { ok: false, error: String((e && e.message) || e), gaps: [] }; }
+    send(res, 200, body);
+    return;
+  }
+  /* 1.7.165 诊断一键打包：版本 / 健康 / 设备 / 各日志尾部，一个 JSON 直接发给开发端 */
+  if (u.pathname === '/api/diag/bundle' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const dataDir = path.join(__dirname, 'data');
+    const pick = (fp, n) => {
+      try {
+        const txt = fs.readFileSync(fp, 'utf8');
+        const lines = txt.split('\n');
+        return lines.slice(Math.max(0, lines.length - n)).join('\n');
+      } catch (e) { return ''; }
+    };
+    const bundle = {
+      schema: 1,
+      generatedAt: new Date().toISOString(),
+      version: (function () { try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version; } catch (e) { return ''; } })(),
+      pid: process.pid,
+      port: PORT,
+      devMode: DEV_MODE,
+      library: (function () { try { const s = vodLibrary.snapshot(); return { total: s.total, generatedAt: s.generatedAt }; } catch (e) { return null; } })(),
+      gaps: (function () { try { return searchMiss.gaps(7, 20); } catch (e) { return null; } })(),
+      logs: {
+        'collect-progress.log': pick(path.join(dataDir, 'collect-progress.log'), 200),
+        'collect-1219f.err': pick(path.join(dataDir, 'collect-1219f.log.err'), 120),
+        'server.out': pick(path.join(dataDir, 'server.out.log'), 300)
+      }
+    };
+    const json = JSON.stringify(bundle, null, 2);
+    cors(res);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="honghub-diag-' + Date.now() + '.json"',
+      'Cache-Control': 'no-store',
+      'Content-Length': Buffer.byteLength(json)
+    });
+    res.end(json);
     return;
   }
 

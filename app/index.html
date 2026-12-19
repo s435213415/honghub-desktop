@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>鸿汇影 · 点击即播</title>
+<link rel="manifest" href="/manifest.webmanifest">
 <!-- 1.7.97 安全基线：先只报告不拦截（report-only），违规计数存本机，观察后再收紧 -->
 <meta http-equiv="Content-Security-Policy-Report-Only" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http: ws: wss: file:; img-src 'self' data: blob: https: http: file:; media-src 'self' data: blob: https: http: file:; connect-src * data: blob:; frame-src https: http:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'">
 <!-- 骨架屏：首屏在 render 之前显示，避免白屏（1.7.97） -->
@@ -778,6 +779,7 @@ html.kh-safe-mode *,html.kh-safe-mode *::before,html.kh-safe-mode *::after{trans
 <script defer src="kh-admin.js"></script>
 <script defer src="kh-player.js"></script>
 <script defer src="kh-app.js"></script>
+<script defer src="kh-165.js"></script>
 <script defer src="kh-onboard.js"></script>
 <!-- 1.7.165 首屏优化：非首屏模块（扩展/Windows 指引）在 load 之后按序注入，缩短首屏阻塞 -->
 <script>
