@@ -361,7 +361,7 @@ ipcMain.handle('kh:http-get', async (event, arg) => {
   }
 });
 
-/* 1.7.161 硬件画像：CPU / 核数 / 内存总量 / 物理屏幕 / 磁盘总量 / GPU / 厂商机型 / 主板 BIOS 序列号。
+/* 1.7.161 硬件画像：CPU / 核数 / 内存总量 / 物理屏幕 / 磁盘总量 / GPU / 厂商机型 / 主板 BIOS 序列号（脱敏：仅哈希）。
    主进程一次采集、进程内缓存（WMI 走 powershell 只查一次，约 0.5~2 秒），任何一项失败只缺该项。
    前端 khDevicePayload() 把它并进 /api/device/report，中枢设备表就能按真实品牌/硬件做能力归档。 */
 let _hwCache = null, _hwPending = null;
@@ -422,7 +422,12 @@ function hwCollect() {
         if (!err && stdout) {
           try {
             const w = JSON.parse(String(stdout).trim());
-            ['vendor', 'model', 'boardVendor', 'boardProduct', 'boardSerial', 'biosSerial', 'biosVersion'].forEach(function (k) { if (w[k]) out[k] = String(w[k]).trim(); });
+            ['vendor', 'model', 'boardVendor', 'boardProduct', 'biosVersion'].forEach(function (k) { if (w[k]) out[k] = String(w[k]).trim(); });
+            /* 1.7.161 脱敏：主板/BIOS 序列号明文不出设备，只存不可逆短哈希（sha256 前 12 位）。
+               同一台机器的 boardSerial 与 biosSerial 常为同一串，哈希可用于对账/去重，但无法还原。 */
+            function _snHash(v) { try { return 'sha256:' + require('crypto').createHash('sha256').update(String(v).trim()).digest('hex').slice(0, 12); } catch (e3) { return ''; } }
+            if (w.boardSerial) out.boardSerialHash = _snHash(w.boardSerial);
+            if (w.biosSerial) out.biosSerialHash = _snHash(w.biosSerial);
             if (Array.isArray(w.gpuNames) && w.gpuNames.filter(Boolean).length) out.gpuNames = w.gpuNames.filter(Boolean);
             if (Array.isArray(w.disks)) out.disks = w.disks;
           } catch (e2) {}
