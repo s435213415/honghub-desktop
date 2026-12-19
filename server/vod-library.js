@@ -12,8 +12,9 @@ const crypto = require('crypto');
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
 const MAX = 0;   /* 0 = 不设上限。老 /vod-config.json 快照另见 LEGACY_SNAPSHOT_CAP，按需分页走 query() */
-const LEGACY_SNAPSHOT_CAP = 5000;  /* 整包快照只给老客户端/离线缓存兜底用；完整片库走 /vod-page.json 分页。
-   1.7.158：片库已到 3154 部，3000 上限会把新增的 154 部卡在服务端，设备端计数永久对不上（实测 2786 vs 3154）。 */
+const LEGACY_SNAPSHOT_CAP = 20000;  /* 整包快照只给老客户端/离线缓存兜底用；完整片库走 /vod-page.json 分页。
+   1.7.158：片库已到 3154 部，3000 上限会把新增的 154 部卡在服务端，设备端计数永久对不上（实测 2786 vs 3154）。
+   1.7.164：与前端 RES_MAX 对齐抬到 20000；库本身 MAX=0 不封顶，超出 20000 的部分仍能通过分页/搜索取到。 */
 const CATS = ['电影', '动画', '短剧', '剧集', '纪录片', '综艺'];
 /* 1.7.155 资源类型：视频直链（m3u8/mp4）+ 入口型（web 网页 / pan 网盘 / magnet 磁力 / embed 网页嵌） */
 const FORMATS = ['m3u8', 'mp4', 'web', 'pan', 'magnet', 'embed'];

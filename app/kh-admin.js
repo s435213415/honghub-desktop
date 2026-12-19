@@ -86,7 +86,7 @@ function addRes(){
     list.unshift(item);
     toast(eps.length > 1 ? ('已添加：' + title + '（' + eps.length + ' 集）') : ('已添加：' + title));
   }
-  setStore('kh_vod_res', list.slice(0,RES_MAX));
+  khSaveResList(list);
   state.resEdit = -1;
   render();
 }
@@ -108,7 +108,7 @@ function moveUpRes(index){
   var list = getRes();
   if(index <= 0 || index >= list.length) return;
   var t = list[index]; list[index] = list[index-1]; list[index-1] = t;
-  setStore('kh_vod_res', list);
+  khSaveResList(list);
   if(state.resEdit === index) state.resEdit = index - 1;
   else if(state.resEdit === index - 1) state.resEdit = index;
   render();
@@ -117,9 +117,9 @@ function delRes(index){
   var list = getRes();
   if(index < 0 || index >= list.length) return;
   var removed = list.splice(index, 1)[0];
-  setStore('kh_vod_res', list);
+  khSaveResList(list);
   state.resEdit = -1;
-  toast('已删除：' + removed.title, '撤销', function(){ list.splice(index, 0, removed); setStore('kh_vod_res', list); render(); });
+  toast('已删除：' + removed.title, '撤销', function(){ list.splice(index, 0, removed); khSaveResList(list); render(); });
   render();
 }
 function exportRes(){
@@ -154,13 +154,13 @@ function importRes(){
     list.push(makeRes(r.title, r.subtitle, r.category, urls, id));
     added++;
   }
-  setStore('kh_vod_res', list);
+  khSaveResList(list);
   toast('导入完成，新增 ' + added + ' 个资源');
   render();
 }
 function clearRes(yes){
   if(!yes){ state.resConfirmClear = true; render(); return; }
-  setStore('kh_vod_res', []);
+  khSaveResList([]);
   state.resConfirmClear = false;
   state.resEdit = -1;
   toast('已清空全部自建影视资源');

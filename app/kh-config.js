@@ -4,15 +4,46 @@
 /* 1.7.102：不再预置任何样本片源。原 6 部开源电影 / 早年预告（含 2 部完整版）已整块移除；
    片源全部来自「资源」页自建与平台入口，包内不带任何预置条目，也不留占位条目。 */
 var MOVIES = [];
-/* 1.7.143 扩容：片库上限 300 → 1000（1.7.143）→ 3000（1.7.144）→ 5000（1.7.158）。
-   必须与 server/vod-library.js 的 LEGACY_SNAPSHOT_CAP 同值，否则服务端多发、这里截断，或本地存不下。
-   1.7.158 起因片库到 3154 部：3000 上限导致设备端只存到 2786 部、与中枢计数长期对不上。 */
-var RES_MAX = 5000;
+/* 1.7.143 扩容：片库上限 300 → 1000（1.7.143）→ 3000（1.7.144）→ 5000（1.7.158）→ 20000（1.7.164）。
+   1.7.158 起因片库到 3154 部：3000 上限导致设备端只存到 2786 部、与中枢计数长期对不上。
+   1.7.164 起「不设上限」：服务端库与采集都不封顶，这里只留一个 20000 的落盘目标，
+   真正写不下时由 khSaveResList() 按 90% 回退，绝不出现「一部都存不进去」。
+   浏览、搜索、二级分类全部走 /vod-page.json 按需分页，不受本地缓存条数影响。 */
+var RES_MAX = 20000;
+/* 落盘：localStorage 一般 5MB，超了会被静默吞掉（setStore 内部 try/catch），
+   历史上就是这个原因让设备端条数跟中枢对不上。这里改成「写不下就按 90% 回退再写」，
+   并把实际存下的条数记在 window.__KH_RES_CAP，界面可以如实显示。 */
+function khSaveResList(list){
+  var arr = Array.isArray(list) ? list.slice(0, RES_MAX) : [];
+  for(;;){
+    var raw = '';
+    try{ raw = JSON.stringify(arr); }catch(e){ raw = ''; }
+    if(raw){
+      try{
+        localStorage.setItem('kh_vod_res', raw);
+        mem['kh_vod_res'] = arr;
+        memRaw['kh_vod_res'] = raw;
+        window.__KH_RES_CAP = arr.length;
+        return arr.length;
+      }catch(e2){ /* 配额满：回退 */ }
+    }
+    if(arr.length <= 0){
+      try{ localStorage.removeItem('kh_vod_res'); }catch(e3){}
+      mem['kh_vod_res'] = []; memRaw['kh_vod_res'] = '[]';
+      window.__KH_RES_CAP = 0;
+      return 0;
+    }
+    var next = Math.floor(arr.length * 0.9);
+    if(next >= arr.length) next = arr.length - 1;
+    arr = arr.slice(0, Math.max(0, next));
+    try{ khLog('WARN', 'lib', '本地缓存写满，回落到 ' + arr.length + ' 条（片库总数不受影响，页面上按需分页取）'); }catch(e4){}
+  }
+}
 /* ---------------- 影视资源配置：内置资源 + 自建资源 ---------------- */
 var RES_CATEGORIES = ['电影','动画','短剧','剧集','纪录片','综艺'];
 function getRes(){
   var v = getStore('kh_vod_res', []);
-  if(!Array.isArray(v)){ setStore('kh_vod_res', []); return []; }
+  if(!Array.isArray(v)){ khSaveResList([]); return []; }
   var out = [];
   for(var i=0;i<v.length;i++){
     var r = v[i];
@@ -1519,7 +1550,7 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
     if(at >= 0) rlist[at] = hi;   // 幂等：同片名+主源覆盖更新
     else { rlist.unshift(hi); added++; }
   }
-  setStore('kh_vod_res', rlist.slice(0,RES_MAX));
+  khSaveResList(rlist);
   if(pruned){
     c.lastPruned = pruned;
     if(!silent) toast('已按云端清单清理 ' + pruned + ' 条已下线条目');

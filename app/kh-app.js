@@ -3590,7 +3590,7 @@ function khScanLibrary(){
       });
       have[it.url] = 1; added++;
     }
-    setStore('kh_vod_res', res);
+    khSaveResList(res);
     try{ if(typeof posterCache!=='undefined') posterCache = {}; }catch(e){}
     toast('媒体库已入库 ' + added + ' 部（共扫到 ' + r.count + '）· ' + r.dir);
     render();
@@ -3704,7 +3704,7 @@ function khShareImport(){
     var added = 0; var incoming = data.res || [];
     for(var j=0;j<incoming.length;j++){ var it = incoming[j]; var u=(it.sources||[])[0]; if(!u||!u.url||have[u.url]) continue;
       it.id = it.id || ('sh_' + Date.now() + '_' + j); res.push(it); have[u.url]=1; added++; }
-    setStore('kh_vod_res', res);
+    khSaveResList(res);
     toast('已导入 ' + added + ' 条订阅源'); render();
   }).catch(function(e){ toast('导入失败：' + ((e && e.message) || e)); });
 }

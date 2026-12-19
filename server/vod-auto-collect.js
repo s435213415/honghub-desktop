@@ -1,7 +1,8 @@
 'use strict';
 /* 片库自动扩容定时器
    配置文件：server/data/vod-auto-collect.json  { enabled, hour, minute, nextAt }
-   - 默认每天 03:30 跑一轮 vod-collect（limit 400 / pages 30 / perSource 100 / perCategory 100）
+   - 默认每天 03:30 跑一轮 vod-collect，1.7.164 起「不设上限」：总量/每站/每类全 0 = 不封顶，
+     并打开原生分类扫库（长尾类目入库），与桌面「一键扩容片库」全量档同语义
    - 每 30 秒检查一次；用户改 hour/minute 后无需重启，下一拍自动重算 nextAt
    - 环境变量：KH_VOD_AUTO_COLLECT=0 关闭；KH_VOD_AUTO_COLLECT_HOUR / _MINUTE 临时覆盖
    - 成功后把 server/data/vod.jsonl 同步到 server/seed/vod.jsonl
@@ -113,11 +114,17 @@ async function runNow(why) {
     } catch (e) { console.warn('[自动扩容] 采集站补位跳过：' + ((e && e.message) || e)); }
     const collector = require('./vod-collect');
     console.log('[自动扩容] 开始采集（' + (why || '手动') + '）');
+    /* 1.7.164：自动入库不再设上限。原来这轮写死 limit 120 / pages 2 / perSource 30 / perCategory 40，
+       每天 03:30 最多只补 120 条 —— 客户看到的「片少、跟不上节奏」一半来自这里。
+       现在与一键扩容同语义：四项全 0 = 不封顶，并打开原生分类扫库（长尾类目才进得来）。 */
     const r = await collector.run({
-      limit: 120,
-      pages: 2,
-      perSource: 30,
-      perCategory: 40,
+      limit: 0,
+      pages: 0,
+      perSource: 0,
+      perCategory: 0,
+      nativeCats: true,
+      nativePerClass: 60,
+      nativeMax: 0,
       balanced: true,
       probe: true
     });

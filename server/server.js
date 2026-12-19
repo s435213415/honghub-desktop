@@ -2822,10 +2822,13 @@ function handleRequest(req, res) {
       try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
       let collector;
       try { collector = require('./vod-collect'); } catch (e) { send(res, 500, { ok: false, error: '采集器未安装：' + e.message }); return; }
+      /* 1.7.164：没带参数就按「不设上限」跑（与自动扩容、一键扩容同一语义）；带了参数才按参数限 */
       collector.run({
-        limit: Number(o.limit) || 50,
-        pages: Number(o.pages) || 2,
-        perSource: Number(o.perSource) || 12,
+        limit: o.limit != null ? Number(o.limit) || 0 : 0,
+        pages: o.pages != null ? Number(o.pages) || 0 : 0,
+        perSource: o.perSource != null ? Number(o.perSource) || 0 : 0,
+        perCategory: o.perCategory != null ? Number(o.perCategory) || 0 : 0,
+        nativeCats: o.nativeCats !== false,
         probe: o.probe !== false,
         dry: !!o.dry
       }).then(function (r) { send(res, 200, Object.assign({ ok: r.ok !== false }, r)); })

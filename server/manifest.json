@@ -640,14 +640,14 @@
             "status": "ok"
           },
           {
-            "label": "备用源 2",
-            "url": "https://klmysjtzb.rcsxzx.com/hls/klmy2.m3u8",
-            "status": "slow"
-          },
-          {
             "label": "自动补源 2026-12-19",
             "url": "http://120.70.60.179:9901/tsfile/live/1002_1.m3u8?key=txiptv&playlive=1&authid=0",
             "status": "ok"
+          },
+          {
+            "label": "备用源 2",
+            "url": "https://klmysjtzb.rcsxzx.com/hls/klmy2.m3u8",
+            "status": "slow"
           }
         ],
         "sourceCount": 3
@@ -1761,11 +1761,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-19T05:37:42.486Z",
+    "generatedAt": "2026-12-19T09:31:04.550Z",
     "latest": {
       "versionName": "1.7.161",
       "versionCode": 1000275,
-      "publishedAt": "2026-12-19T05:37:42.486Z",
+      "publishedAt": "2026-12-19T09:31:04.550Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1821,7 +1821,7 @@
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
       "generatedAt": "2026-12-19T05:37:42.486Z",
-      "contentVersion": 252
+      "contentVersion": 254
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
