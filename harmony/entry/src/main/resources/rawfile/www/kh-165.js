@@ -394,6 +394,215 @@
     head.appendChild(btn);
   }
 
+  /* ---------------- 6.5) 豆瓣热榜（借用 LibreTV / MoonTV 的榜单位）----------------
+     豆瓣只给片名/评分/海报，没有播放地址；点卡片 = 拿片名去「本地库 → 在线搜源」找片直接起播。 */
+  var dbBusy = false, dbType = 'movie';
+  var DB_TABS = [
+    { k: 'movie', label: '电影', tag: '热门' },
+    { k: 'tv', label: '剧集', tag: '热门' },
+    { k: 'tv', label: '综艺', tag: '综艺' },
+    { k: 'movie', label: '动画', tag: '动画' }
+  ];
+  function dbNode(rows) {
+    var box = el('div', '');
+    box.id = 'khDouban';
+    box.style.cssText = 'margin:6px 0 18px';
+    var chips = '';
+    for (var t = 0; t < DB_TABS.length; t++) {
+      chips += '<button class="chip' + (t === dbTabIndex() ? ' on' : '') + '" data-dbtab="' + t + '">' + DB_TABS[t].label + '</button>';
+    }
+    var inner = '<div class="section-head"><h2>🍿 豆瓣热榜</h2><span>豆瓣口碑 · 点一下直接找片播</span></div>' +
+      '<div class="chips" style="margin:0 0 10px">' + chips + '</div><div class="cards">';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      inner += '<div class="card" data-dbtitle="' + String(r.title).replace(/"/g, '&quot;') + '" role="button" tabindex="0">' +
+        '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+        '<div class="card-title">' + String(r.title).replace(/[<>]/g, '') + '</div>' +
+        '<div class="card-sub">' + (r.rate ? r.rate + '分 · ' : '') + '豆瓣' + '</div></div>';
+    }
+    box.innerHTML = inner + '</div>';
+    return box;
+  }
+  var dbTabIdx = 0;
+  function dbTabIndex() { return dbTabIdx; }
+  function ensureDouban() {
+    var host = featuredHost();
+    if (!host || dbBusy) return;
+    if (document.getElementById('khDouban')) return;
+    dbBusy = true;
+    var tab = DB_TABS[dbTabIdx] || DB_TABS[0];
+    getJSON('/api/douban?type=' + tab.k + '&tag=' + encodeURIComponent(tab.tag) + '&limit=12').then(function (d) {
+      dbBusy = false;
+      if (!d || !d.ok || !Array.isArray(d.rows) || !d.rows.length) return;
+      var host2 = featuredHost();
+      if (!host2 || document.getElementById('khDouban')) return;
+      insertBlock(host2, dbNode(d.rows), document.getElementById('khFeatured'));
+    }).catch(function () { dbBusy = false; });
+  }
+  function bindDouban() {
+    if (bindDouban._done) return;
+    bindDouban._done = true;
+    document.addEventListener('click', function (e) {
+      var tabBtn = e.target && e.target.closest ? e.target.closest('#khDouban [data-dbtab]') : null;
+      if (tabBtn) {
+        e.preventDefault(); e.stopPropagation();
+        var idx = Number(tabBtn.getAttribute('data-dbtab')) || 0;
+        if (idx === dbTabIdx) return;
+        dbTabIdx = idx;
+        var box = document.getElementById('khDouban');
+        if (box && box.parentNode) box.parentNode.removeChild(box);
+        ensureDouban();
+        return;
+      }
+      var card = e.target && e.target.closest ? e.target.closest('#khDouban .card') : null;
+      if (!card) return;
+      var title = card.getAttribute('data-dbtitle') || '';
+      if (!title) return;
+      e.preventDefault(); e.stopPropagation();
+      findAndPlay(title);
+    }, true);
+  }
+  /* 豆瓣点片：本地库搜 → 在线搜源，谁先有就用谁，找到直接起播 */
+  function findAndPlay(title) {
+    try { toast('正在找《' + title + '》…'); } catch (e) {}
+    var mv = null;
+    try { mv = (typeof findMovieByTitle === 'function') ? findMovieByTitle(title) : null; } catch (e) {}
+    if (mv) { try { openPlayer(mv); return; } catch (e0) {} }
+    getJSON('/api/search-live?q=' + encodeURIComponent(title) + '&limit=8').then(function (d) {
+      var row = d && d.rows && d.rows[0];
+      if (!row) { try { toast('在线源也没找到《' + title + '》，可在搜索框手动试别名'); } catch (e) {} return; }
+      playRow(row);
+    }).catch(function () { try { toast('搜源失败，请稍后再试'); } catch (e) {} });
+  }
+
+  /* ---------------- 7) PWA 离线壳（Service Worker）----------------
+     只在 http(s) 下注册；file:// 打开（旧设备端壳）直接跳过，免得注册表里留个废入口。 */
+  function registerSW() {
+    if (registerSW._done) return;
+    registerSW._done = true;
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      var p = location.protocol;
+      if (p !== 'http:' && p !== 'https:') return;
+      /* 开发机（KE_DEV / 本机中枢）不挂 SW：壳文件被 stale-while-revalidate 缓存住，
+         改完 js 要刷两次才生效，自测极容易被误判成「没改上」。客户版照常注册。 */
+      var devHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+      if (devHost || window.KH_DEV_MODE || window.KH_DEV) {
+        if (navigator.serviceWorker.getRegistrations) {
+          navigator.serviceWorker.getRegistrations().then(function (rs) {
+            rs.forEach(function (r) { try { r.unregister(); } catch (e) {} });
+          }).catch(function () {});
+        }
+        return;
+      }
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* ---------------- 6.8) 猜你喜欢（按最近看过的分类推，排除已看） ---------------- */
+  var likeBusy = false;
+  function recentProbe() {
+    var out = { ids: [], cats: [] };
+    var ids = [];
+    try {
+      /* 历史存的是 id 数组（kh_hist），分类要回查 movie 对象才知道 */
+      if (typeof getHistory === 'function') ids = getHistory() || [];
+      else ids = JSON.parse(localStorage.getItem('kh_hist') || '[]') || [];
+    } catch (e) { ids = []; }
+    if (!Array.isArray(ids)) ids = [];
+    ids.slice(0, 30).forEach(function (id) {
+      if (!id) return;
+      out.ids.push(String(id));
+      var m = null;
+      try { m = (typeof findMovie === 'function') ? findMovie(id) : null; } catch (e0) {}
+      var c = m ? String(m.category || '') : '';
+      if (c && out.cats.indexOf(c) < 0) out.cats.push(c);
+    });
+    return out;
+  }
+  function ensureLikes() {
+    var host = featuredHost();
+    if (!host || likeBusy) return;
+    if (document.getElementById('khLikes')) return;
+    var pr = recentProbe();
+    if (!pr.ids.length) return;             /* 没历史就不硬推，免得首页全是重复片 */
+    if (!pr.cats.length) {
+      /* 历史只存 id，本机 movie 缓存里查不到分类时，回中枢查最近一条的类型 */
+      likeBusy = true;
+      getJSON('/vod-item.json?id=' + encodeURIComponent(pr.ids[0])).then(function (it) {
+        likeBusy = false;
+        if (it && it.category) { pr.cats = [String(it.category)]; buildLikes(pr); }
+      }).catch(function () { likeBusy = false; });
+      return;
+    }
+    buildLikes(pr);
+  }
+  function buildLikes(pr) {
+    var host = featuredHost();
+    if (!host || likeBusy) return;
+    if (document.getElementById('khLikes')) return;
+    var cat = pr.cats[0];
+    likeBusy = true;
+    getJSON('/vod-page.json?sort=hot&cat=' + encodeURIComponent(cat) + '&limit=18').then(function (d) {
+      likeBusy = false;
+      if (!d || !d.ok || !Array.isArray(d.resources) || !d.resources.length) return;
+      var host2 = featuredHost();
+      if (!host2 || document.getElementById('khLikes')) return;
+      var rows = d.resources.filter(function (r) { return pr.ids.indexOf(String(r.id || '')) < 0; }).slice(0, 12);
+      if (rows.length < 4) rows = d.resources.slice(0, 12);
+      var box = el('div', '');
+      box.id = 'khLikes';
+      box.style.cssText = 'margin:6px 0 18px';
+      var inner = '<div class="section-head"><h2>🎯 猜你喜欢</h2><span>按你最近看的「' + cat + '」挑的</span></div><div class="cards">';
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (!r.id) {
+          var hh = 0, tt = String(r.title || '');
+          for (var k = 0; k < tt.length; k++) hh = (hh * 31 + tt.charCodeAt(k)) % 100000000;
+          r.id = 'lk' + hh;
+        }
+        if (!rowIndex[r.id]) {
+          rowIndex[r.id] = {
+            id: r.id, title: r.title, year: r.year, rating: r.rating, category: r.category, cover: r.cover, note: r.note,
+            sources: (r.sources || (Array.isArray(r.urls) ? r.urls.map(function (u, m) { return { label: '线路' + (m + 1), url: u }; }) : []))
+          };
+        }
+        inner += '<div class="card" data-act="play" data-id="' + String(r.id).replace(/"/g, '') + '" role="button" tabindex="0">' +
+          '<img src="' + String(r.cover || '').replace(/"/g, '&quot;') + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' +
+          '<div class="card-title">' + String(r.title || '').replace(/[<>]/g, '') + '</div>' +
+          '<div class="card-sub">' + [r.year, (r.rating ? r.rating + '分' : '')].filter(Boolean).join(' · ') + '</div></div>';
+      }
+      box.innerHTML = inner + '</div>';
+      insertBlock(host2, box, document.getElementById('khCollections'));
+    }).catch(function () { likeBusy = false; });
+  }
+
+  /* ---------------- 6.9) 长按 3 倍速（手机/平板；鼠标不影响） ---------------- */
+  function bindLongPress() {
+    if (bindLongPress._done) return;
+    var v = null;
+    try { v = window.els && els.video; } catch (e) {}
+    if (!v) return;
+    bindLongPress._done = true;
+    var holdT = 0, prevRate = 1, on = false;
+    function start(ev) {
+      if (ev && ev.pointerType && ev.pointerType === 'mouse') return;
+      if (v.paused) return;
+      prevRate = Number(v.playbackRate) || 1;
+      holdT = setTimeout(function () {
+        on = true;
+        try { v.playbackRate = 3; } catch (e) {}
+        try { toast('长按 3 倍速'); } catch (e) {}
+      }, 350);
+    }
+    function end() {
+      clearTimeout(holdT);
+      if (on) { on = false; try { v.playbackRate = prevRate; } catch (e) {} }
+    }
+    ['pointerdown'].forEach(function (k) { v.addEventListener(k, start); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) { v.addEventListener(k, end); });
+  }
+
   /* ---------------- 观察渲染结果，按视图补挂 ---------------- */
   var timer = 0;
   function tick() {
@@ -403,13 +612,19 @@
       try { ensureLiveBox(); } catch (e) {}
       try { ensureFeatured(); } catch (e) {}
       try { bindSwap(); } catch (e) {}
+      try { bindDouban(); } catch (e) {}
+      try { ensureDouban(); } catch (e) {}
       try { ensureCollections(); } catch (e) {}
+      try { ensureLikes(); } catch (e) {}
     }, 260);
   }
   function start() {
     try { wrapVodFetch(); } catch (e) {}
     try { bindPrefetch(); } catch (e) {}
     try { bindRowClick(); } catch (e) {}
+    try { bindDouban(); } catch (e) {}
+    try { registerSW(); } catch (e) {}
+    try { bindLongPress(); } catch (e) {}
     var root = null;
     try { root = window.els && els.main; } catch (e) {}
     if (!root) root = document.body;

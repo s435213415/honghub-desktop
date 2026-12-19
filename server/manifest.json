@@ -1756,16 +1756,16 @@
       "zjHome": "https://zhaoju4.com/",
       "zjSearch": "https://zhaoju4.com/search"
     },
-    "remoteUrl": "https://api.trycloudflare.com/api/report",
+    "remoteUrl": "https://drain-mentor-watched-exact.trycloudflare.com/api/report",
     "channelCount": 31
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-19T11:07:09.391Z",
+    "generatedAt": "2026-12-19T12:45:32.464Z",
     "latest": {
-      "versionName": "1.7.165",
-      "versionCode": 1000281,
-      "publishedAt": "2026-12-19T11:07:09.391Z",
+      "versionName": "1.7.166",
+      "versionCode": 1000282,
+      "publishedAt": "2026-12-19T12:45:32.464Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1820,14 +1820,14 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-19T11:07:09.391Z",
+      "generatedAt": "2026-12-19T12:45:32.464Z",
       "contentVersion": 254
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.165",
-      "versionCode": 1000281,
+      "versionName": "1.7.166",
+      "versionCode": 1000282,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",
@@ -1844,11 +1844,11 @@
       "updatedAt": "2026-12-08T13:30:20+08:00"
     },
     "desktop": {
-      "versionName": "1.7.165",
-      "versionCode": 1000281,
+      "versionName": "1.7.166",
+      "versionCode": 1000282,
       "downloadUrl": "/download/desktop-setup.exe",
       "note": "桌面端独立版本段：只改这里即可单独发 Windows 包",
-      "updatedAt": "2026-12-08T13:30:20+08:00"
+      "updatedAt": "2026-12-19T00:00:00+08:00"
     }
   }
 }
