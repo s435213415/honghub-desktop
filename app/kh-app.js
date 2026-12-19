@@ -5227,6 +5227,8 @@ try {
   } catch(e){}
   // 仓自带直播源：先用上次解析结果并入直播频道，再后台拉取刷新（不阻塞首屏）
   try { khSyncWhLives(function(n){ if(n) setTimeout(function(){ try { (typeof khSafeRender === 'function' ? khSafeRender : render)(); } catch(e){} }, 80); }); } catch(e){}
+  // 1.7.166 社区直播源 clbug：缓存先用、后台刷新，拿回来补进直播面板
+  try { khSyncClbug(function(n){ if(n) setTimeout(function(){ try { (typeof khSafeRender === 'function' ? khSafeRender : render)(); } catch(e){} }, 120); }); } catch(e){}
   // 夜间/长辈模式：恢复上次设置
   try { khApplyDisplay(); } catch(e){}
   // 1.7.94 #78 皮肤包：把上次应用的配色包重新注入（无包就跟随内置皮肤）

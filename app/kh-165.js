@@ -484,6 +484,17 @@
       if (!('serviceWorker' in navigator)) return;
       var p = location.protocol;
       if (p !== 'http:' && p !== 'https:') return;
+      /* 开发机（KE_DEV / 本机中枢）不挂 SW：壳文件被 stale-while-revalidate 缓存住，
+         改完 js 要刷两次才生效，自测极容易被误判成「没改上」。客户版照常注册。 */
+      var devHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+      if (devHost || window.KH_DEV_MODE || window.KH_DEV) {
+        if (navigator.serviceWorker.getRegistrations) {
+          navigator.serviceWorker.getRegistrations().then(function (rs) {
+            rs.forEach(function (r) { try { r.unregister(); } catch (e) {} });
+          }).catch(function () {});
+        }
+        return;
+      }
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
     } catch (e) {}
   }

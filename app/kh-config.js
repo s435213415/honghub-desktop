@@ -2410,6 +2410,81 @@ function parseLiveTxt(txt, whInfo) {
   }
   return out;
 }
+/* 1.7.166 社区直播源 iptv.clbug.com 接入：
+   源站 19 个分类共 400+ 条，30% 已死，中枢 /api/live/clbug 会先探活再返回。
+   这里只做「并进现有直播面板」：同名频道并成备用线路，新频道按源站分组追加，
+   这样切台、收藏、EPG 那套逻辑一行都不用改。 */
+var CLBUG_CACHE = 'kh_clbug_ch3';
+var CLBUG_TTL = 6 * 3600 * 1000;
+function khClbugKey(n) { return String(n || '').replace(/[\s·\-—_()（）]/g, '').toLowerCase(); }
+/* 源站写「CCTV13」，本地叫「CCTV-13 新闻」；只做全等匹配会多出一堆重复频道。
+   名字规范化后互相包含（≥3 字）就算同一个台。 */
+function khClbugSame(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  var s = a.length > b.length ? b : a, l = a.length > b.length ? a : b;
+  return s.length >= 3 && l.indexOf(s) === 0;
+}
+function khClbugFind(map, key) {
+  if (map[key]) return map[key];
+  for (var k in map) {
+    if (Object.prototype.hasOwnProperty.call(map, k) && khClbugSame(k, key)) return map[k];
+  }
+  return null;
+}
+function khClbugMerge(list) {
+  var i, n = 0;
+  for (i = LIVE_CHANNELS.length - 1; i >= 0; i--) {
+    if (LIVE_CHANNELS[i] && LIVE_CHANNELS[i].clbug) LIVE_CHANNELS.splice(i, 1);
+  }
+  if (!Array.isArray(list) || !list.length) return 0;
+  var map = {};
+  for (i = 0; i < LIVE_CHANNELS.length; i++) {
+    var k = khClbugKey(LIVE_CHANNELS[i].name);
+    if (k && !map[k]) map[k] = LIVE_CHANNELS[i];
+  }
+  var groupsOk = { '央视频道': 1, '卫视频道': 1, '中国港澳台地区': 1, '体育竞技': 1, '新闻资讯': 1, '影视剧场': 1, '少儿动画': 1, '纪录科教': 1, '音乐娱乐': 1, '财经生活': 1, '网络直播': 1 };
+  for (var j = 0; j < list.length; j++) {
+    var c = list[j];
+    if (!c || !Array.isArray(c.urls) || !c.urls.length) continue;
+    var hit = khClbugFind(map, khClbugKey(c.name));
+    if (hit) {
+      hit.sources = hit.sources || [];
+      for (var u = 0; u < c.urls.length && hit.sources.length < 5; u++) {
+        var dup = false;
+        for (var s = 0; s < hit.sources.length; s++) if (hit.sources[s].url === c.urls[u]) { dup = true; break; }
+        if (!dup) hit.sources.push({ label: 'CLBUG ' + (hit.sources.length + 1), url: c.urls[u] });
+      }
+      continue;
+    }
+    var grp = groupsOk[c.group] ? c.group : '网络直播';
+    LIVE_CHANNELS.push({
+      id: 'cb' + (j + 1), no: LIVE_CHANNELS.length + 1,
+      name: String(c.name).slice(0, 24), group: grp,
+      logo: String(c.name).slice(0, 1), color: '#B45309',
+      epg: 'CLBUG', net: true, clbug: 1,
+      sources: c.urls.slice(0, 3).map(function (x, k) { return { label: 'CLBUG 源' + (k + 1), url: x }; })
+    });
+    map[khClbugKey(c.name)] = LIVE_CHANNELS[LIVE_CHANNELS.length - 1];
+    n++;
+  }
+  return n;
+}
+function khSyncClbug(done) {
+  var c = null;
+  try { c = getStore(CLBUG_CACHE, null); } catch (e) {}
+  if (c && Array.isArray(c.list) && c.list.length) { try { khClbugMerge(c.list); } catch (e) {} }
+  if (c && c.at && Date.now() - c.at < CLBUG_TTL) { if (done) done(0); return; }
+  var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+  if (!base || typeof fetch !== 'function') { if (done) done(0); return; }
+  fetch(base + '/api/live/clbug').then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.ok || !Array.isArray(j.channels) || !j.channels.length) { if (done) done(0); return; }
+    try { setStore(CLBUG_CACHE, { at: Date.now(), list: j.channels }); } catch (e) {}
+    var n = 0;
+    try { n = khClbugMerge(j.channels); } catch (e) {}
+    if (done) done(n);
+  }).catch(function () { if (done) done(0); });
+}
 function khSyncWhLives(done) {
   var cache = getStore(WH_LIVE_CH_CACHE, null);
   khWhLiveMerge(cache || []);
