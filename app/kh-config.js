@@ -2568,8 +2568,8 @@ function khEpgReal(ch) {
 }
 function khEnsureEpg(ch) {
   if (!ch || !ch.name) return;
-  var id = khEpgCctvId(ch.name);
-  if (!id) return;
+  /* 央视走 c=，卫视/其它台直接传名字，由中枢决定有没有适配器；不支持会快速返回 */
+  var cctv = khEpgCctvId(ch.name);
   var key = khEpgKey(ch.name);
   var cached = khEpgStore()[key];
   if (cached && cached.now && Date.now() - cached.at < 10 * 60 * 1000) return;
@@ -2577,7 +2577,8 @@ function khEnsureEpg(ch) {
   var base = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
   if (!base || typeof fetch !== 'function') return;
   KH_EPG_PENDING[key] = 1;
-  fetch(base + '/api/epg?c=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
+  var qs = cctv ? ('c=' + encodeURIComponent(cctv)) : ('name=' + encodeURIComponent(ch.name));
+  fetch(base + '/api/epg?' + qs).then(function (r) { return r.json(); }).then(function (j) {
     delete KH_EPG_PENDING[key];
     if (!j || !j.ok || !j.now) return;
     var items = khEpgStore();
