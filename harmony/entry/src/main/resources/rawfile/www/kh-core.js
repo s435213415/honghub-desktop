@@ -1480,7 +1480,17 @@ function khClientFeatures(list){ return (list || []).filter(function(f){ return 
 /* 局域网模式下服务端要求带口令；本机回环模式为空，不影响使用 */
 /* 客户机清数据/新装后 localStorage 无口令，用构建注入的默认口令自动连中枢 */
 try{ if(!window.KH_TOKEN_DEFAULT) window.KH_TOKEN_DEFAULT = 'Q7YY-9JYF-E4DP'; }catch(e){}
-function khAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
+/* 口令清洗：老版本引导页用 JSON.stringify 存储，取出来是 "\"Q7YY-…\""（带引号），
+   直接当口令发出去必然 401；这里统一去引号/空白，兼容历史脏值。 */
+function khTokClean(v){
+  var s = String(v || '');
+  s = s.trim();
+  while (s.length > 1 && ((s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') || (s.charAt(0) === "'" && s.charAt(s.length - 1) === "'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+function khAccessToken(){ try{ return khTokClean(localStorage.getItem('kh_access_token')) || khTokClean(window.KH_TOKEN_DEFAULT) || ''; }catch(e){ return khTokClean(window.KH_TOKEN_DEFAULT) || ''; } }
 function khFetch(url, opt){
   opt = opt || {};
   var h = {}, src = opt.headers || {};
@@ -2682,7 +2692,10 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetDiag">📋 复制诊断报告</button>' +
       '<button class="qbtn" id="khSetPack">📦 导出诊断包</button>' +
       '<button class="qbtn" id="khSetCtx" title="复制一段可直接粘贴发给开发者的现场说明（版本/系统/最近异常/自检）">📋 复制现场（发给开发者）</button>' +
-      '</div></div>' +
+      /* 1.7.162：设备本地安装包可见 / 可重装 / 可清理。以前下过没装上就烂在沙箱里，客户看不见也删不掉。 */
+      '<button class="qbtn" data-act="kh-hap-saved">📦 已下载安装包</button>' +
+      '<button class="qbtn" data-act="kh-hap-clear">🧹 清理安装包缓存</button>' +
+      '</div><div id="khHapSavedBox"></div></div>' +
       /* 1.7.141（#64/#65/#68/#78/#56/#79）：本机环境自检。客户问"我这台能用吗""为什么一播就报错"，
          不用再截图问配置——这里直接给结论、原因和怎么办。 */
       '<div class="sitebox" id="setBoot"><h3>本机环境自检</h3>' +

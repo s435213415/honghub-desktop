@@ -15,6 +15,7 @@ import { HubDiscover } from '../common/HubDiscover';
 import { UploadNative } from '../common/UploadNative';
 import { KhDiag } from '../common/KhDiag';
 import { KhHwDec } from '../common/KhHwDec';
+import { HarmonyInstaller } from '../common/HarmonyInstaller';
 
 /* 原生 → JS 的窗口能力桥：
    1) 全屏 + 安全区（刘海 / 状态栏 / 手势条）实时注入，网页据此避让
@@ -49,6 +50,15 @@ class KHNativeBridge {
   /* mode: landscape / portrait / auto */
   setOrientation(mode: string): void {
     let m: string = String(mode || 'auto');
+    /* 2in1 / PC 形态是窗口化桌面，强锁横屏只会得到黑边或缩放的怪画面；
+       这类设备一律跟随窗口，观影交给窗口最大化，不抢屏幕方向。 */
+    try {
+      const dt: string = String(deviceInfo.deviceType || '');
+      if (dt === '2in1' || dt === 'pc') {
+        m = 'auto';
+      }
+    } catch (e) {
+    }
     KhBridgeStore.orientation = m;
     try {
       this.emitOrientation(m);
@@ -61,12 +71,13 @@ class KHNativeBridge {
    - openUpdatePage(url)：打开中枢下发的更新下载页
    - openSiteMode(url, mode)：平台官网在应用内「平台浏览」页打开（带返回工具栏）
    - openExternal(url)：海外 / 项目站交给系统浏览器，返回 true 表示已发起
-   - retryUpgrade()：重试安装。本体安装需 bundleManager 安装接口 + 包体落盘 + 签名授权，
-     当前无真机联调，先回写降级状态，引导到中枢下载 HAP 后由系统安装器手动安装；
-     安装器接通后在此代理内补齐落盘校验与拉起安装即可，前端契约不变。 */
+   - retryUpgrade(payload)：包体安装器入口。网页传 JSON：{url, sha256, size, versionName, versionCode, token}；
+     原生侧交给 HarmonyInstaller 做「下载 → 落盘 → 体积/SHA256 校验 → 拉起系统自更新接口」，
+     阶段用 reportState 回推网页。系统未开放安装权限时如实回 failed（带已校验包路径），不谎报成功。 */
 class KaihongBridge {
   private controller: webview.WebviewController;
   private uiCtx: common.UIAbilityContext | null = null;
+  private installer: HarmonyInstaller | null = null;
 
   constructor(controller: webview.WebviewController, uiCtx: common.UIAbilityContext | null) {
     this.controller = controller;
@@ -144,17 +155,80 @@ class KaihongBridge {
       if (url && /^https?:\/\//i.test(url)) {
         // 在当前 WebView 内打开下载页；拉起系统浏览器需 want/URI 授权，留待真机联调
         this.controller.loadUrl(url);
-        this.reportState('opened', '已打开更新下载页');
+        this.reportState('opened', '已打开更新下载页', 0);
       } else {
-        this.reportState('failed', '更新地址无效');
+        this.reportState('failed', '更新地址无效', 0);
       }
     } catch (e) {
-      this.reportState('failed', '打开更新页失败：' + this.errText(e));
+      this.reportState('failed', '打开更新页失败：' + this.errText(e), 0);
     }
   }
 
-  retryUpgrade(): void {
-    this.reportState('failed', '设备端暂未接入包体安装器，请在中枢下载 HAP 后手动安装');
+  retryUpgrade(payload?: string): void {
+    if (!this.uiCtx) {
+      this.reportState('failed', '安装失败：拿不到应用上下文', 0);
+      return;
+    }
+    const raw: string = String(payload || '');
+    if (raw.length < 2) {
+      this.reportState('failed', '缺少更新包信息，请重新检查更新后再试', 0);
+      return;
+    }
+    if (!this.installer) {
+      this.installer = new HarmonyInstaller(this.uiCtx, (stage: string, message: string, percent: number) => {
+        this.reportState(stage, message, percent);
+      });
+    }
+    this.installer.run(raw);
+  }
+
+  /* 已下载的更新包清单（设置页展示 / 重装 / 清理） */
+  listSaved(): string {
+    if (!this.uiCtx) {
+      return '[]';
+    }
+    if (!this.installer) {
+      this.installer = new HarmonyInstaller(this.uiCtx, (stage: string, message: string, percent: number) => {
+        this.reportState(stage, message, percent);
+      });
+    }
+    return this.installer.listSaved();
+  }
+
+  /* 清更新缓存，返回释放字节数 */
+  clearSaved(): string {
+    if (!this.uiCtx) {
+      return '0';
+    }
+    if (!this.installer) {
+      this.installer = new HarmonyInstaller(this.uiCtx, (stage: string, message: string, percent: number) => {
+        this.reportState(stage, message, percent);
+      });
+    }
+    return this.installer.clearSaved();
+  }
+
+  /* 重装一个已下载并校验过的包（不需要网络，安装仍要走中枢推送） */
+  reinstallSaved(path: string, hub: string, token: string): void {
+    const p: string = String(path || '');
+    if (!p) {
+      this.reportState('failed', '没有选中要重装的安装包', 0);
+      return;
+    }
+    if (!this.uiCtx) {
+      this.reportState('failed', '安装失败：拿不到应用上下文', 0);
+      return;
+    }
+    if (!this.installer) {
+      this.installer = new HarmonyInstaller(this.uiCtx, (stage: string, message: string, percent: number) => {
+        this.reportState(stage, message, percent);
+      });
+    }
+    this.reportState('install', '正在用已下载的包重装…', 100);
+    this.installer.reinstall(p, String(hub || ''), String(token || '')).then(() => {
+    }).catch((e: Error) => {
+      this.reportState('failed', '重装失败：' + String((e && e.message) || e), 0);
+    });
   }
 
   /* F03 把原生侧攒下的页面 / 播放错误回推 Web 问题中心；Web 侧 __khPushNativeIssues 落本机诊断。
@@ -173,11 +247,12 @@ class KaihongBridge {
     }
   }
 
-  private reportState(stage: string, message: string): void {
+  private reportState(stage: string, message: string, percent: number): void {
     try {
-      const payload: string = JSON.stringify({ stage: stage, message: message });
+      const payload: string = JSON.stringify({ stage: stage, message: message, percent: percent });
       this.controller.runJavaScript(
-        "try{if(window.__khUpgradeState)window.__khUpgradeState(" + JSON.stringify(payload) + ");}catch(e){}"
+        "try{if(window.__khUpgradeState)window.__khUpgradeState(" + JSON.stringify(payload) + ");}catch(e){}\n" +
+        "try{if(window.__khUpdBannerState)window.__khUpdBannerState(" + JSON.stringify(payload) + ");}catch(e){}"
       );
     } catch (e) {
     }
@@ -840,6 +915,13 @@ struct Index {
     try {
       this.uiCtx = getContext(this) as common.UIAbilityContext;
       if (this.uiCtx) {
+        /* 1.7.162：先要通知授权。不授权时更新完成/下载结束的提醒发不出去，
+           客户会以为「点了没反应」。失败不阻断启动。 */
+        try {
+          notificationManager.requestEnableNotification(this.uiCtx).catch(() => {
+          });
+        } catch (e) {
+        }
         this.bridge = new KHNativeBridge((mode: string) => {
           if (this.uiCtx) {
             this.uiCtx.eventHub.emit('khSetOrientation', mode);
@@ -959,7 +1041,8 @@ struct Index {
       }
       if (this.kaihongBridge) {
         this.controller.registerJavaScriptProxy(this.kaihongBridge, 'KaihongBridge',
-          ['openUpdatePage', 'retryUpgrade', 'openSiteMode', 'openExternal', 'openVideo', 'pullIssues', 'reportIssues']);
+          ['openUpdatePage', 'retryUpgrade', 'openSiteMode', 'openExternal', 'openVideo', 'pullIssues', 'reportIssues',
+            'listSaved', 'clearSaved', 'reinstallSaved']);
       }
       if (this.hapBridge) {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',

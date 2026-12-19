@@ -4,7 +4,7 @@
   "noReview": true,
   "versionName": "1.7.160",
   "versionCode": 1000274,
-  "generatedAt": "2026-12-18T13:59:50.141Z",
+  "generatedAt": "2026-12-19T01:30:52.327Z",
   "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
   "devicePolicy": {
     "unrestricted": true,
@@ -213,7 +213,7 @@
       "status": "ready",
       "file": "honghub-harmony.hap",
       "size": 2526091,
-      "sha256": "3acad923329b74177144ef50dd86ffcd26ba09766fcda2ba1acea6dfea9a9527",
+      "sha256": "019e2c04772cc676a8789ffc9f177788e43946c386151cb73b9011e24fda82dc",
       "url": "/download/honghub-harmony.hap"
     },
     "full": {
@@ -227,8 +227,8 @@
           "status": "ready",
           "customer": true,
           "file": "desktop-setup.exe",
-          "size": 111943576,
-          "sha256": "6d29654edecaeed37fd07cc8223ddfb7929445ca1fd071807837b8cb4b2cda86",
+          "size": 111944541,
+          "sha256": "5186cec0f989defd82d10d4b0748882b26a54fd62f56f85f13d959f5d631bea0",
           "url": "/download/desktop-setup.exe",
           "native": false
         },
@@ -254,8 +254,8 @@
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 111943576,
-      "sha256": "6d29654edecaeed37fd07cc8223ddfb7929445ca1fd071807837b8cb4b2cda86",
+      "size": 111944541,
+      "sha256": "5186cec0f989defd82d10d4b0748882b26a54fd62f56f85f13d959f5d631bea0",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -277,7 +277,7 @@
     "status": "ready",
     "file": "honghub-harmony.hap",
     "size": 2526091,
-    "sha256": "3acad923329b74177144ef50dd86ffcd26ba09766fcda2ba1acea6dfea9a9527",
+    "sha256": "019e2c04772cc676a8789ffc9f177788e43946c386151cb73b9011e24fda82dc",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -325,15 +325,15 @@
     ]
   },
   "osProfiles": {
-    "generatedAt": "2026-12-18T13:59:50.137Z",
+    "generatedAt": "2026-12-19T01:30:52.322Z",
     "followAllOSVersions": true,
     "families": {
       "windows": {
         "label": "Windows",
         "versions": [
           "26",
-          "6.1",
           "10.0",
+          "6.1",
           "6.3",
           "11.0"
         ],
@@ -418,7 +418,7 @@
       "realReports": 501,
       "families": 7,
       "osVersions": 24,
-      "fixesApplied": 799,
+      "fixesApplied": 793,
       "manual": 0,
       "unresolved": 0
     }
@@ -434,20 +434,20 @@
     "schema": 1,
     "versionName": "1.7.160",
     "versionCode": 1000274,
-    "publishedAt": "2026-12-18T13:58:48.443Z",
-    "buildAt": "2026-12-18T13:59:25.511Z",
+    "publishedAt": "2026-12-19T01:29:03.821Z",
+    "buildAt": "2026-12-19T01:30:18.161Z",
     "hapReused": false,
     "hapVersion": 1000274,
     "artifacts": {
       "desktop": {
         "file": "desktop-setup.exe",
-        "size": 111943576,
-        "sha256": "6d29654edecaeed37fd07cc8223ddfb7929445ca1fd071807837b8cb4b2cda86"
+        "size": 111944541,
+        "sha256": "5186cec0f989defd82d10d4b0748882b26a54fd62f56f85f13d959f5d631bea0"
       },
       "hap": {
         "file": "honghub-harmony.hap",
         "size": 2526091,
-        "sha256": "3acad923329b74177144ef50dd86ffcd26ba09766fcda2ba1acea6dfea9a9527",
+        "sha256": "019e2c04772cc676a8789ffc9f177788e43946c386151cb73b9011e24fda82dc",
         "versionCode": 1000274,
         "reused": false
       }

@@ -359,6 +359,45 @@
     } catch (e) {}
   }, 3000);
 
+  /* 中枢换 IP 自愈：家里路由器 DHCP 一换地址，客户机就永久「连不上中枢」，
+     只能手动重填。这里每 30 秒探一次 /health，连续两次失败就重新扫局域网，
+     找到新地址自动切过去并重载页面。带冷却，避免扫描风暴。 */
+  (function khHubSelfHeal() {
+    var fails = 0, busy = false, lastTry = 0;
+    function currentHub() {
+      try { return String(window.KH_HUB || localStorage.getItem('khHub') || '').replace(/\/+$/, ''); } catch (e) { return ''; }
+    }
+    function heal() {
+      if (busy) { return; }
+      if (Date.now() - lastTry < 60000) { return; }
+      if (!has('hubScan')) { return; }
+      busy = true; lastTry = Date.now();
+      window.khHubScan.scan(2200).then(function (r) {
+        if (!r || !r.ok || !r.hubs || !r.hubs.length) { return null; }
+        var cand = [];
+        r.hubs.forEach(function (h) { (h && h.urls || []).forEach(function (x) { cand.push(x); }); });
+        return window.khPickHubUrl(cand, 1800).then(function (u) {
+          if (!u || u === currentHub()) { return; }
+          try { localStorage.setItem('khHub', u); } catch (e) { }
+          try { if (typeof khLog === 'function') { khLog('INFO', 'hub-heal', '中枢地址自动切换到 ' + u); } } catch (e) { }
+          try { if (typeof toast === 'function') { toast('中枢地址已变更，正在切换到 ' + u); } } catch (e) { }
+          setTimeout(function () { try { location.reload(); } catch (e) { } }, 1200);
+        });
+      }).catch(function () { }).then(function () { busy = false; });
+    }
+    setInterval(function () {
+      var hub = currentHub();
+      if (!hub || !/^https?:\/\//i.test(hub)) { return; }
+      var ctl = null;
+      try { ctl = new AbortController(); } catch (e) { }
+      var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) { } }, 4000);
+      fetch(hub + '/health', { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { clearTimeout(timer); if (r && r.ok) { fails = 0; } else { fails++; } })
+        .catch(function () { clearTimeout(timer); fails++; })
+        .then(function () { if (fails >= 2) { fails = 0; heal(); } });
+    }, 30000);
+  })();
+
   /* F12 局域网收文件：原生起本机 HTTP 上传页；start 返回访问地址，收到文件经订阅回调推送。 */
   var uploadReady = null;
   var uploadSubs = [];

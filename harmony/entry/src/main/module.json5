@@ -18,6 +18,9 @@
         "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        /* 1.7.162 单实例：以前重复点图标会起多个 EntryAbility，
+           客户机上会出现两个界面同时抢中枢、片库来回同步。 */
+        "launchType": "singleton",
         /* 1.7.149：补窗口声明。此前没写，开鸿平板/一体机上只能全屏，
            分屏与浮窗用不上（客户边看边查资料的场景就卡在这）。
            这两项属于 ability 级配置，写到 module 级会被 schema 校验拒掉。 */

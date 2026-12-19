@@ -220,7 +220,9 @@
       msg('khOnbS2Msg', '验证通过', 'ok');
       store('kh_hub_url', u);
       storeRaw('khHub', u);
-      if (tk) { store('kh_access_token', tk); }
+      /* 口令必须裸写：store() 会 JSON.stringify，取出来带引号 → 请求头 "Q7YY…" ≠ 中枢口令 → 全站 401。
+         这是 2026-12-19 真机更新下载 401 的根因，历史已经写进去的带引号值由 khAccessToken 清洗兜住。 */
+      if (tk) { storeRaw('kh_access_token', tk); }
       $('khOnbS2').style.display = 'none';
       $('khOnbS3').style.display = '';
       $('khOnbDone').style.display = '';

@@ -657,7 +657,18 @@ function issueUrlUsable(u){
 }
 /* 中枢开了局域网口令后，上报同样要带口令头（以前只带 Content-Type，一开口令必 401）。
    口令统一读 kh_access_token，与 kh-core 的 khFetch 同源；本机回环模式为空，不影响使用。 */
-function issueAccessToken(){ try{ return localStorage.getItem('kh_access_token') || window.KH_TOKEN_DEFAULT || ''; }catch(e){ return window.KH_TOKEN_DEFAULT || ''; } }
+function issueAccessToken(){
+  /* 老引导页把口令 JSON.stringify 过，localStorage 里是带引号的字符串；
+     不清洗会发出 "Q7YY-…"，中枢一律 401（2026-12-19 真机更新下载踩到）。 */
+  function clean(v){
+    var s = String(v || '').trim();
+    while (s.length > 1 && ((s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') || (s.charAt(0) === "'" && s.charAt(s.length - 1) === "'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  }
+  try{ return clean(localStorage.getItem('kh_access_token')) || clean(window.KH_TOKEN_DEFAULT) || ''; }catch(e){ return clean(window.KH_TOKEN_DEFAULT) || ''; }
+}
 /* 1.7.161：默认上报地址解析。桌面客户版的页面本身就由本机内嵌中枢提供（同源），
    ISSUE_REMOTE_DEFAULT 写的是相对路径 /api/report，之前这里只认绝对 http(s) 地址，
    相对路径被当成「没有地址」→ 客户纯净版拿到空 url，「立即上报」提示「请先填写远程收集地址」，
@@ -2728,10 +2739,19 @@ function khUpgradeSetStage(stage, message, extra){
     }
   }catch(e){}
 }
+/* 比对用的当前版本号：dev 变体的清单 versionCode 固定比客户渠道高 100，
+   直接拿设备码去比会永远判成「已是最新」，dev 端收不到更新。
+   有注入码且设备码不低于注入码时以注入码为准，其余情况退回设备码。 */
+function khCurCode(){
+  var dev = Number(window.KH_DEVICE && window.KH_DEVICE.appCode) || 0;
+  var inj = (typeof KH_APP_CODE !== 'undefined') ? (Number(KH_APP_CODE) || 0) : 0;
+  if(inj > 0 && dev >= inj) return inj;
+  return dev || inj;
+}
 /* 安装前预检：降级保护 / 系统 API 兼容 / 磁盘空间。回滚安装由调用方显式 rollback 标记，跳过降级保护。 */
 function khUpgradePrecheck(latest, opts){
   opts = opts || {};
-  var cur = Number(window.KH_DEVICE && window.KH_DEVICE.appCode) || Number(KH_APP_CODE) || 0;
+  var cur = khCurCode();
   var tgt = Number(latest && latest.versionCode) || 0;
   if(!opts.rollback && tgt > 0 && cur > 0 && tgt < cur){
     return {ok:false, kind:'version', reason:'目标版本 v' + (latest && latest.versionName) + ' 低于当前版本，已拦截降级（如需回滚请走归档回滚）'};
@@ -2749,11 +2769,65 @@ function khUpgradePrecheck(latest, opts){
 }
 /* 差分优先、整包兜底：命中可校验增量包走 delta，否则回退整包地址；增量包生成仍属发布端。 */
 function khUpgradePickUrl(latest){
-  var cur = Number(window.KH_DEVICE && window.KH_DEVICE.appCode) || Number(KH_APP_CODE) || 0;
+  var cur = khCurCode();
   var delta = khMatchDelta(latest, cur);
   if(delta && delta.url) return {url:delta.url, kind:'delta', delta:delta};
   var fallback = (latest && (latest.downloadUrl || latest.hapUrl)) || '';
   return {url:fallback, kind:'full', delta:null};
+}
+/* 把中枢下发的相对 / 绝对更新地址补成原生可直接下载的绝对地址；并给出局域网中枢备用地址。 */
+function khUpgradeHubBase(){
+  var hub = '';
+  try{ hub = String(window.KH_HUB || localStorage.getItem('kh_hub_url') || localStorage.getItem('khHub') || '').trim().replace(/\/+$/, ''); }catch(e){}
+  return /^https?:\/\//i.test(hub) ? hub : '';
+}
+function khUpgradeAbsUrl(u, hub){
+  u = String(u || '').trim();
+  if(!u) return '';
+  if(/^https?:\/\//i.test(u)) return u;
+  var base = hub || khUpgradeHubBase();
+  if(!base) return '';
+  return u.charAt(0) === '/' ? (base + u) : (base + '/' + u);
+}
+function khUpgradeInstallPayload(latest, pick){
+  var hub = khUpgradeHubBase();
+  var raw = String((latest && latest.hapUrl) || (pick && pick.kind === 'full' ? pick.url : '') || '');
+  var url = khUpgradeAbsUrl(raw, hub);
+  var fallback = '';
+  try{
+    if(hub && /\.hap(\?|$)/i.test(url || raw)){
+      var fb = hub + '/download/HongHubMovie.hap';
+      if(fb !== url) fallback = fb;
+    }
+  }catch(e){}
+  var d = pick && pick.delta;
+  var tk = '';
+  try{
+    tk = (typeof issueAccessToken === 'function') ? issueAccessToken()
+      : (localStorage.getItem('kh_access_token') || localStorage.getItem('khHubToken') || '');
+  }catch(e){}
+  var sz = 0;
+  try{
+    sz = Number((d && d.hapSize) || (d && d.size) || (latest && (latest.hapSize || latest.size)) || 0) || 0;
+  }catch(e){}
+  /* 原生下载器除请求头外，再把口令写进查询串：中枢两种都认，避免某一端头名/大小写不一致时 401。 */
+  function withTok(u){
+    if(!u || !tk) return u;
+    if(/[?&]token=/.test(u)) return u;
+    return u + (u.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(tk);
+  }
+  return {
+    url: withTok(url),
+    fallbackUrl: withTok(fallback),
+    sha256: String((latest && latest.hapSha256) || ''),
+    size: sz,
+    versionName: String((latest && latest.versionName) || ''),
+    versionCode: Number((latest && latest.versionCode) || 0) || 0,
+    token: String(tk || ''),
+    /* 设备端自己装不了 HAP（系统无 HAP 安装器），要把包交给中枢用 hdc 推。
+       没有这个字段，原生侧 askHubPush 找不到中枢，只能报「中枢未完成推送」。 */
+    hub: String(hub || '')
+  };
 }
 function khUpgradeInstall(latest){
   var pre;
@@ -2764,9 +2838,15 @@ function khUpgradeInstall(latest){
   var pick = khUpgradePickUrl(latest);
   try{
     if(window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function'){
-      khUpgradeSetStage('install', '正在校验安装包并拉起系统安装器…', {channel: pick.kind});
-      window.KaihongBridge.retryUpgrade();
-      toast('正在校验安装包并拉起系统安装器…');
+      /* 设备端安装器只认整包 HAP（增量差分包由原生侧无法直接拼装），不走 delta */
+      var payload = khUpgradeInstallPayload(latest, {url: pick.url, kind: 'full', delta: null});
+      if(!payload.url){
+        khUpgradeSetStage('failed', '没有可用的更新包地址，请检查中枢连接后重试', {channel: 'hap'});
+        toast('⚠️ 没有可用的更新包地址');
+        return;
+      }
+      khUpgradeSetStage('download', '已交给设备端安装器，正在下载更新包…', {channel: 'hap'});
+      window.KaihongBridge.retryUpgrade(JSON.stringify(payload));
       return;
     }
   }catch(e){}
@@ -2791,7 +2871,7 @@ window.__khUpgradeState = function(txt){
     window.KH_UPGRADE = u;
     try{ console.log('[自动升级] ' + u.message); }catch(e){}
     khUpgradePaint();
-    if(u && /失败|错误|校验|异常/.test(String(u.message || ''))) issuePush('升级', u.message);
+    if(u && (u.stage === 'failed' || /失败|错误|异常/.test(String(u.message || '')))) issuePush('升级', u.message);
     if(typeof render === 'function') render();
   }catch(e){ issuePush('升级', '升级状态解析失败：' + String(txt).slice(0, 90)); }
 };
@@ -2848,7 +2928,7 @@ window.__khSetRelease = function(txt){
         label: t.label
       };
     }
-    var cur = d ? Number(d.appCode) : 0;
+    var cur = khCurCode();
     var hasNew = cur > 0 && Number(latest.versionCode) > cur;
     var apiOk = !d || !latest.minApi || Number(d.apiVersion) >= Number(latest.minApi);
     try{ state.delta = khMatchDelta(latest, cur); }catch(e){ state.delta = null; }
@@ -2882,8 +2962,63 @@ function khDeviceCardHtml(){
   h += row('自动升级', _us);
   h += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
     '<button class="qbtn" data-act="kh-check-update">⟳ 立即检查更新</button>' +
-    '<button class="qbtn" data-act="kh-upgrade-install">⚡ 立即安装 / 重试</button></div>';
+    '<button class="qbtn" data-act="kh-upgrade-install">⚡ 立即安装 / 重试</button>' +
+    '<button class="qbtn" data-act="kh-hap-saved">📦 已下载包</button>' +
+    '<button class="qbtn" data-act="kh-hap-clear">🧹 清理安装包缓存</button></div>' +
+    '<div id="khHapSavedBox"></div>';
   return h;
+}
+/* 设备本机已下载的安装包：能看见、能重装、能清理。
+   老版本下过一次没装上就留在沙箱里，客户既看不到也删不掉，磁盘只涨不减。 */
+function khHapSavedRender(txt){
+  var box = document.getElementById('khHapSavedBox');
+  if(!box) return;
+  var arr = [];
+  try{ arr = JSON.parse(String(txt || '[]')); }catch(e){ arr = []; }
+  if(!arr || !arr.length){
+    box.innerHTML = '<p style="margin:8px 0 0;color:#9AA6C4;font-size:12px">设备上没有已下载的安装包。</p>';
+    return;
+  }
+  var h = '<div style="margin-top:8px;font-size:12px;color:#C9D4E8">设备本地安装包（' + arr.length + '）：</div>';
+  for(var i = 0; i < arr.length; i++){
+    var it = arr[i] || {};
+    var mb = Math.round((Number(it.size) || 0) / 1048576 * 10) / 10;
+    h += '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)">' +
+      '<span style="flex:1;word-break:break-all;font-size:12px">' + esc(String(it.name || '')) + ' · ' + mb + 'MB</span>' +
+      '<button class="qbtn" data-act="kh-hap-reinstall" data-path="' + esc(String(it.path || '')) + '">重装</button></div>';
+  }
+  box.innerHTML = h;
+}
+function khHapSavedList(){
+  var box = document.getElementById('khHapSavedBox');
+  try{
+    if(!(window.KaihongBridge && typeof window.KaihongBridge.listSaved === 'function')){
+      if(box) box.innerHTML = '<p style="margin:8px 0 0;color:#9AA6C4;font-size:12px">当前环境不支持查看设备本地安装包。</p>';
+      return;
+    }
+    khHapSavedRender(window.KaihongBridge.listSaved());
+  }catch(e){
+    if(box) box.innerHTML = '<p style="margin:8px 0 0;color:#FF9B9B;font-size:12px">读取失败：' + esc(String((e && e.message) || e)) + '</p>';
+  }
+}
+function khHapClear(){
+  try{
+    if(!(window.KaihongBridge && typeof window.KaihongBridge.clearSaved === 'function')){ toast('当前环境不支持清理'); return; }
+    var n = Number(window.KaihongBridge.clearSaved()) || 0;
+    toast('已清理 ' + (Math.round(n / 1048576 * 10) / 10) + 'MB 安装包缓存');
+    khHapSavedList();
+  }catch(e){ toast('清理失败：' + String((e && e.message) || e)); }
+}
+function khHapReinstall(path){
+  var p = String(path || '');
+  if(!p){ toast('缺少安装包路径'); return; }
+  try{
+    if(!(window.KaihongBridge && typeof window.KaihongBridge.reinstallSaved === 'function')){ toast('当前环境不支持重装'); return; }
+    var tk = '';
+    try{ tk = (typeof issueAccessToken === 'function') ? issueAccessToken() : (localStorage.getItem('kh_access_token') || ''); }catch(e){}
+    window.KaihongBridge.reinstallSaved(p, khUpgradeHubBase(), String(tk || ''));
+    toast('已提交重装，进度看顶部横幅');
+  }catch(e){ toast('重装失败：' + String((e && e.message) || e)); }
 }
 
 function liveMovieObj(ch){

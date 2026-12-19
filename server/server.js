@@ -2989,6 +2989,25 @@ function handleRequest(req, res) {
     } catch (e) {}
     /* 1.7.146：发行源（公网清单）版本更高时接管 latest —— 打断「包内清单自证最新」的死循环 */
     m = mergePublicRelease(m);
+    /* 1.7.162 局域网优先：设备就在同一个局域网时，别让它去啃公网/隧道地址。
+       以前 hapUrl 被改写成 tailscale 域名，局域网设备下载必然失败一次再回退（真机 401/超时）。
+       这里按请求 Host 回写成本机地址，且只在 dist 里的包版本与清单一致时才改，避免把旧包当新版发。 */
+    try {
+      if (!_funnel && m && m.release && m.release.latest) {
+        const L0 = m.release.latest;
+        const stampPath = path.join(__dirname, '..', 'dist', '.hap-build.json');
+        let stamp = null;
+        try { stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8')); } catch (e) { stamp = null; }
+        if (stamp && Number(stamp.versionCode) === Number(L0.versionCode)) {
+          const hostOnly = String(req.headers.host || '').replace(/:\d+$/, '') || _ra || '127.0.0.1';
+          const base = 'http://' + hostOnly + ':' + PORT;
+          L0.hapUrl = base + '/download/HongHubMovie.hap';
+          if (stamp.sha256) L0.hapSha256 = String(stamp.sha256);
+          L0.hapSize = Number(stamp.size || 0) || L0.hapSize || 0;
+          L0.hapVia = 'lan';
+        }
+      }
+    } catch (e) {}
     /* 双通道清单基建：stable 别名指向稳定 latest；beta 未配置内测包时为 null，不下发任何内测下载链接 */
     try {
       if (m && m.release) {
@@ -4574,6 +4593,37 @@ function handleRequest(req, res) {
         send(res, r.ok ? 200 : 400, r);
       } catch (e) { send(res, 500, { ok: false, error: '推送启动失败：' + String(e && e.message || e) }); }
     });
+    return;
+  }
+  /* 设备端自助安装（1.7.162）：开鸿系统没有 HAP 安装器、三方应用也拿不到安装权限，
+     设备把包下下来校验完之后，只能求中枢用 hdc 把它推回去。
+     只认局域网来源、只装到请求方自己的 IP 上，公网一律拒绝；口令由上面的统一校验把关。 */
+  if (u.pathname === '/api/upgrade/install-self' && req.method === 'POST') {
+    if (_funnel || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(_ra)) {
+      send(res, 403, { ok: false, error: '只允许局域网设备请求安装' });
+      return;
+    }
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      const bundle = String(p.bundle || '');
+      const mode = bundle.indexOf('.dev') > 0 ? 'dev' : 'customer';
+      try {
+        const r = hapPush.startPush({ ip: _ra, mode: mode });
+        send(res, r.ok ? 200 : 409, Object.assign({ ip: _ra, mode: mode }, r));
+      } catch (e) {
+        send(res, 500, { ok: false, error: '推送启动失败：' + String(e && e.message || e) });
+      }
+    });
+    return;
+  }
+  /* 设备侧轮询安装进度：只回阶段文字与状态，不暴露任务内部细节 */
+  if (u.pathname === '/api/upgrade/install-status' && req.method === 'GET') {
+    const j = hapPush.getJob(u.searchParams.get('id') || '');
+    if (!j) { send(res, 404, { ok: false, error: '没有这个安装任务' }); return; }
+    const steps = (j.steps || []).slice(-6).map((s) => String(s.text || ''));
+    const last = steps.length ? steps[steps.length - 1] : '';
+    send(res, 200, { ok: true, state: j.state, step: last, steps: steps, finishedAt: j.finishedAt || 0 });
     return;
   }
   /* 开鸿设备远程排障：一键截屏 + 抓 App 日志（仅开发端可用） */

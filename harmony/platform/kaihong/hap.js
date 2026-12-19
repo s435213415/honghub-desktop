@@ -335,22 +335,54 @@
     try {
       if (document.getElementById('khHarmonyUpdateBanner')) return;
       try { if (localStorage.getItem('khHarmonyDismissed') === String(lat.versionCode)) return; } catch (e) {}
-      var url = KH_HUB + (lat.hapUrl || '/download/honghub-harmony.hap');
-      var shaTip = lat.hapSha256 ? '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">SHA256 ' + esc(String(lat.hapSha256).slice(0, 16)) + '… · 下载后请核对</div>' : '';
+      var rawUrl = String(lat.hapUrl || '/download/honghub-harmony.hap');
+      var absUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : (KH_HUB + (rawUrl.charAt(0) === '/' ? rawUrl : ('/' + rawUrl)));
+      var fbUrl = (KH_HUB && /\.hap(\?|$)/i.test(rawUrl)) ? (KH_HUB + '/download/HongHubMovie.hap') : '';
+      if(fbUrl === absUrl) fbUrl = '';
+      var shaTip = lat.hapSha256 ? '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">SHA256 ' + esc(String(lat.hapSha256).slice(0, 16)) + '… · 下载后自动校验</div>' : '';
       var b = document.createElement('div'); b.id = 'khHarmonyUpdateBanner';
       /* top 不能是 10px：顶栏高度约 44px，横幅压在导航上会被遮住、按钮也点不到。
          放到顶栏下方 52px，并把层级抬到导航之上，窄屏也不会盖住「首页/直播」等入口。 */
       b.setAttribute('style', 'position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:10002;box-sizing:border-box;background:#1B2233;color:#E7ECF5;border:1px solid #3A4256;border-radius:12px;padding:10px 14px;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw');
       b.innerHTML = '🆕 发现新版本 v' + esc(lat.versionName) + '（#' + esc(lat.versionCode) + '） <button id="khUpdBtn" style="border:0;border-radius:8px;padding:4px 10px;background:#2563EB;color:#fff;cursor:pointer;margin-left:6px">⬇️ 下载更新包</button> <span id="khUpdClose" style="cursor:pointer;margin-left:6px;color:#9AA6C4">✕</span>' + shaTip +
-        '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">下载后由系统安装器 / hdc 完成安装（应用内不静默安装）</div>';
+        '<div id="khUpdState" style="color:#9AA6C4;font-size:11px;margin-top:4px">应用内自动下载→SHA256 校验→拉起系统安装器；系统未开放安装权限时改由电脑端 hdc 推送</div>';
       document.body.appendChild(b);
       document.getElementById('khUpdBtn').onclick = function () {
+        var btn = document.getElementById('khUpdBtn');
+        var st = document.getElementById('khUpdState');
         try {
+          if (window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function') {
+            var payload = {
+              url: absUrl,
+              fallbackUrl: fbUrl,
+              sha256: String(lat.hapSha256 || ''),
+              size: Number(lat.hapSize || 0) || 0,
+              versionName: String(lat.versionName || ''),
+              versionCode: Number(lat.versionCode || 0) || 0,
+              token: String(khAccessToken() || '')
+            };
+            if (btn) { btn.disabled = true; btn.textContent = '安装中…'; }
+            if (st) st.textContent = '正在下载更新包…';
+            window.__khUpdBannerState = function (txt) {
+              try {
+                var u = (typeof txt === 'string') ? JSON.parse(txt) : txt;
+                if (!u) return;
+                if (st) st.textContent = String(u.message || '');
+                if (u.stage === 'done' || u.stage === 'failed') {
+                  if (btn) { btn.disabled = false; btn.textContent = '⬇️ 重新下载更新包'; }
+                }
+              } catch (e) {}
+            };
+            window.KaihongBridge.retryUpgrade(JSON.stringify(payload));
+            return;
+          }
           if (window.KaihongBridge && typeof window.KaihongBridge.openUpdatePage === 'function') {
-            window.KaihongBridge.openUpdatePage(url);
-          } else { window.open(url, '_blank'); }
-        } catch (e) { window.open(url, '_blank'); }
-        khShowToast('📦 更新包开始下载，请核对 SHA256 后在系统安装器中安装');
+            window.KaihongBridge.openUpdatePage(absUrl);
+          } else { window.open(absUrl, '_blank'); }
+          khShowToast('📦 已打开更新包下载页');
+        } catch (e) {
+          try { window.open(absUrl, '_blank'); } catch (x) {}
+        }
       };
       document.getElementById('khUpdClose').onclick = function () { try { localStorage.setItem('khHarmonyDismissed', String(lat.versionCode)); } catch (e) {} b.style.display = 'none'; };
     } catch (e) {}

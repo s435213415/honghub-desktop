@@ -353,6 +353,12 @@ els.main.addEventListener('keydown', function(e){
   } else if(act === 'kh-check-update'){
     requestSourceUpdate();
     toast('正在检查云端版本与源清单…');
+  } else if(act === 'kh-hap-saved'){
+    khHapSavedList();
+  } else if(act === 'kh-hap-clear'){
+    khHapClear();
+  } else if(act === 'kh-hap-reinstall'){
+    khHapReinstall(node.getAttribute('data-path') || '');
   } else if(act === 'src-update'){
     requestSourceUpdate();
     toast('正在检查云端源清单…');
@@ -1612,7 +1618,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000274;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000275;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1631,7 +1637,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.160')
+  || (window.KH_VERSION_NAME || '1.7.161')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1867,6 +1873,23 @@ function khRenderTools() {
   try {
     var p = document.getElementById('khToolsPanel');
     if (!p) { p = document.createElement('div'); p.id = 'khToolsPanel'; document.body.appendChild(p); }
+    /* 1.7.162 浮层收敛：以前这个面板每次 render 都展开，固定盖住右侧半屏
+       （设置页的按钮、播放页右栏都被它压住），窄屏设备上几乎没法操作。
+       现在默认只留一个「工具」小胶囊，点开才是完整面板，收起后记住状态。 */
+    var open = false;
+    try { open = localStorage.getItem('khToolsOpen') === '1'; } catch (e) { }
+    if (!open) {
+      p.setAttribute('style', 'position:fixed;right:14px;bottom:64px;z-index:9991');
+      p.innerHTML = '<button id="khToolsExpand" style="border:1px solid #2A2F40;border-radius:16px;' +
+        'padding:7px 14px;background:#12151F;color:#C9D4E8;font:13px/1.2 sans-serif;cursor:pointer;' +
+        'box-shadow:0 6px 18px rgba(0,0,0,.45)">🧩 工具</button>';
+      var ex = document.getElementById('khToolsExpand');
+      if (ex) ex.onclick = function () {
+        try { localStorage.setItem('khToolsOpen', '1'); } catch (e) { }
+        khRenderTools();
+      };
+      return;
+    }
     p.setAttribute('style', 'position:fixed;right:14px;bottom:64px;z-index:9991;width:330px;max-height:72vh;overflow:auto;' +
       'background:#12151F;color:#E7ECF5;border:1px solid #2A2F40;border-radius:14px;padding:14px;' +
       'font:13px/1.5 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)');
@@ -1918,7 +1941,11 @@ function khRenderTools() {
     if (hb && typeof khOpenHealthCheck === 'function') hb.onclick = function () { khOpenHealthCheck(); };
     /* KH_DEVUI_END */
     var close = document.getElementById('khToolsClose');
-    if (close) close.onclick = function () { p.style.display = 'none'; };
+    if (close) close.onclick = function () {
+      p.style.display = 'none';
+      try { localStorage.setItem('khToolsOpen', '0'); } catch (e) { }
+      khRenderTools();
+    };
     Array.prototype.forEach.call(p.querySelectorAll('button[data-fid]'), function (b) {
       b.onclick = function () {
         var f = (window.KH_FEATURES || []).filter(function (x) { return x.id === b.getAttribute('data-fid'); })[0];
@@ -4882,7 +4909,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.160-desktop', appCode: 1000274
+      densityDPI: 96, appVersion: '1.7.161-desktop', appCode: 1000275
     });
   } catch (e) {}
   function deskUpdate() {
@@ -6005,7 +6032,8 @@ function khUpdateHtml(){
   var onLan = !!window.khLanMode;
   var tip = onLan
     ? '<p class="platnote">桌面端：发现新版后走「设置 → 更新」的静默升级（下载 → 校验 SHA256 → 安装）。</p>'
-    : '<p class="platnote">设备端（HAP）不自动安装：发现新版后需要手动把新 HAP 传到设备点开安装，系统会提示覆盖升级，数据保留。</p>';
+    : '<p class="platnote">设备端（HAP）：系统没有 HAP 安装器，应用无法自己装自己。新版由开发端中枢「安装到设备」经 hdc 推过来，' +
+      '下载优先走局域网地址；设备本地下过的包可在下方「已下载安装包」里重装或清理。</p>';
   if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比中枢版本。</p>' + tip;
   /* 缓存里的结论属于「上次检查那一刻的本机版本」：本机装过新版后必须标出来，
      否则会出现「装的是 1.7.133，页面却写已是最新 1.7.126」这种自相矛盾的显示。 */
