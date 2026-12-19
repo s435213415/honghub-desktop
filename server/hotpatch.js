@@ -181,6 +181,52 @@ function deactivate(id) {
   return { ok: true, patch: hit };
 }
 
+/* 1.7.164 撤回（回滚）：语义同下线，但写明原因与时间，便于事后追溯是谁撤的、几点撤的。
+   客户端补丁不落盘，进程重启即恢复原样；所以「撤回」= 下次启动不再应用 + 建议客户重启一次。 */
+function revoke(id, reason) {
+  const o = load();
+  id = safeId(id);
+  let hit = null;
+  o.patches.forEach((p) => {
+    if (p.id === id) {
+      p.active = false;
+      p.revokedAt = new Date().toISOString();
+      p.revokeReason = String(reason || '手动撤回');
+      hit = p;
+    }
+  });
+  if (!hit) return { ok: false, error: '没有这个补丁：' + id };
+  save(o);
+  return { ok: true, patch: { id: hit.id, revokedAt: hit.revokedAt, reason: hit.revokeReason }, note: '已撤回：已装机器重启一次即回到原状' };
+}
+
+/* 调整灰度比例：patch.rollout = 0~100（0 = 止血谁都不发，100 = 全量） */
+function setRollout(id, pct) {
+  const o = load();
+  id = safeId(id);
+  let n = Number(pct);
+  if (!isFinite(n)) return { ok: false, error: 'rollout 需要 0-100 的数字' };
+  n = Math.max(0, Math.min(100, Math.round(n)));
+  let hit = null;
+  o.patches.forEach((p) => { if (p.id === id) { p.rollout = n; p.rolloutAt = new Date().toISOString(); hit = p; } });
+  if (!hit) return { ok: false, error: '没有这个补丁：' + id };
+  save(o);
+  return { ok: true, id: id, rollout: n };
+}
+
+/* 1.7.164 灰度 + 撤回：
+   - 补丁可带 rollout（0-100）。按 deviceId 稳定分桶（sha256 取模 100），
+     桶号 >= rollout 的机器不下发，客户端拿到了也能识别成「灰度未命中」。
+   - revoke(id) 等于撤包：active=false 后所有机器下次查询都拿不到，
+     已装过的客户端重启即回到原状（补丁只在本次进程内 new Function 生效，不落盘）。
+     灰度从 5% 起、观察没问题再抬到 100，出问题一键 revoke。 */
+function bucketOf(deviceId) {
+  const s = String(deviceId || '');
+  if (!s) return 0;   /* 没带设备号（纯浏览器预览）按 0 算，永远命中 */
+  const h = crypto.createHash('sha256').update(s).digest();
+  return h[0] % 100;
+}
+
 function matchTarget(t, fp) {
   if (!t || typeof t !== 'object') return true;
   const plat = String(fp.platform || '').toLowerCase();
@@ -208,6 +254,15 @@ function check(fp) {
   const o = load();
   const hit = o.patches.find((p) => p && p.active !== false && matchTarget(p.targets, fp));
   if (!hit) return { ok: true, patch: null };
+  /* 1.7.164 灰度：按设备稳定分桶，没轮到的机器如实告知（客户端只记日志，不重试不打扰用户）。
+   口径与 /api/hotpatch/rollout 一致：0 = 止血（谁都不发）、100 = 全量、其余按百分比。 */
+  const rollout = Number(hit.rollout);
+  if (isFinite(rollout) && rollout >= 0 && rollout < 100) {
+    const bucket = bucketOf(fp.deviceId);
+    if (rollout <= 0 || bucket >= rollout) {
+      return { ok: true, patch: null, held: 'rollout', heldId: hit.id, rollout: rollout, bucket: bucket };
+    }
+  }
   /* 未签名或签名损坏的补丁一律不下发（老数据/手工改库都走这里被挡掉） */
   if (!hit.sig) return { ok: true, patch: null, skipped: 'unsigned', skippedId: hit.id };
   return {
@@ -232,4 +287,31 @@ function readFile(id, name) {
   try { return { buf: fs.readFileSync(full), ext: path.extname(name).toLowerCase() }; } catch (e) { return null; }
 }
 
-module.exports = { publish, list, deactivate, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };
+/* 一键回滚：停掉指定补丁，并把「同一批适用条件」的上一版重新放开。
+   场景：新补丁在客户机上出问题 → 点一次，机器下次查询拿到的是上一版，而不是裸奔回整包。 */
+function rollback(id) {
+  const o = load();
+  id = safeId(id);
+  const cur = o.patches.find((p) => p.id === id);
+  if (!cur) return { ok: false, error: '没有这个补丁：' + id };
+  const key = JSON.stringify(cur.targets || {});
+  const prev = o.patches
+    .filter((p) => p && p.id !== id && JSON.stringify(p.targets || {}) === key)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  cur.active = false;
+  cur.rolledBackAt = new Date().toISOString();
+  if (prev) {
+    prev.active = true;
+    prev.restoredAt = new Date().toISOString();
+    prev.rollout = 100;
+  }
+  save(o);
+  return {
+    ok: true,
+    stopped: cur.id,
+    restored: prev ? prev.id : null,
+    note: prev ? ('已回滚到 ' + prev.id + '，机器重启后即生效') : '已停用，但没有同条件的历史版本可恢复'
+  };
+}
+
+module.exports = { publish, list, deactivate, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };
