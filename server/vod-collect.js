@@ -276,7 +276,9 @@ function parseEpisodes(v) {
         if (playable.length) urls.splice(0, urls.length, ...playable.concat(urls.filter((u) => /\/share\//i.test(u))));
       }
       eps.push({ name: name.slice(0, 20) || ('第' + (eps.length + 1) + '集'), urls });
-      if (eps.length >= 300) break;
+      /* 1.7.170：原来 300 集就截断，长综艺/长篇剧（Running Man 700+ 期）入库后选集翻不到头。
+         放到 2000 集，正常剧集/综艺都够用，也防住异常站返回上万条把内存打爆。 */
+      if (eps.length >= 2000) break;
     }
     if (eps.length) {
       const sc = groupPlayability(eps);

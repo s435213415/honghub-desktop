@@ -1151,30 +1151,52 @@ function khLoadItemEps(m, cb){
   if(!m) return done();
   if(m.eps && m.eps.length > 1) return done();
   if(!(Number(m.epsN) > 1)) return done();
-  var base = khVodHubBase();
-  if(!base) return done();
   var _t0 = Date.now();
+  var KEEP = 2000;   /* 1.7.170：原来只留 300 集，长综艺/长篇剧（分集 500+）会被截断，选集翻不到头 */
+  function absorb(list){
+    var eps = [];
+    for(var i=0;i<list.length && eps.length<KEEP;i++){
+      var e = list[i], eus = [];
+      var raw = Array.isArray(e && e.urls) ? e.urls : [];
+      for(var j=0;j<raw.length && eus.length<3;j++){
+        var u = normalizeResUrl(raw[j]);
+        if(u && eus.indexOf(u) < 0) eus.push(u);
+      }
+      if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+    }
+    if(eps.length > 1){ m.eps = eps; m.epsN = eps.length; }
+    khLog(eps.length > 1 ? 'INFO' : 'WARN', 'eps', String(m.title || m.id || '') + ' 分集 ' + eps.length +
+      '/' + String(m.epsN || '?') + ' · ' + (Date.now() - _t0) + 'ms');
+    done();
+  }
+  /* 1.7.170：包里自带的 seed/eps/<n>.json。开鸿端没有中枢、或中枢关机时，
+     内置片库原来点开只能看第一集；现在直接读包内分集表，离线也有选集。 */
+  function fromSeed(){
+    if(!m.epsF) return false;
+    var u = '';
+    try{ u = new URL('seed/eps/' + m.epsF, location.href).href; }catch(e){ u = 'seed/eps/' + m.epsF; }
+    fetch(u, { cache: 'force-cache' })
+      .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(list){ if(!Array.isArray(list) || list.length < 2) return done(); absorb(list); })
+      .catch(function(e){ khLog('WARN', 'eps', String(m.title || '') + ' 包内分集读取失败 ' + (e && e.message || e)); done(); });
+    return true;
+  }
+  var base = khVodHubBase();
+  if(!base){ if(fromSeed()) return; return done(); }
   var url = base + '/vod-item.json?id=' + encodeURIComponent(String(m.id || m.title || ''));
   fetch(url, { cache: 'no-store' })
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(d){
-      if(!d || !Array.isArray(d.eps) || d.eps.length < 2) return done();
-      var eps = [];
-      for(var i=0;i<d.eps.length && eps.length<300;i++){
-        var e = d.eps[i], eus = [];
-        var raw = Array.isArray(e && e.urls) ? e.urls : [];
-        for(var j=0;j<raw.length && eus.length<3;j++){
-          var u = normalizeResUrl(raw[j]);
-          if(u && eus.indexOf(u) < 0) eus.push(u);
-        }
-        if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+      if(!d || !Array.isArray(d.eps) || d.eps.length < 2){
+        if(fromSeed()) return;
+        return done();
       }
-      if(eps.length > 1){ m.eps = eps; m.epsN = eps.length; }
-      khLog(eps.length > 1 ? 'INFO' : 'WARN', 'eps', String(m.title || m.id || '') + ' 分集 ' + eps.length +
-        '/' + String(m.epsN || '?') + ' · ' + (Date.now() - _t0) + 'ms');
-      done();
+      absorb(d.eps);
     })
-    .catch(function(e){ khLog('WARN', 'eps', String(m.title || m.id || '') + ' 分集拉取失败 ' + (e && e.message || e)); done(); });
+    .catch(function(e){
+      khLog('WARN', 'eps', String(m.title || m.id || '') + ' 分集拉取失败 ' + (e && e.message || e));
+      if(!fromSeed()) done();
+    });
 }
 
 /* ---------------- 1.7.152 片库无上限 · 按需分页/搜索 ----------------
@@ -1222,13 +1244,18 @@ function khSeedParse(txt){
     var u = (typeof rec.urls === 'string' && rec.urls) ? rec.urls
           : (Array.isArray(rec.urls) ? rec.urls[0] : (rec.url || ''));
     if(!u) continue;
-    out.push({
+    var it = {
       id: rec.id || '', title: rec.title,
       subtitle: rec.subtitle || '', category: rec.category || '',
       urls: [u], format: rec.format || '', cover: rec.cover || '',
       rating: rec.rating, year: khSeedYear(rec.subtitle),
       addedAt: Number(rec.addedAt) || 0
-    });
+    };
+    /* 1.7.170：带集数。epsN = 集数（列表直接显示），epsF = 分集文件名（点开按需取） */
+    var en = Number(rec.epsN) || 0;
+    if(en > 1) it.epsN = en;
+    if(rec.epsF) it.epsF = String(rec.epsF);
+    out.push(it);
   }
   return out;
 }

@@ -57,6 +57,11 @@ for (const k of ['OH_KEY_PWD', 'PYTHON_BIN', 'KH_HDC', 'KH_DEPLOY_CMD', 'KH_KAIH
 // 隔离闸：标准发版流水线强制客户纯净，忽略外层 shell 可能残留的开发端 / 诊断变体变量，
 // 杜绝客户包被打成 dev 变体（/admin 入口、扩展面板、诊断段不得进入客户成品）。
 for (const k of ['KH_DEVUI', 'KH_DIAG', 'KH_HAP_VARIANT']) delete ENV[k];
+/* 1.7.170：正式发版链显式关闭「本地自测包」标识。
+   hap-sign.js 默认给所有未声明的构建打标（设置页显示「本地自测包 · 勿外发」）；
+   走一键发版的成品必须干净，所以在这里统一置 0，并传给所有下游子进程。 */
+ENV.KH_LOCAL_BUILD = '0';
+process.env.KH_LOCAL_BUILD = '0';
 
 /* --skip-hap 的语义必须传到下游：prebuild-check 2.5 段与 postpack 都会校验「HAP 是否本次产物」，
    传不到就被判成「沿用旧 HAP」直接阻断 —— 于是形成「不重签就出不了包 / 出包又必须重签」的死锁。

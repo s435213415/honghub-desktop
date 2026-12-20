@@ -228,6 +228,12 @@ def inject(html, hub):
     block = (HAP_BLOCK
              .replace('__KH_HUB_DEFAULT__', hub)
              .replace('__KH_HUB_CANDIDATES__', hub_candidates()))
+    # 1.7.170：本地自测包标识。出正式包时由发布脚本不带 KH_LOCAL_BUILD；
+    # 其余情况（开发自测）注入构建时间戳，设置页会显示「本地自测包 · 勿外发」，
+    # 避免自测 HAP 与正式包同版本号、肉眼分不出来被误发。
+    if os.environ.get('KH_LOCAL_BUILD') == '1':
+        import time as _bt
+        block = ('window.KH_LOCAL_BUILD = "%s";\n' % _bt.strftime('%m%d-%H%M')) + block
     # 正式包：整块剔除调试面板代码（不留 if(false) 壳，包里搜不到「开发者诊断」）
     if os.environ.get('KH_DIAG') != '1':
         block = re.sub(r'/\* KH_DIAG_START \*/.*?/\* KH_DIAG_END \*/', '', block, flags=re.S)

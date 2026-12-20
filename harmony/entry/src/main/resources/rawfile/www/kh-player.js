@@ -661,6 +661,17 @@ function playVideo(){
     }
   }catch(e){}
   els.tap.classList.remove('show');
+  /* 1.7.170：开鸿 ArkWeb 允许「静音 + 无手势」自动播放，但对有声源会直接拒绝 play()。
+     冷启动深链进直播/点播时还没有用户手势，旧逻辑一拒就停在「点击播放」——
+     真机实测好源（浙江卫视官方 CDN）已解码出画面却要手点。这里在「无手势 + 非用户静音」时
+     先静音起播，playing 事件里原有的音量恢复逻辑会尝试开声音；若被策略秒暂停，
+     pause 处理器里的 muteAutoPause 会静音续播，不会陷入换源循环。 */
+  try{
+    if(window.KH_HARMONY && !state.__userGesture && !state.userMuted && !state.muteAutoPause){
+      els.video.muted = true;
+      state.__autoMuted = 1;
+    }
+  }catch(eAuto){}
   var p = els.video.play();
   if(p && p.catch) p.catch(function(){
     /* 1.7.130：play() 常被同一时刻的 pause() 打断（ArkWeb 起播/切前后台时序），

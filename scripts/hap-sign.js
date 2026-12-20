@@ -67,6 +67,11 @@ const variantEnv = Object.assign({}, process.env, {
   KH_DEVUI: IS_DEV ? '1' : '0',
   PYTHONIOENCODING: 'utf-8'
 });
+/* 1.7.170：本地自测包标识（默认打标，正式发版显式关掉）。
+   背景：自测 HAP 与正式包一直共用同一版本号，肉眼分不出来，出过「把自测包当正式包外发」的风险。
+   口径：任何没被正式发版链显式声明 KH_LOCAL_BUILD=0 的构建，都按「本地自测包」打标；
+   scripts/oneclick-release.js 会在入口处把该变量置 0，覆盖它下辖的全部 HAP 步骤。 */
+if (variantEnv.KH_LOCAL_BUILD == null) variantEnv.KH_LOCAL_BUILD = '1';
 /* KH_HAP_SKIP_REBUILD=1：保留调用方事先构建好的 www 口径，不按变体重建。
    只给诊断用（例如「dev 包名 + 客户前端」这种交叉组合，用来隔离问题出在包名还是前端）。 */
 if (process.env.KH_HAP_SKIP_REBUILD === '1') {

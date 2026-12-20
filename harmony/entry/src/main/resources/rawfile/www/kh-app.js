@@ -2413,7 +2413,7 @@ window.KH_NO_LANSCAN = true;
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000285;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000286;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -2432,7 +2432,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.169')
+  || (window.KH_VERSION_NAME || '1.7.170')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -2551,7 +2551,7 @@ function khShowUpdateBanner(lat) {
 /* 功能快照：发版时由 harmony/build_hap.py 注入真实功能清单，
    开发者端 / 深开鸿设备端即使中枢离线也能看到自动添加的新功能；在线清单随后覆盖。 */
 var KH_FEATURE_SNAPSHOT = [{"id": "board", "name": "远程问题看板", "desc": "查看所有用户自动上报的脱敏问题摘要与高频类别 Top", "action": "open", "url": "/"}, {"id": "report", "name": "生成诊断报告", "desc": "汇总设备 / 源清单 / 问题明细并复制到剪贴板，便于反馈", "action": "builtin:report"}, {"id": "sourcespeed", "name": "源线路排行", "desc": "按可用线路数对所有直播频道排序，快速定位弱信号频道", "action": "builtin:sourcespeed"}, {"id": "fix", "name": "一键自愈", "desc": "触发源体检重排并刷新线上清单（修复坏源 / 降级失效线路）", "action": "builtin:fix"}, {"id": "updatepublish", "name": "同步更新发布", "desc": "一键同时重排源（更新）+ 升级版本号（发布），所有桌面端实时拉取新版本", "action": "builtin:updatepublish"}, {"id": "automation", "name": "自动化运行", "desc": "查看定时更新+发布状态、运行历史，并立即触发一次自动化（与看板「⚙️ 自动化运行」一致）", "action": "builtin:automation"}, {"id": "updatecheck", "name": "检查新版本", "desc": "立即向服务查询是否有新版本，若有则弹出「下载并安装」横幅（自动更新）", "action": "builtin:updatecheck"}, {"id": "govern", "name": "智能自治", "desc": "一键运行自治循环：提取问题→修复坏源→优化清单→发布新版本→自动补装缺失的预设功能", "action": "builtin:govern"}, {"id": "preset-open-dashboard", "name": "打开在线看板", "desc": "一键打开远程问题看板（收集 / 自愈 / 自动化 / 功能管理），免记地址", "action": "open", "icon": "📊", "enabled": false, "confirm": false, "url": "/"}, {"id": "preset-dingtalk", "name": "钉钉通知", "desc": "向钉钉群机器人推送「自治完成 / 问题告警」消息。点「编辑」把机器人地址里的“在此粘贴”换成你的 Webhook 即可用。", "action": "webhook", "icon": "📨", "enabled": false, "confirm": false, "url": "https://oapi.dingtalk.com/robot/send?access_token=在此粘贴", "payload": {"msgtype": "text", "text": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-wecom", "name": "企业微信通知", "desc": "向企业微信群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 key。", "action": "webhook", "icon": "💬", "enabled": false, "confirm": false, "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=在此粘贴", "payload": {"msgtype": "text", "content": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-feishu", "name": "飞书通知", "desc": "向飞书群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 Webhook。", "action": "webhook", "icon": "📲", "enabled": false, "confirm": false, "url": "https://open.feishu.cn/open-apis/bot/v2/hook/在此粘贴", "payload": {"msg_type": "text", "content": {"text": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-backup", "name": "每日自动备份清单", "desc": "运行一条命令把当前 manifest 源清单备份到 server/backup/（建议配合「自动化运行」一起用）。", "action": "script", "icon": "💾", "enabled": false, "confirm": true, "cmd": "node -e \"const fs=require('fs');fs.mkdirSync('server/backup',{recursive:true});fs.copyFileSync('server/manifest.json','server/backup/manifest.'+Date.now()+'.json');console.log('已备份清单到 server/backup')\""}, {"id": "preset-broadcast", "name": "定时播报可看内容", "desc": "运行命令生成本次可播放频道数摘要（可接自动化，或改成推到你自己的通知渠道）。", "action": "script", "icon": "📣", "enabled": false, "confirm": true, "cmd": "node -e \"const m=require('./server/manifest.json');const c=m.sources.channels.length;const s=m.sources.channels.reduce((a,b)=>a+(b.sources?b.sources.length:0),0);console.log('可播放：'+c+' 频道 / '+s+' 条线路')\""}, {"id": "feature-mine", "name": "反馈建议自动提取新功能", "desc": "自动从反馈 / 建议 / 上报里提取新功能诉求，去重后自动加入功能清单并随发版同步", "action": "builtin:mine", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.574Z"}, {"id": "auto-batch", "name": "自动批量下发", "desc": "自动生成本次发版的批量分发清单（多架构安装包 / 开鸿 HAP / 校验值），两端自动按架构取包", "action": "builtin:batch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "arch-adaptive", "name": "全架构自适应", "desc": "自动识别 x64 / ia32 / arm64 并选择对应安装包；无原生包时回退通用包，弱机自动降档播放", "action": "builtin:arch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "play-smooth", "name": "自适应流畅播放", "desc": "按 CPU / 内存 / 架构自动调整缓冲与码率上限，卡顿自动降档与切换备用源", "action": "builtin:playback", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "mem-adaptive", "name": "不限内存大小都能看", "desc": "自动下发按内存档选免安装轻量版或完整安装包；播放缓冲字节数与码率按内存设硬上限，小内存机器也能流畅看", "action": "builtin:memory", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "auto-update", "name": "成品自动更新", "desc": "两端启动自动比对版本，自动拉取最新功能 / 播放档位 / 成品校验值；低内存免安装通道永远最新，不制造假更新", "action": "builtin:update", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "os-follow", "name": "跟随所有操作系统版本", "desc": "自动检测并回传 OS 版本 / API / 架构 / 内存，按系统版本自动优化兼容策略、自动修复漂移后下发同步更新", "action": "builtin:os", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:19:13.749Z"}, {"id": "ops-audit", "name": "开发者端审计日志", "desc": "自愈 / 发布 / 功能增删 / 回滚 / 自动化全部留痕，可按条数与结果查询", "action": "builtin:audit", "enabled": true}, {"id": "ops-trend", "name": "数据趋势报表", "desc": "按天累积源可用率、更新成功率、设备回传与失败 Top，趋势面板直读", "action": "builtin:trend", "enabled": true}, {"id": "ops-rollout", "name": "灰度分批放量", "desc": "按匿名设备 ID 稳定落组（权重切片），失败率超阈值自动暂停，人工确认后恢复", "action": "builtin:rollout", "enabled": true}, {"id": "ops-publish", "name": "发布并校验闭环", "desc": "上传（配置上传命令才真传）→ 回读远端清单核对版本与 SHA256，不一致明确报「仅本地就绪」", "action": "builtin:publish", "enabled": true}, {"id": "ops-smoke", "name": "真机冒烟结果", "desc": "读取真机冒烟与热插拔巡检结果；没跑过就明确报 no-run，绝不假装通过", "action": "builtin:smoke", "enabled": true}, {"id": "ops-alerts", "name": "告警分级", "desc": "critical / warn / info 归并去重，同码同窗口合并计数，不再重复播报", "action": "builtin:alerts", "enabled": true}, {"id": "ops-catalog", "name": "全量资源目录与自动探测", "desc": "频道 + 网络平台统一成带版本号的目录，定时探测可达性；客户端按增量热更新，源修好不用发新版", "action": "builtin:catalog", "enabled": true}, {"id": "ops-play", "name": "播放回传与失败聚合", "desc": "客户端播放失败自动回传（只记资源与结果，不记内容与 IP），按资源聚合失败率与错误码", "action": "builtin:play", "enabled": true}, {"id": "ops-issues", "name": "问题自动建单与自动修复", "desc": "探测失败或失败率超阈值自动建单 → 频道自动换可用源 → 复检通过自动关单，全程无人工", "action": "builtin:issues", "enabled": true}, {"id": "kid-mode", "name": "儿童时段模式", "desc": "按时段屏蔽成人分组，带 4 位解锁码，家长可随时关闭", "action": "builtin:kidmode"}, {"id": "handoff", "name": "双端接力·推送", "desc": "把桌面端收藏打包成 6 位接力码，开鸿设备输码即可取回", "action": "builtin:handoff"}, {"id": "handoff-take", "name": "双端接力·接收", "desc": "输入接力码取回另一台设备推送的收藏，一次性 10 分钟有效", "action": "builtin:handofftake"}, {"id": "search-all", "name": "全网聚合搜索", "desc": "一个框搜遍 300+ 条目与 200+ 平台的远端全目录，可直开线路", "action": "builtin:searchall"}, {"id": "rank-sources", "name": "智能选源", "desc": "按成功率 60% + 时延 40% 给每条线路评分，首选线路自动置顶", "action": "builtin:rank"}, {"id": "upgrade-telemetry", "name": "升级状态上报", "desc": "检查/安装升级的结果自动上报，后台可看谁升成功谁卡住", "action": "builtin:updatecheck"}];
-var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.169", "versionCode": 1000285, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
+var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.170", "versionCode": 1000286, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
 
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
@@ -5639,7 +5639,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.169-desktop', appCode: 1000285
+      densityDPI: 96, appVersion: '1.7.170-desktop', appCode: 1000286
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5739,6 +5739,16 @@ try {
     state.userMuted = Number(getStore('kh_mute', 0)) === 1;
     applyVolume(state.userVolume, false);
   } catch(e){}
+  /* 1.7.170：记录「本页是否已经有过真实用户手势」。
+     开鸿 ArkWeb 允许静音自动播放、拒绝有声自动播放；冷启动深链进直播时还没有手势，
+     旧逻辑直接 play() 被拒，画面永远停在「点击播放」。playVideo 据此决定是否先静音起播。 */
+  try{
+    state.__userGesture = 0;
+    var _markGesture = function(){ state.__userGesture = 1; };
+    ['pointerdown','touchstart','keydown','wheel'].forEach(function(_ev){
+      try{ document.addEventListener(_ev, _markGesture, { passive: true, once: true }); }catch(e){}
+    });
+  }catch(e){}
   // 兼容模式 / 响度均衡：恢复本机偏好（音频图在首次播放时再建，避开自动播放限制）
   try {
     state.compatMode = Number(getStore('kh_compat_mode', 0)) === 1;
@@ -6743,32 +6753,87 @@ function khLanToggle(){
     }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
   }catch(e){ toast('切换失败：' + ((e && e.message) || e)); }
 }
+/* 1.7.170：发布清单候选地址。旧实现只查中枢 /health，中枢一关机客户就被告知
+   「检查失败：中枢不可达」——而客户真正要的是「我是不是最新版」。这里改成直接拉
+   /remote-manifest.json（中枢和公网发布端点都提供同一份），中枢连不上也能查。 */
+function khReleaseBases(){
+  var out = [], seen = {};
+  function add(u){
+    u = String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
+    if(!/^https?:\/\//i.test(u) || seen[u]) return;
+    if(/trycloudflare\.com/i.test(u)) return;
+    seen[u] = 1; out.push(u);
+  }
+  try{ if(window.KH_HUB) add(window.KH_HUB); }catch(e){}
+  try{ add(getStore('kh_hub_url', '') || localStorage.getItem('khHub') || ''); }catch(e){}
+  try{ add(window.KH_HUB_PUBLIC); }catch(e){}
+  try{ (window.KH_HUB_CANDIDATES || []).forEach(add); }catch(e){}
+  try{ if(/^https?:$/i.test(location.protocol)) add(location.origin); }catch(e){}
+  return out;
+}
+function khFetchJsonWithTimeout(url, ms){
+  return new Promise(function(resolve){
+    var ctl = null, fin = false;
+    try{ ctl = new AbortController(); }catch(e){}
+    var t = setTimeout(function(){ if(!fin){ fin = true; try{ if(ctl) ctl.abort(); }catch(e){} resolve(null); } }, ms || 6000);
+    var opt = { cache: 'no-store' };
+    if(ctl) opt.signal = ctl.signal;
+    fetch(url, opt).then(function(r){
+      if(!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+      return r.json();
+    }).then(function(d){
+      if(fin) return; fin = true; clearTimeout(t); resolve(d);
+    }).catch(function(){
+      if(!fin){ fin = true; clearTimeout(t); resolve(null); }
+    });
+  });
+}
 function khUpdateCheck(){
   if(window.KH_STORE){ try{ toast('商店版由应用市场统一更新'); }catch(e){} return; }
   var cur = khLocalVer();
-  var out = { at: Date.now(), cur: cur, latest: '', state: 'checking', msg: '正在检查…' };
+  var curCode = 0;
+  try{ curCode = Number(khCurCode()) || 0; }catch(e){ curCode = 0; }
+  var out = { at: Date.now(), cur: cur, latest: '', state: 'checking', msg: '正在检查…', src: '' };
   setStore('kh_update_check', out);
   if(state.view === 'settings') render();
   toast('正在检查更新…');
-  function finish(st, msg, latest){
-    out.state = st; out.msg = msg; out.latest = latest || '';
+  function finish(st, msg, latest, src){
+    out.state = st; out.msg = msg; out.latest = latest || ''; out.src = src || '';
     setStore('kh_update_check', out);
     if(state.view === 'settings') render();
     toast(msg);
   }
-  try{
-    khFetch('/health', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(h){
-      var rel = (h && h.release) || {};
-      var latest = rel.versionName || '';
-      if(!latest){ finish('ok', '中枢没有返回版本信息（可能未接中枢）', ''); return; }
-      var newer = !!(cur && latest && latest !== cur);
+  var bases = khReleaseBases();
+  if(!bases.length){ finish('fail', '没有配置发布地址，无法检查更新', ''); return; }
+  var i = 0;
+  function nextBase(){
+    if(i >= bases.length){
+      finish('fail', '连不上发布服务器（已试 ' + bases.length + ' 个地址），可稍后重试或直接用浏览器打开下载页', '');
+      return;
+    }
+    var base = bases[i++];
+    khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
+      var latest = m && (m.latest || (m.release && m.release.latest));
+      if(!latest || !latest.versionName){ nextBase(); return; }
+      var lv = String(latest.versionName);
+      var lc = Number(latest.versionCode) || 0;
+      /* 优先比 versionCode（能识别 1.7.169 → 1.7.170 这种纯数字递增）；
+         code 缺失时退回字符串比较，避免把「同版本」误报成新版。 */
+      var newer = curCode > 0 && lc > 0 ? (lc > curCode) : (!!lv && lv !== cur);
+      var from = base.indexOf(String(window.KH_HUB || '')) === 0 && window.KH_HUB ? '中枢' : '公网发布';
       finish('ok', newer
-        ? ('发现新版：中枢 v' + latest + '（本机 v' + cur + '）')
-        : ('已是最新：本机 v' + (cur || latest) + ' · 中枢 v' + latest), latest);
-    }).catch(function(e){
-      finish('fail', '检查失败：' + ((e && e.message) || '中枢不可达'), '');
+        ? ('发现新版：v' + lv + '（本机 v' + (cur || '?') + '）· 来源' + from)
+        : ('已是最新：本机 v' + (cur || lv) + ' · 云端 v' + lv + ' · 来源' + from), lv, base);
     });
-  }catch(e){ finish('fail', '检查失败：' + ((e && e.message) || '异常'), ''); }
+  }
+  try{ nextBase(); }catch(e){ finish('fail', '检查失败：' + ((e && e.message) || '异常'), ''); }
+}
+function khBuildBadge(){
+  try{
+    var s = String(window.KH_LOCAL_BUILD || '');
+    if(!s) return '';
+    return '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#7A2E0E;color:#FFD9BF;font-size:11px">本地自测包 ' + esc(s) + ' · 勿外发</span>';
+  }catch(e){ return ''; }
 }
 function khUpdateHtml(){
   if(window.KH_STORE) return '<p class="platnote">商店版由应用市场统一推送更新，无需在此检查；本应用不连接任何私发更新中枢。</p>';
@@ -6779,7 +6844,9 @@ function khUpdateHtml(){
     : '<p class="platnote">设备端（HAP）：系统不向三方应用开放静默安装权限。下载校验完（SHA256 一致）后会依次尝试：' +
       '系统自更新接口 → 开发端中枢 hdc 推送 → <b>调起系统安装界面让你点「安装」</b>（客户设备也能自助升级）。' +
       '下载优先走局域网地址；设备本地下过的包可在下方「已下载安装包」里重装或清理。</p>';
-  if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比中枢版本。</p>' + tip;
+  /* 1.7.170：本地自测包醒目标识。以前自测 HAP 与正式包同版本号，肉眼分不出来，容易误发。 */
+  try{ tip = khBuildBadge() + tip; }catch(eBadge){}
+  if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比发布服务器上的最新版本。</p>' + tip;
   /* 缓存里的结论属于「上次检查那一刻的本机版本」：本机装过新版后必须标出来，
      否则会出现「装的是 1.7.133，页面却写已是最新 1.7.126」这种自相矛盾的显示。 */
   var curNow = '';

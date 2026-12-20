@@ -938,10 +938,92 @@ var khHubBase = '';
   window.fetch = function(u, o){
     /* /health 也要转到中枢：设备端页面从 rawfile 加载，相对路径 /health 根本打不到中枢，
        表现是「中枢状态」这一项永远挂在未同步横幅上（其余 /api/ 项都好了，只剩它）。 */
-    if(khHubBase && typeof u === 'string' && (u.indexOf('/api/') === 0 || u === '/health' || u.indexOf('/health?') === 0)) u = khHubBase + u;
-    return orig(u, o);
+    var path = '';
+    if(khHubBase && typeof u === 'string' && (u.indexOf('/api/') === 0 || u === '/health' || u.indexOf('/health?') === 0)){
+      path = u; u = khHubBase + u;
+    }
+    var p = orig(u, o);
+    if(!path || !p || typeof p.catch !== 'function') return p;
+    /* 1.7.170：中枢换 IP / 关机 / 路由器重发地址后，旧地址会一直连不上，
+       客户看到的是整屏「同步失败」且自己不会改。这里在请求失败时自动重探候选地址，
+       探到能通的就改写 khHubBase 并用新地址把这次请求补一次，用户无感。 */
+    return p.catch(function(err){
+      return window.khHubRecover((err && err.message) || '').then(function(hit){
+        if(!hit) throw err;
+        return orig(hit + path, o);
+      }, function(){ throw err; });
+    });
   };
 })();
+/* ---------------- 中枢地址失效自愈（1.7.170） ----------------
+   与 khAutoFindHub 的区别：那个只在「还没有地址」时装完找一次；
+   这里解决「有地址但已经失效」——中枢机换了 IP、临时关机、隧道换了域名。
+   候选顺序：上次成功过的历史地址 → 构建注入候选（含公网兜底）→ 当前地址。
+   命中判据同 khAutoFindHub：/health 返回 ok 且 app=HongHub-Desktop。 */
+window.__khHubRecoverAt = 0;
+window.khHubRecover = function (reason) {
+  if (window.__khHubRecovering) return window.__khHubRecovering;
+  if (!window.fetch) return Promise.resolve('');
+  var now = Date.now();
+  /* 节流：20 秒内只探一轮，避免一屏十几个请求同时失败时打出几十轮探测 */
+  if (now - (window.__khHubRecoverAt || 0) < 20000) return Promise.resolve('');
+  window.__khHubRecoverAt = now;
+
+  var cands = [], seen = {};
+  function add(u) {
+    u = String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(u) || seen[u]) return;
+    if (u === khHubBase) return;                 /* 当前这个刚失败过，先不重试自己 */
+    if (/trycloudflare\.com/i.test(u)) return;   /* 临时隧道域名早就失效，别再白等 */
+    seen[u] = 1; cands.push(u);
+  }
+  try { JSON.parse(localStorage.getItem('khHubKnown') || '[]').forEach(add); } catch (e) {}
+  try { add(localStorage.getItem('kh_hub_url')); } catch (e) {}
+  try { add(localStorage.getItem('khHub')); } catch (e) {}
+  (window.KH_HUB_CANDIDATES || []).forEach(add);
+  try { add(window.KH_HUB_PUBLIC); } catch (e) {}
+  if (!cands.length) return Promise.resolve('');
+
+  function probe(base) {
+    return new Promise(function (resolve) {
+      var ctl = null, fin = false;
+      try { ctl = new AbortController(); } catch (e) {}
+      var t = setTimeout(function () { if (!fin) { fin = true; try { if (ctl) ctl.abort(); } catch (e) {} resolve(null); } }, 2500);
+      var opt = { cache: 'no-store' };
+      if (ctl) opt.signal = ctl.signal;
+      fetch(base + '/health', opt).then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (fin) return; fin = true; clearTimeout(t);
+          resolve(d && d.ok && d.app === 'HongHub-Desktop' ? base : null);
+        })
+        .catch(function () { if (!fin) { fin = true; clearTimeout(t); resolve(null); } });
+    });
+  }
+  var p = Promise.all(cands.slice(0, 8).map(function (b) {
+    return probe(b).then(function (hit) { return { base: b, hit: hit }; });
+  })).then(function (rows) {
+    var good = rows.filter(function (r) { return r.hit; });
+    var best = good.length ? good[0].hit : '';
+    window.__khHubRecovering = null;
+    if (!best) return '';
+    if (best === khHubBase) return '';
+    /* 切到新地址：三层（fetch 包装 / 各模块读取 / 下次启动）都要认这个值 */
+    khHubBase = best;
+    try { window.KH_HUB = best; } catch (e) {}
+    try {
+      localStorage.setItem('kh_hub_url', best);
+      localStorage.setItem('khHub', best);
+      var known = []; try { known = JSON.parse(localStorage.getItem('khHubKnown') || '[]'); } catch (e2) {}
+      if (known.indexOf(best) < 0) known.push(best);
+      localStorage.setItem('khHubKnown', JSON.stringify(known.slice(-20)));
+    } catch (e3) {}
+    try { if (typeof toast === 'function') toast('中枢地址已自动切到 ' + best); } catch (e4) {}
+    try { if (typeof khLog === 'function') khLog('INFO', 'hub', '中枢地址自愈 → ' + best + (reason ? ('（原因：' + reason + '）') : '')); } catch (e5) {}
+    return best;
+  }).catch(function () { window.__khHubRecovering = null; return ''; });
+  window.__khHubRecovering = p;
+  return p;
+};
 /* ---------------- 中枢自动发现（装完即用，不用手填地址） ----------------
    设备端页面从 rawfile 加载，桥接层没有网卡 API，所以按这个顺序找：
      1) 上次成功过的地址（kh_hub_url / khHub / khHubKnown）

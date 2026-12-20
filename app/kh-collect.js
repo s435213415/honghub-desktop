@@ -72,7 +72,8 @@
           urls = playable.concat(share);
         }
         eps.push({ name: name.slice(0, 20) || ('第' + (eps.length + 1) + '集'), urls: urls });
-        if(eps.length >= 300) break;
+        /* 1.7.170：300 → 2000，长综艺/长篇剧的分集不再被砍掉 */
+        if(eps.length >= 2000) break;
       }
       if(eps.length){
         var sc = playability(eps);
@@ -119,7 +120,7 @@
       color: '#2A3550', accent: '#5B7BC4', own: false, origin: 'local-collect',
       sources: srcs
     };
-    if(pe.eps.length > 1){ out.eps = pe.eps.slice(0, 300); out.epsN = pe.eps.length; }
+    if(pe.eps.length > 1){ out.eps = pe.eps.slice(0, 2000); out.epsN = pe.eps.length; }
     var pic = String(v.vod_pic || v.vod_pic_thumb || '').trim();
     if(/^https?:\/\//i.test(pic)) out.cover = pic.slice(0, 400);
     return out;

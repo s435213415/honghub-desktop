@@ -1678,7 +1678,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000285;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000286;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1697,7 +1697,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.169')
+  || (window.KH_VERSION_NAME || '1.7.170')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -4995,7 +4995,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.169-desktop', appCode: 1000285
+      densityDPI: 96, appVersion: '1.7.170-desktop', appCode: 1000286
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5095,6 +5095,16 @@ try {
     state.userMuted = Number(getStore('kh_mute', 0)) === 1;
     applyVolume(state.userVolume, false);
   } catch(e){}
+  /* 1.7.170：记录「本页是否已经有过真实用户手势」。
+     开鸿 ArkWeb 允许静音自动播放、拒绝有声自动播放；冷启动深链进直播时还没有手势，
+     旧逻辑直接 play() 被拒，画面永远停在「点击播放」。playVideo 据此决定是否先静音起播。 */
+  try{
+    state.__userGesture = 0;
+    var _markGesture = function(){ state.__userGesture = 1; };
+    ['pointerdown','touchstart','keydown','wheel'].forEach(function(_ev){
+      try{ document.addEventListener(_ev, _markGesture, { passive: true, once: true }); }catch(e){}
+    });
+  }catch(e){}
   // 兼容模式 / 响度均衡：恢复本机偏好（音频图在首次播放时再建，避开自动播放限制）
   try {
     state.compatMode = Number(getStore('kh_compat_mode', 0)) === 1;
@@ -6099,32 +6109,87 @@ function khLanToggle(){
     }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
   }catch(e){ toast('切换失败：' + ((e && e.message) || e)); }
 }
+/* 1.7.170：发布清单候选地址。旧实现只查中枢 /health，中枢一关机客户就被告知
+   「检查失败：中枢不可达」——而客户真正要的是「我是不是最新版」。这里改成直接拉
+   /remote-manifest.json（中枢和公网发布端点都提供同一份），中枢连不上也能查。 */
+function khReleaseBases(){
+  var out = [], seen = {};
+  function add(u){
+    u = String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
+    if(!/^https?:\/\//i.test(u) || seen[u]) return;
+    if(/trycloudflare\.com/i.test(u)) return;
+    seen[u] = 1; out.push(u);
+  }
+  try{ if(window.KH_HUB) add(window.KH_HUB); }catch(e){}
+  try{ add(getStore('kh_hub_url', '') || localStorage.getItem('khHub') || ''); }catch(e){}
+  try{ add(window.KH_HUB_PUBLIC); }catch(e){}
+  try{ (window.KH_HUB_CANDIDATES || []).forEach(add); }catch(e){}
+  try{ if(/^https?:$/i.test(location.protocol)) add(location.origin); }catch(e){}
+  return out;
+}
+function khFetchJsonWithTimeout(url, ms){
+  return new Promise(function(resolve){
+    var ctl = null, fin = false;
+    try{ ctl = new AbortController(); }catch(e){}
+    var t = setTimeout(function(){ if(!fin){ fin = true; try{ if(ctl) ctl.abort(); }catch(e){} resolve(null); } }, ms || 6000);
+    var opt = { cache: 'no-store' };
+    if(ctl) opt.signal = ctl.signal;
+    fetch(url, opt).then(function(r){
+      if(!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+      return r.json();
+    }).then(function(d){
+      if(fin) return; fin = true; clearTimeout(t); resolve(d);
+    }).catch(function(){
+      if(!fin){ fin = true; clearTimeout(t); resolve(null); }
+    });
+  });
+}
 function khUpdateCheck(){
   if(window.KH_STORE){ try{ toast('商店版由应用市场统一更新'); }catch(e){} return; }
   var cur = khLocalVer();
-  var out = { at: Date.now(), cur: cur, latest: '', state: 'checking', msg: '正在检查…' };
+  var curCode = 0;
+  try{ curCode = Number(khCurCode()) || 0; }catch(e){ curCode = 0; }
+  var out = { at: Date.now(), cur: cur, latest: '', state: 'checking', msg: '正在检查…', src: '' };
   setStore('kh_update_check', out);
   if(state.view === 'settings') render();
   toast('正在检查更新…');
-  function finish(st, msg, latest){
-    out.state = st; out.msg = msg; out.latest = latest || '';
+  function finish(st, msg, latest, src){
+    out.state = st; out.msg = msg; out.latest = latest || ''; out.src = src || '';
     setStore('kh_update_check', out);
     if(state.view === 'settings') render();
     toast(msg);
   }
-  try{
-    khFetch('/health', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(h){
-      var rel = (h && h.release) || {};
-      var latest = rel.versionName || '';
-      if(!latest){ finish('ok', '中枢没有返回版本信息（可能未接中枢）', ''); return; }
-      var newer = !!(cur && latest && latest !== cur);
+  var bases = khReleaseBases();
+  if(!bases.length){ finish('fail', '没有配置发布地址，无法检查更新', ''); return; }
+  var i = 0;
+  function nextBase(){
+    if(i >= bases.length){
+      finish('fail', '连不上发布服务器（已试 ' + bases.length + ' 个地址），可稍后重试或直接用浏览器打开下载页', '');
+      return;
+    }
+    var base = bases[i++];
+    khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
+      var latest = m && (m.latest || (m.release && m.release.latest));
+      if(!latest || !latest.versionName){ nextBase(); return; }
+      var lv = String(latest.versionName);
+      var lc = Number(latest.versionCode) || 0;
+      /* 优先比 versionCode（能识别 1.7.169 → 1.7.170 这种纯数字递增）；
+         code 缺失时退回字符串比较，避免把「同版本」误报成新版。 */
+      var newer = curCode > 0 && lc > 0 ? (lc > curCode) : (!!lv && lv !== cur);
+      var from = base.indexOf(String(window.KH_HUB || '')) === 0 && window.KH_HUB ? '中枢' : '公网发布';
       finish('ok', newer
-        ? ('发现新版：中枢 v' + latest + '（本机 v' + cur + '）')
-        : ('已是最新：本机 v' + (cur || latest) + ' · 中枢 v' + latest), latest);
-    }).catch(function(e){
-      finish('fail', '检查失败：' + ((e && e.message) || '中枢不可达'), '');
+        ? ('发现新版：v' + lv + '（本机 v' + (cur || '?') + '）· 来源' + from)
+        : ('已是最新：本机 v' + (cur || lv) + ' · 云端 v' + lv + ' · 来源' + from), lv, base);
     });
-  }catch(e){ finish('fail', '检查失败：' + ((e && e.message) || '异常'), ''); }
+  }
+  try{ nextBase(); }catch(e){ finish('fail', '检查失败：' + ((e && e.message) || '异常'), ''); }
+}
+function khBuildBadge(){
+  try{
+    var s = String(window.KH_LOCAL_BUILD || '');
+    if(!s) return '';
+    return '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#7A2E0E;color:#FFD9BF;font-size:11px">本地自测包 ' + esc(s) + ' · 勿外发</span>';
+  }catch(e){ return ''; }
 }
 function khUpdateHtml(){
   if(window.KH_STORE) return '<p class="platnote">商店版由应用市场统一推送更新，无需在此检查；本应用不连接任何私发更新中枢。</p>';
@@ -6135,7 +6200,9 @@ function khUpdateHtml(){
     : '<p class="platnote">设备端（HAP）：系统不向三方应用开放静默安装权限。下载校验完（SHA256 一致）后会依次尝试：' +
       '系统自更新接口 → 开发端中枢 hdc 推送 → <b>调起系统安装界面让你点「安装」</b>（客户设备也能自助升级）。' +
       '下载优先走局域网地址；设备本地下过的包可在下方「已下载安装包」里重装或清理。</p>';
-  if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比中枢版本。</p>' + tip;
+  /* 1.7.170：本地自测包醒目标识。以前自测 HAP 与正式包同版本号，肉眼分不出来，容易误发。 */
+  try{ tip = khBuildBadge() + tip; }catch(eBadge){}
+  if(!r || !r.at) return '<p class="platnote" id="khUpdOut">还没检查过。点「检查更新」对比发布服务器上的最新版本。</p>' + tip;
   /* 缓存里的结论属于「上次检查那一刻的本机版本」：本机装过新版后必须标出来，
      否则会出现「装的是 1.7.133，页面却写已是最新 1.7.126」这种自相矛盾的显示。 */
   var curNow = '';
