@@ -700,6 +700,12 @@ function cleanReport(r) {
     issues: (Array.isArray(r.issues) ? r.issues : []).slice(0, 80).map(cleanIssue)
   };
 }
+function deviceNotes() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'device-notes.json'), 'utf8'));
+    return (j && typeof j === 'object') ? j : {};
+  } catch (e) { return {}; }
+}
 function readBody(req, cb) {
   let size = 0; const chunks = []; let done = false;
   req.on('data', (c) => {
@@ -1833,6 +1839,8 @@ const BOARD = [
   '.pipe.done{border-color:#2563EB}.pipe.skip{border-color:#333A50}.pipe.warn{border-color:#F5C542}',
   '.pipe.done .st{color:#7FA8FF}.pipe.warn .st{color:#F5C542}',
   '.sub2{font-size:12px;color:#8A8FA3;margin:2px 0 6px}',
+  /* 1.7.170 手机适配：开发端常拿手机看这个看板，原来在窄屏上表格与三列卡片会横向溢出 */
+  '@media(max-width:760px){body{overflow-x:hidden}.wrap{padding:14px 12px 130px}.cards{grid-template-columns:1fr}.row{grid-template-columns:1fr}.bar{flex-wrap:wrap;gap:8px}.bar button{padding:7px 10px;font-size:12px}#devQ{max-width:100% !important;width:100%}#devSel{max-width:100% !important;width:100%}h1{font-size:20px}h2{font-size:15px}.item{padding:12px}.bar{overflow-x:hidden}.bar .note{white-space:normal;overflow-wrap:anywhere}}',
   '@media(max-width:900px){.pipes{grid-template-columns:repeat(3,1fr)}}',
   '</style></head><body><div class="wrap">',
   '<h1>鸿汇影 · 远程问题看板</h1>',
@@ -1849,11 +1857,16 @@ const BOARD = [
   '<button onclick="setAccessToken()">🔑 口令</button>',
   '<button onclick="aiPing()"><span id="aiLamp">🧠 AI 检测中…</span></button>',
   '<span class="note" id="upd"></span></div>',
+  /* 1.7.170 维护巡检卡：把「包一致性 / C 盘 / 证书到期 / 包体预算 / 备份盘 / 上报体量」从靠人记变成进门先看 */
+  '<h2>🧰 维护巡检（发布包一致性 · C 盘 · 公网证书 · 包体预算 · 备份盘 · 上报体量）</h2>',
+  '<div class="sub2">每天 09:00 自动跑一次，出包/发版前也可点「立即巡检」。红=会让客户装不上或连不上，黄=该处理但不影响今天使用。</div>',
+  '<div class="bar"><span id="mtState" class="note">加载中…</span><button id="mtBtn" onclick="mtRun()">⟳ 立即巡检</button></div>',
+  '<div class="row" id="mtList"></div>',
   '<div class="cards" id="cards"></div>',
   '<h2>问题类别 Top</h2><div class="row" id="top"></div>',
   /* 1.7.163：按设备查看 —— 客户说「我这台卡/崩」时，选设备就能看到它的硬件、编解码能力、是否进过安全模式。 */
   '<h2>🖥️ 按设备查看（硬件 · 编解码 · 安全模式）</h2>',
-  '<div class="bar"><select id="devSel" onchange="load()" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:520px"><option value="">全部设备</option></select>',
+  '<div class="bar"><input id="devQ" oninput="load()" placeholder="搜设备ID / 客户名 / 版本 / 型号 / 系统" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:320px"><select id="devSel" onchange="load()" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:520px"><option value="">全部设备</option></select>',
   '<button onclick="load()">⟳ 刷新</button><span class="note" id="devInfo"></span></div>',
   '<div class="row" id="devList"></div>',
   '<h2>最近上报</h2><div class="row" id="list"></div>',
@@ -1947,22 +1960,40 @@ const BOARD = [
   'function zhDev(x){var hw=(x&&x.hw)||{};var L=[];var s=zhUA(x&&x.device||"");if(s!=="未识别终端")L.push(s);var pf=zhPlatform(hw.platform);if(pf&&s.indexOf(pf)<0)L.push(pf);L.push(zhArch(hw.arch,x&&x.device));if(hw.model)L.push("型号 "+zhModel(hw.model));return L.join(" · ");}',
   'function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]})}',
   'function tm(t){try{return new Date(t).toLocaleString("zh-CN",{hour12:false})}catch(e){return "-"}}',
-  'function load(){var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
+  /* 1.7.170 自检合并：每台设备每次启动都报一条「自动体检」，原来在「问题类别 Top」里显示成 358 次，
+     把真问题淹了。这里把自检单独折一行灰字，不计入问题排行。 */
+  'function topHtml(s){var arr=(s&&s.top||[]).filter(function(x){return x.kind!=="自检";});var self=(s&&s.top||[]).filter(function(x){return x.kind==="自检";});var h=arr.map(function(x){return "<div class=item><div class=t>"+esc(zhKind(x.kind))+" · "+x.n+" 次</div></div>";}).join("");if(self.length){var n=0;self.forEach(function(x){n+=Number(x.n)||0});h+="<div class=item style=opacity:.55><div class=t>例行自检 · "+n+" 次（每台设备每次启动一条，不计入问题）</div></div>";}return h||"<div class=empty>暂无数据</div>";}',
+  /* 1.7.170 维护巡检渲染 */
+  'function mtLevel(l){return l==="bad"?"❌":(l==="warn"?"⚠️":"✅")}',
+  'function mtRender(d){var st=document.getElementById("mtState"),el=document.getElementById("mtList");if(!d||!d.items){if(st)st.textContent=(d&&d.error)||"暂无巡检结果";if(el)el.innerHTML="<div class=empty>还没跑过巡检，点右侧「立即巡检」</div>";return;}var bad=0,warn=0;d.items.forEach(function(i){if(i.level==="bad")bad++;if(i.level==="warn")warn++;});if(st)st.textContent=(bad?("❌ 严重 "+bad+" 项"):"✅ 无严重项")+(warn?(" · ⚠️ 待处理 "+warn+" 项"):"")+" · 巡检于 "+tm(d.checkedAt)+(d.stale?"（已过期，建议重跑）":"");if(el)el.innerHTML=d.items.map(function(i){return "<div class=item"+(i.level==="bad"?" style=margin-right:0;border-color:#B03A2E":"")+"><div class=t>"+mtLevel(i.level)+" "+esc(i.title)+"</div><div class=m>"+esc(i.detail)+(i.fix?(" · 建议："+esc(i.fix)):"")+"</div></div>";}).join("")||"<div class=empty>全部正常 ✅</div>";}',
+  'function mtLoad(){fetch("/api/maintain",{cache:"no-store"}).then(function(r){return r.json()}).then(mtRender).catch(function(){})}',
+  'function mtRun(){var b=document.getElementById("mtBtn");if(b){b.disabled=true;b.textContent="巡检中…"}fetch("/api/maintain/run",{method:"POST",cache:"no-store"}).then(function(r){return r.json()}).then(function(d){mtRender(d);if(b){b.disabled=false;b.textContent="⟳ 立即巡检"}}).catch(function(){if(b){b.disabled=false;b.textContent="⟳ 立即巡检"}})}',
+  'setTimeout(mtLoad,300);setInterval(mtLoad,300000);',
+  /* 1.7.170 客户备注名：把匿名设备 ID 绑成「张哥/某厂」，点设备卡即可编辑 */
+  'function noteOf(id){var n=(window.__notes||{})[id||""]||"";return n;}',
+  'function noteTag(id){var n=noteOf(id);return n?("<span style=\\"color:#F5C542\\">【"+esc(n)+"】</span> "):"";}',
+  'function mtNote(id){var cur=noteOf(id);var v=prompt("给这台设备起个名字（客户 / 位置 / 用途），留空清除：",cur);if(v===null)return;fetch("/api/devices/note",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id,note:v}),cache:"no-store"}).then(function(r){return r.json()}).then(function(d){if(d&&d.ok){window.__notes=window.__notes||{};window.__notes[id]=d.note||"";load();}}).catch(function(){})}',
+  'function loadNotes(){return fetch("/api/devices/notes",{cache:"no-store"}).then(function(r){return r.json()}).then(function(n){window.__notes=(n&&n.notes)||{};}).catch(function(){})}',
+  /* 设备名点击走事件委托，避免在拼接的 HTML 里嵌引号 */
+  'document.addEventListener("click",function(e){var t=e.target;if(t&&t.className==="dc"){mtNote(t.getAttribute("data-id")||"");}});',
+  /* 1.7.170 设备离线判定：7 天没上报标「可能流失」，30 天标「已失联」 */
+  'function offTag(x){var t=Number(x&&x.lastAt)||0;if(!t)return "";var d=(Date.now()-t)/86400000;if(d>=30)return "<span style=\\"color:#8A8FA3\\"> · 已失联 "+Math.floor(d)+" 天</span>";if(d>=7)return "<span style=\\"color:#F5C542\\"> · "+Math.floor(d)+" 天未上报</span>";return "";}',
+  'function load(){loadNotes();var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
   'var s=d.stats||{},c=document.getElementById("cards");',
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
-  'document.getElementById("top").innerHTML=(s.top||[]).map(x=>"<div class=item><div class=t>"+esc(zhKind(x.kind))+" · "+x.n+" 次</div></div>").join("")||"<div class=empty>暂无数据</div>";',
-  'var dvs=d.devices||[];if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+zhVer(x.version)):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
-  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+esc(x.deviceId||"?")+(x.safeMode?" ⚠ 进过安全模式":"")+"</div><div class=m>"+esc(zhDev(x))+" · v"+esc(zhVer(x.version||"-"))+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+(hw.model?(" · 型号 "+esc(zhModel(hw.model))):"")+"</div><div class=m>编解码 "+esc(zhCodec(cd))+" · 最近 "+tm(x.lastAt)+"</div></div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
+  'document.getElementById("top").innerHTML=topHtml(s);',
+  'var dvs=d.devices||[];var _q=((document.getElementById("devQ")||{}).value||"").trim().toLowerCase();if(_q){dvs=dvs.filter(function(x){var hw=x.hw||{};return [x.deviceId,x.version,noteOf(x.deviceId),hw.model,hw.platform,x.device||""].join(" ").toLowerCase().indexOf(_q)>=0;});}if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+zhVer(x.version)):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
+  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+noteTag(x.deviceId)+"<span class=\\"dc\\" data-id=\\""+esc(x.deviceId||"")+"\\" style=\\"cursor:pointer\\" title=\\"点击设置客户名\\">"+esc(x.deviceId||"?")+"</span>"+(x.safeMode?" ⚠ 进过安全模式":"")+offTag(x)+"</div><div class=m>"+esc(zhDev(x))+" · v"+esc(zhVer(x.version||"-"))+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+(hw.model?(" · 型号 "+esc(zhModel(hw.model))):"")+"</div><div class=m>编解码 "+esc(zhCodec(cd))+" · 最近 "+tm(x.lastAt)+"</div></div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
   'var di=document.getElementById("devInfo");if(di)di.textContent=dv?("已筛选 "+dv+" · "+d.reports.length+" 条"):("共 "+dvs.length+" 台设备 / "+d.total+" 条上报");',
-  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(zhVer(r.version))+" · "+esc(r.deviceId)+(r.safeMode?" · ⚠安全模式":"")+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(zhDev(r))+"</div><div class=m>"+((r.hw&&r.hw.cores)?(r.hw.cores+" 核 · "+(r.hw.memGB||"?")+"GB · "+esc(r.hw.screen||"")+" · "):"")+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
+  'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(zhVer(r.version))+" · "+noteTag(r.deviceId)+esc(r.deviceId)+(r.safeMode?" · ⚠安全模式":"")+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(zhDev(r))+"</div><div class=m>"+((r.hw&&r.hw.cores)?(r.hw.cores+" 核 · "+(r.hw.memGB||"?")+"GB · "+esc(r.hw.screen||"")+" · "):"")+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
   'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));',
   // 1.7.126：问题明细按「类型 + 错误码」合并，2 小时内为主区、更早折叠，避免同一条 401 重复成几十张卡
   "var now=Date.now(),g={};all.forEach(function(x){var i=x.i,k=i.kind+'|'+(i.code||'');var o=g[k];if(!o){o=g[k]={kind:i.kind,code:i.code||'',n:0,dev:{},views:{},msg:i.msg||'',last:0,first:0};}o.n+=(i.n||1);o.dev[x.d.deviceId||'-']=1;if(i.view)o.views[i.view]=1;var t=i.ts||0;if(t>=o.last){o.last=t;if(i.msg)o.msg=i.msg;}if(!o.first||(t&&t<o.first))o.first=t;});",
   "var arr=Object.keys(g).map(function(k){return g[k]}).sort(function(a,b){return b.last-a.last});var fresh=arr.filter(function(o){return now-o.last<=7200000});var old=arr.filter(function(o){return now-o.last>7200000});",
   "function nDev(o){return Object.keys(o.dev).length}function vS(o){return Object.keys(o.views).join('/')||'-'}function dS(o){return Object.keys(o.dev).slice(0,1).join('')}",
   "function card(o,gray){return '<div class=item'+(gray?' style=opacity:.55':'')+'><div class=t><span class=tag'+(gray?'':' e')+'>'+esc(zhKind(o.kind))+'</span>&nbsp;'+esc(zhCode(o.code||''))+' ×'+o.n+'<span class=m> · '+nDev(o)+' 台设备</span></div><div class=m>'+esc(o.msg)+'</div><div class=m>'+(o.first&&o.first!==o.last?('首次 '+tm(o.first)+' · 最近 '+tm(o.last)):('最近 '+tm(o.last)))+' · '+esc(vS(o))+' · '+esc(dS(o))+'</div></div>'}",
-  "var htmlH=fresh.map(function(o){return card(o,false)}).join('')||'<div class=empty>近 2 小时没有新问题</div>';if(old.length){htmlH+='<details style=margin-top:10px><summary style=cursor:pointer;color:#7E93B4>历史 '+old.length+' 类（2 小时前，点开看）</summary>'+old.map(function(o){return card(o,true)}).join('')+'</details>'}",
-  "document.getElementById('detail').innerHTML=htmlH;document.getElementById('top').innerHTML=(s.top||[]).map(x=>'<div class=item><div class=t>'+esc(zhKind(x.kind))+' · '+x.n+' 次</div></div>').join('')||'<div class=empty>暂无数据</div>';",
+  "var htmlH=fresh.map(function(o){return card(o,o.kind==='自检')}).join('')||'<div class=empty>近 2 小时没有新问题</div>';if(old.length){htmlH+='<details style=margin-top:10px><summary style=cursor:pointer;color:#7E93B4>历史 '+old.length+' 类（2 小时前，点开看）</summary>'+old.map(function(o){return card(o,true)}).join('')+'</details>'}",
+  "document.getElementById('detail').innerHTML=htmlH;document.getElementById('top').innerHTML=topHtml(s);",
   'document.getElementById("upd").textContent="更新于 "+tm(Date.now())+(s.writable?"":" · 只读模式");',
   '}).catch(e=>document.getElementById("upd").textContent="加载失败："+e.message)}',
   'function fix(){var b=document.querySelector("button.fix");b.disabled=true;b.textContent="🔧 自愈中…";',
@@ -2358,6 +2389,50 @@ function handleRequest(req, res) {
            只有系统级 PROCESSOR_ARCHITECTURE 能看出来，这里如实报出来。 */
         arch: (function () { try { return sysinfo.archCheck(); } catch (e) { return null; } })(),
         sys: (function () { try { const s = sysinfo.collect(); return { osBuild: s.osBuild, cpu: s.cpu, cores: s.cores, vendor: s.vendor, model: s.model }; } catch (e) { return null; } })() });
+    return;
+  }
+  /* 1.7.170 维护巡检：读 scripts/maintain-check.js 的结果（包一致性 / C 盘 / 证书 / 包体预算 / 备份盘 / 上报体量）
+     GET /api/maintain        → 最近一次结果（超过 26 小时未更新会标 stale）
+     POST /api/maintain/run   → 立即跑一次（只开发端可用，跑完返回结果） */
+  if (u.pathname === '/api/maintain' && req.method === 'GET') {
+    const f = path.join(__dirname, 'data', 'maintain-check.json');
+    let j = null;
+    try { j = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { j = null; }
+    if (!j) { send(res, 200, { ok: false, stale: true, error: '还没跑过维护巡检', items: [] }); return; }
+    j.stale = !(Date.now() - Number(j.checkedAt || 0) < 26 * 3600 * 1000);
+    send(res, 200, j);
+    return;
+  }
+  if (u.pathname === '/api/maintain/run' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const { execFile } = require('child_process');
+    execFile(process.execPath, [path.join(__dirname, '..', 'scripts', 'maintain-check.js')], { cwd: path.join(__dirname, '..'), timeout: 120000 }, () => {
+      let j = null;
+      try { j = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'maintain-check.json'), 'utf8')); } catch (e) { j = null; }
+      send(res, 200, j || { ok: false, error: '巡检未产出结果' });
+    });
+    return;
+  }
+  /* 1.7.170 客户备注名：把 kh-xxx 匿名设备绑定成「张哥/某厂」，运维看板与报告直接显示人话 */
+  if (u.pathname === '/api/devices/notes' && req.method === 'GET') {
+    send(res, 200, { ok: true, notes: deviceNotes() });
+    return;
+  }
+  if (u.pathname === '/api/devices/note' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, (body) => {
+      let b = {};
+      try { b = JSON.parse(body || '{}'); } catch (e) { b = {}; }
+      const id = String(b.deviceId || '').trim().slice(0, 64);
+      const note = String(b.note || '').trim().slice(0, 40);
+      if (!id) { send(res, 400, { ok: false, error: '缺 deviceId' }); return; }
+      const all = deviceNotes();
+      if (note) all[id] = note; else delete all[id];
+      try {
+        fs.writeFileSync(path.join(__dirname, 'data', 'device-notes.json'), JSON.stringify(all, null, 2));
+      } catch (e) { send(res, 500, { ok: false, error: '写入失败' }); return; }
+      send(res, 200, { ok: true, deviceId: id, note: note });
+    });
     return;
   }
   /* 1.7.154 开发端一键体检（仅开发端可用）：版本/端口/hdc/安装包/签名/缓存/磁盘 */
@@ -5788,44 +5863,44 @@ function handleRequest(req, res) {
     cors(res);
     // 看板右上角挂一个「功能追踪」入口，点进去看每版功能清单与增删
     const boardHtml = BOARD.indexOf('</body>') >= 0
-      ? BOARD.replace('</body>', '<div style="position:fixed;right:14px;bottom:14px;z-index:9999;display:flex;gap:8px">' +
-          '<a href="/admin/build" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+      ? BOARD.replace('</body>', '<div style="position:fixed;right:14px;bottom:14px;z-index:9999;display:flex;gap:8px;overflow-x:auto;max-width:calc(100vw - 28px);padding:5px 6px;background:rgba(10,13,20,.72);border-radius:24px;backdrop-filter:blur(6px)">' +
+          '<a href="/admin/build" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1F6FEB;color:#FFFFFF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #3B82F6">🚀 发版流水线</a>' +
-          '<a href="/admin/alerts" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/alerts" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">🔔 告警中心</a>' +
-          '<a href="/admin/release" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/release" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">📦 发布与运维</a>' +
-          '<a href="/admin/metrics" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/metrics" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">📈 数据与体积</a>' +
-          '<a href="/admin/home" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/home" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#0F3B2B;color:#BFEFD4;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #1E6B4E">🏠 总目录</a>' +
-          '<a href="/admin/quality" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/quality" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#123B3B;color:#B8F0F0;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #1F6B6B">✅ 质量门禁</a>' +
-          '<a href="/admin/insights" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/insights" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">📊 维护决策</a>' +
-          '<a href="/admin/features" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/features" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">🧩 功能追踪</a>' +
-          '<a href="/admin/extras" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/extras" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">🧩 开关台</a>' +
-          '<a href="/admin/devices" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+          '<a href="/admin/devices" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
           'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
           'border:1px solid #2A4E77">📱 设备能力表</a>' +
-'<a href="/admin/catalog" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+'<a href="/admin/catalog" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
 'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
 'border:1px solid #2A4E77">🗂 站点目录</a>' +
-'<a href="/admin/sites" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+'<a href="/admin/sites" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
 'background:#1B3A5B;color:#CFE3FF;text-decoration:none;font:13px/1.4 sans-serif;' +
 'border:1px solid #2A4E77">🌐 站点管理</a>' +
-'<a href="/admin/selfupdate" style="display:inline-block;padding:7px 14px;border-radius:18px;' +
+'<a href="/admin/selfupdate" style="flex:0 0 auto;white-space:nowrap;display:inline-block;padding:7px 14px;border-radius:18px;' +
 'background:#123B2B;color:#BFF0CE;text-decoration:none;font:13px/1.4 sans-serif;' +
 'border:1px solid #1F6B4B">🔄 自更新</a></div></body>')
       : BOARD;

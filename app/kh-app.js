@@ -6170,6 +6170,9 @@ function khUpdateCheck(){
     var base = bases[i++];
     khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
       var latest = m && (m.latest || (m.release && m.release.latest));
+      /* 1.7.170：中枢/公网直发的 /remote-manifest.json 是「扁平」清单（顶层 versionName/versionCode），
+         原来只认 latest / release.latest，真机点检查更新永远是「连不上发布服务器」。 */
+      if(!latest && m && m.versionName) latest = { versionName: m.versionName, versionCode: m.versionCode };
       if(!latest || !latest.versionName){ nextBase(); return; }
       var lv = String(latest.versionName);
       var lc = Number(latest.versionCode) || 0;

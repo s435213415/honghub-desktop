@@ -5,6 +5,17 @@
   window.__KH_DIAG_ALLOW = __KH_DIAG_ALLOW__;   /* 正式包 false / 调试包（KH_DIAG=1）true */
   var KH_HUB_DEFAULT = '__KH_HUB_DEFAULT__';
   var KH_HUB_CANDIDATES = __KH_HUB_CANDIDATES__;   // 构建时写入的本机所有可达地址
+  /* 1.7.170：把候选地址暴露到 window。真机实测「检查更新」只试了 1 个地址（就是 KH_HUB），
+     中枢一关机/换 IP 就必然「连不上发布服务器」；khReleaseBases() 读的是 window.KH_HUB_CANDIDATES，
+     这里不暴露它等于永远只有一条路。公网兜底取候选里的第一个 https。 */
+  try {
+    window.KH_HUB_CANDIDATES = KH_HUB_CANDIDATES || [];
+    if (!window.KH_HUB_PUBLIC) {
+      for (var _ci = 0; _ci < (KH_HUB_CANDIDATES || []).length; _ci++) {
+        if (/^https:\/\//i.test(String(KH_HUB_CANDIDATES[_ci] || ''))) { window.KH_HUB_PUBLIC = KH_HUB_CANDIDATES[_ci]; break; }
+      }
+    }
+  } catch (eCand) {}
   function cleanHub(u) {
     return String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
   }

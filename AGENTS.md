@@ -71,3 +71,30 @@ npm run pack     # 出包（不递增版本）
 装不上 → 启动不了 → 播不了 → 卡/找不着片，**从下往上逐层排除**，不要从现象倒推原因。
 
 每一层都有唯一判据（见第 3 节表格），客户侧只需一句话：「设置页点『复制现场』发我」。
+
+## 7. 出包/发版前必跑的四条机器检查
+
+这四条都是 2026-12-20 真踩过的坑，已写成脚本，**不要靠人眼**：
+
+```
+node scripts/maintain-check.js        # 全量维护巡检（结果同时进 /admin 看板）
+node scripts/maintain-check.js --json # 机器可读
+```
+
+判定口径：
+
+1. **公网目录必须放客户版**。`dist/public/honghub/<ver>/desktop-setup.exe` 若被开发端包（体积 130 MB 档）覆盖，客户会装到带 `/admin` 的包。判据：体积与 sha256 必须等于 `release.json` 的 desktop 条目。
+2. **`dist/remote-manifest.json` 必须与最终产物同步**。5/8 客户版体积变小时清单不会自动回写，客户机按清单校验会报「体积不符」拒绝安装。`scripts/oneclick-release.js` 的 `refreshManifestDesktop()` 已修，但仍以巡检结果为准。
+3. **`server/public-endpoint.json` 的指针必须是当前版本**，不能还指上一版目录。
+4. **中枢必须活着且能自愈**：`HongHub-Hub-Guard` 计划任务每 5 分钟检查 8787，端口无监听或 `/health` 不通就重新拉起（`scripts/hub-guard.ps1`）。开发机关机/重启后客户仍能更新，靠的就是它。
+
+另两条预算线：
+
+- **HAP > 12 MB 即视为超预算**（内置片库分集已占大头），超了先拆包再出。
+- **C 盘 < 20 GB 先清再出包**，否则打包与客户下载会中途失败。
+
+## 8. 客户端界面文案的坑
+
+- 开鸿 ArkWeb 在「静音起播 → 换源/切前后台」时必然抛 `The play() request was interrupted by a call to pause()`。这是正常时序告警，`app/index.html` 的 `unhandledrejection` 已过滤，**不要当 bug 再修一次**，更不要为此改播放状态机。
+- 运维看板上报里出现英文（UA / `Win32` / `probably` / `fragLoadTimeOut`）是**展示层**问题，`server.js` 里有 `zhUA/zhPlatform/zhArch/zhModel/zhCodec/zhVer/zhKind/zhCode` 一组映射，加新字段时同步补映射，不要改数据本身（排查要看原始值）。
+- 开鸿系统级权限弹窗（通知/存储）对 `uinput -T` 注入点击不响应，用返回键关闭即可，这不是安装包问题。

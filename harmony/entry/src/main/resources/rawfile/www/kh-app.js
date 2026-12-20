@@ -1811,6 +1811,17 @@ window.KH_NO_LANSCAN = true;
   if (!window.KH_HARMONY) return;
   var KH_HUB_DEFAULT = 'http://127.0.0.1:8787';
   var KH_HUB_CANDIDATES = ["http://192.168.188.152:8787", "http://172.22.128.1:8787", "https://desktop-cc04793.tailfd4f80.ts.net", "http://127.0.0.1:8787", "http://127.0.0.1:8788", "http://127.0.0.1:8890"];   // 构建时写入的本机所有可达地址
+  /* 1.7.170：把候选地址暴露到 window。真机实测「检查更新」只试了 1 个地址（就是 KH_HUB），
+     中枢一关机/换 IP 就必然「连不上发布服务器」；khReleaseBases() 读的是 window.KH_HUB_CANDIDATES，
+     这里不暴露它等于永远只有一条路。公网兜底取候选里的第一个 https。 */
+  try {
+    window.KH_HUB_CANDIDATES = KH_HUB_CANDIDATES || [];
+    if (!window.KH_HUB_PUBLIC) {
+      for (var _ci = 0; _ci < (KH_HUB_CANDIDATES || []).length; _ci++) {
+        if (/^https:\/\//i.test(String(KH_HUB_CANDIDATES[_ci] || ''))) { window.KH_HUB_PUBLIC = KH_HUB_CANDIDATES[_ci]; break; }
+      }
+    }
+  } catch (eCand) {}
   function cleanHub(u) {
     return String(u || '').trim().replace(/^["'\s]+|["'\s]+$/g, '').replace(/\/+$/, '');
   }
@@ -6814,6 +6825,9 @@ function khUpdateCheck(){
     var base = bases[i++];
     khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
       var latest = m && (m.latest || (m.release && m.release.latest));
+      /* 1.7.170：中枢/公网直发的 /remote-manifest.json 是「扁平」清单（顶层 versionName/versionCode），
+         原来只认 latest / release.latest，真机点检查更新永远是「连不上发布服务器」。 */
+      if(!latest && m && m.versionName) latest = { versionName: m.versionName, versionCode: m.versionCode };
       if(!latest || !latest.versionName){ nextBase(); return; }
       var lv = String(latest.versionName);
       var lc = Number(latest.versionCode) || 0;

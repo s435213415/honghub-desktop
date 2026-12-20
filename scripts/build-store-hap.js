@@ -39,8 +39,11 @@ try {
   pg = pg.replace(/(<script id="kh-sources" type="application\/json">)[\s\S]*?(<\/script>)/,
     '$1{"v":0,"updatedAt":"","count":0,"sites":[],"channels":[],"parses":[]}$2');
   pg = pg.replace(/<script[^>]*src="kh-src\.js"[^>]*>\s*<\/script>/, '');
-  pg = pg.replace('<script src="kh-hap-bridge.js"></script>',
-    '<script>window.KH_STORE=true;</script>\n<script src="kh-hap-bridge.js"></script>');
+  /* 1.7.170：原来按 `<script src="kh-hap-bridge.js"></script>` 精确匹配，
+     index.html 给这两个脚本加了 defer 之后匹配不到 → 断言必挂，商店版 HAP 从 1.7.x 起一直出不来。
+     这里改成容忍任意属性（defer/async/跨域等），注入位置仍在 kv-hap-bridge 之前。 */
+  pg = pg.replace(/<script([^>]*)src="kh-hap-bridge\.js"([^>]*)><\/script>/,
+    '<script>window.KH_STORE=true;</script>\n<script$1src="kh-hap-bridge.js"$2></script>');
   if (!pg.includes('window.KH_STORE=true')) throw new Error('store 旗标注入失败');
   /* 1.7.118：档位随包。桌面 store 的 edition 由 build-client-exe 注入，HAP store 以前没有，
      设备上报的 edition / customer 恒为空串。这里补同一口径。 */

@@ -632,6 +632,12 @@ html.kh-safe-mode *,html.kh-safe-mode *::before,html.kh-safe-mode *::after{trans
   }, true);
   window.addEventListener('unhandledrejection', function(e){
     var r = e.reason || {};
+    /* 1.7.170：开鸿 ArkWeb 在「静音起播 → 切前后台/换源」时必然抛
+       「The play() request was interrupted by a call to pause()」，
+       这是浏览器的正常时序告警，播放本身已自愈，不该在客户屏幕上拉一条红条。
+       同类可忽略：AbortError（换源中止）、interrupted by a call to load()。 */
+    var _m = String((r && r.message) || r || '');
+    if (/play\(\) request was interrupted|interrupted by a call to (pause|load)\(\)|AbortError/i.test(_m)) return;
     var _rs = (r && r.stack) ? String(r.stack).split('\n')[0] : '';
     show('异步', (r && r.message ? r.message : String(r)) + (_rs ? ' · ' + _rs.slice(0, 80) : ''));
   });

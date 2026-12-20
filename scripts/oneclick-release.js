@@ -16,6 +16,7 @@ require('./lib/platform').skipWindowsOnly('一键完整发版 (oneclick-release)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -34,6 +35,40 @@ const LOG = path.join(LOG_DIR, 'oneclick-' + stamp + '.log');
 const lines = [];
 function say(s) { console.log(s); lines.push(s); }
 function flush() { try { fs.writeFileSync(LOG, lines.join('\n') + '\n', 'utf8'); } catch (e) {} }
+
+/* 1.7.170：客户版 Setup 剥离后（4/8 开发端包 → 5/8 客户包），dist/remote-manifest.json 里的
+   desktopSha256/desktopSize 还停在开发端包，客户机按清单校验会因为「体积不符」拒绝安装/更新。
+   客户包定型后按真实文件回写，只改这两个字段 + 时间戳。 */
+function refreshManifestDesktop() {
+  const mf = path.join(ROOT, 'dist', 'remote-manifest.json');
+  const exe = path.join(ROOT, 'dist', 'desktop-setup.exe');
+  const hap = path.join(ROOT, 'dist', 'HongHubMovie.hap');
+  if (!fs.existsSync(mf)) return;
+  try {
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8')) || {};
+    let dirty = false;
+    if (fs.existsSync(exe)) {
+      const size = fs.statSync(exe).size;
+      const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
+      if (m.desktopSha256 !== sha || Number(m.desktopSize) !== size) {
+        m.desktopSha256 = sha; m.desktopSize = size; dirty = true;
+        say('  [清单] 已按客户版 Setup 刷新：' + size + ' B · ' + sha.slice(0, 16) + '…');
+      }
+    }
+    /* HAP 每次重签哈希都会变（哪怕源码没动），清单不同步会让设备端「下载完校验不过」。 */
+    if (fs.existsSync(hap)) {
+      const hsize = fs.statSync(hap).size;
+      const hsha = crypto.createHash('sha256').update(fs.readFileSync(hap)).digest('hex');
+      if (m.hapSha256 !== hsha || Number(m.hapSize) !== hsize) {
+        m.hapSha256 = hsha; m.hapSize = hsize; dirty = true;
+        say('  [清单] 已按 HAP 刷新：' + hsize + ' B · ' + hsha.slice(0, 16) + '…');
+      }
+    }
+    if (!dirty) { say('  [清单] desktop/hap 的 sha256 与体积已与成品一致'); return; }
+    m.desktopRefreshedAt = new Date().toISOString();
+    fs.writeFileSync(mf, JSON.stringify(m, null, 2));
+  } catch (e) { say('  [清单] 刷新失败：' + ((e && e.message) || e)); }
+}
 
 const ENV = Object.assign({}, process.env, {
   CSC_IDENTITY_AUTO_DISCOVERY: 'false',
@@ -129,6 +164,10 @@ step('4/8 桌面端出包（含内置 HAP / 清单）', process.execPath, [path.
 step('4.1/8 开发端免安装包（更新开发端 / 热同步用）', process.execPath, [path.join(__dirname, 'pack-dev-zip.js'), '--force']);
 if (!NO_CLIENT) {
   step('5/8 客户版 Setup（剥离 /admin 运维入口）', process.execPath, [path.join(__dirname, 'build-client-exe.js')]);
+  /* 1.7.170：清单里的 desktopSha256/desktopSize 是 4/8（开发端包）写进去的，
+     5/8 客户版剥离后包体变小，清单没跟着改 → 客户机拿到「体积/哈希不符」直接拒绝安装。
+     客户包定型后按真实文件回写一次。 */
+  refreshManifestDesktop();
   /* 5.1/8 arm64 客户包：只有 build-archs 已产出 win-arm64-unpacked 时才补，
      避免每次都白跑一遍 electron-builder；出了原生包，archs.json 才不会把 arm64 标成 fallback。 */
   const ARM_UNPACKED = path.join(ROOT, 'dist', 'arch-arm64', 'win-arm64-unpacked');

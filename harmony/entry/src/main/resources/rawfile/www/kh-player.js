@@ -691,6 +691,14 @@ function playVideo(){
         }
         var p2 = vv.play();
         if(p2 && p2.catch) p2.catch(function(){
+          /* 1.7.170：切源/重建后再次被拒时，第一路的静音标记可能已被清掉。
+             开鸿无手势再静音试一次，仍失败才亮「点击播放」。 */
+          if(window.KH_HARMONY && !state.__userGesture && vv && !vv.muted){
+            try{ vv.muted = true; state.__autoMuted = 1; }catch(eM){}
+            var p3 = vv.play();
+            if(p3 && p3.catch) p3.catch(function(){ els.tap.classList.add('show'); els.msg.textContent = '点一下画面中的播放按钮即可开始'; });
+            return;
+          }
           els.tap.classList.add('show');
           els.msg.textContent = '点一下画面中的播放按钮即可开始';
         });
