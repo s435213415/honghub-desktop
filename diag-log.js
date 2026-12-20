@@ -322,8 +322,38 @@ function collectEntries(extra) {
     } catch (e) {}
   }
 
+  // 1.7.171（维护项 #7）：Electron 原生崩溃转储（.dmp）——渲染/GPU 进程硬崩溃时 JS 层拿不到，
+  // 只有 crashReporter 落的文件能证明"卡死过一次"。最多 2 个、单包封顶 5MB，防包体失控。
+  try {
+    let cdTotal = 0;
+    for (const f of electronCrashDumps().slice(0, 2)) {
+      try {
+        const st = fs.statSync(f);
+        if (st.size > 5 * 1024 * 1024 || cdTotal + st.size > 5 * 1024 * 1024) continue;
+        entries.push({ name: 'crash-dumps/' + path.basename(f), data: fs.readFileSync(f) });
+        cdTotal += st.size;
+      } catch (e) {}
+    }
+  } catch (e) {}
+
   setupInfoFiles().forEach((x) => entries.push(x));
   return { si: si, entries: entries };
+}
+
+/* 1.7.171：本机 Electron 崩溃转储目录里最新的几个文件（按修改时间倒序）。
+   纯 Node 环境（脚本自测）没有 electron，直接返回空数组。 */
+function electronCrashDumps() {
+  let dir = '';
+  try { dir = require('electron').app.getPath('crashDumps'); } catch (e) { return []; }
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  const out = [];
+  for (const n of names) {
+    const p = path.join(dir, n);
+    try { const st = fs.statSync(p); if (st.isFile()) out.push({ p: p, t: st.mtimeMs }); } catch (e) {}
+  }
+  out.sort((a, b) => b.t - a.t);
+  return out.slice(0, 6).map((x) => x.p);
 }
 
 /* 只出 buffer 不落盘：自动回传走这条，避免每次上报都在桌面堆 zip */

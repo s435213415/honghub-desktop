@@ -262,3 +262,9 @@ contextBridge.exposeInMainWorld('khDiag', {
   log: (level, msg, meta) => ipcRenderer.invoke('kh:diag-log', { level: level || 'I', msg: msg || '', meta: meta || null }),
   dir: () => ipcRenderer.invoke('kh:diag-dir')
 });
+
+/* 1.7.171（维护项 #27）：一键重启并修复——清缓存后原地重启，客户不用进任务管理器 */
+contextBridge.exposeInMainWorld('khRepair', {
+  /** @returns Promise<{ok:boolean,cleared?:number,error?:string}> */
+  restart: () => ipcRenderer.invoke('kh:repair-restart')
+});

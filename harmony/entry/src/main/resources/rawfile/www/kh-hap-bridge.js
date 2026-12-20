@@ -741,6 +741,12 @@
       var di = diagInfo();
       logToNative('INFO', 'boot', 'web ready · v' + (window.KH_PKG_VER || '?') +
         ' · 上次未正常关闭：' + (di && di.crashLast ? '是' : '否'));
+      /* 1.7.171（#66）诊断：确认原生取网桥是否注入成功，决定 HLS 能否走原生转发 */
+      try {
+        logToNative('INFO', 'cap', '桥 netGet=' + (window.KHHap ? typeof window.KHHap.netGet : 'noKHHap') +
+          ' netGetB64=' + (window.KHHap ? typeof window.KHHap.netGetB64 : '-') +
+          ' khNetGet=' + typeof window.khNetGet + ' khNetGetBin=' + typeof window.khNetGetBin);
+      } catch (eCap) { }
     }, 1500);
   } catch (e) { }
 })();

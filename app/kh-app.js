@@ -1678,7 +1678,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000286;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000287;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1697,7 +1697,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.170')
+  || (window.KH_VERSION_NAME || '1.7.171')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1791,6 +1791,26 @@ function khInstallUpdate() {
 function khShowUpdateBanner(lat) {
   try {
     if (window.KH_STORE) return;   /* 商店版更新交给应用市场，不弹私发更新条 */
+    /* 1.7.171（维护项 #28）：正在播放时不弹更新条——它固定在顶部中央，会压在画面上，
+       既遮挡又容易误触。先记下来，等这段播完/暂停后 1.5 秒再弹。 */
+    try {
+      var _pv = document.querySelector('video');
+      if (_pv && !_pv.paused && !_pv.ended) {
+        window.__khUpdPending = lat;
+        if (!window.__khUpdPauseBound) {
+          window.__khUpdPauseBound = true;
+          document.addEventListener('pause', function (ev) {
+            var t = ev && ev.target;
+            if (!t || t.tagName !== 'VIDEO') return;
+            var lat2 = window.__khUpdPending;
+            if (!lat2) return;
+            window.__khUpdPending = null;
+            setTimeout(function () { try { khShowUpdateBanner(lat2); } catch (e) {} }, 1500);
+          }, true);
+        }
+        return;
+      }
+    } catch (e) {}
     if (document.getElementById('khUpdateBanner')) return;
     try { if (localStorage.getItem('khDismissedVer') === String(lat.versionCode)) return; } catch (e) {}
     var b = document.createElement('div'); b.id = 'khUpdateBanner';
@@ -4422,6 +4442,29 @@ function khBindSettings(){
                  : '当前已是最新版本');
     }).catch(function(e){ toast('检查更新失败：' + (e && e.message || e)); });
   };
+  /* 1.7.171（维护项 #4）：只复制设备 ID——客户报修发一串 ID 就够，
+     不用截图、不用报型号，开发端在看板上搜这串就能定位。 */
+  var dv = byId('khSetDevId');
+  if(dv) dv.onclick = function(){
+    var id = '';
+    try{ id = localStorage.getItem('khDeviceId') || ''; }catch(e){}
+    if(!id){ toast('本机还没有设备 ID，重启一次后会自动生成'); return; }
+    try{ khClipText(id, '设备 ID 已复制：' + id); }catch(e){ toast('复制失败：' + (e && e.message || e)); }
+  };
+  /* 1.7.171（维护项 #27）：一键重启并修复——清渲染缓存/GPU 缓存后原地重启，
+     白屏、卡住、点了没反应时客户自己就能救，不必等远程。 */
+  var rp = byId('khSetRepair');
+  if(rp) rp.onclick = function(){
+    var api = window.khRepair;
+    if(!api || typeof api.restart !== 'function'){
+      toast('当前环境不支持一键重启（网页/设备端请关掉重开）');
+      return;
+    }
+    toast('正在清缓存并重启，约 10 秒后自动回来…');
+    Promise.resolve(api.restart()).then(function(r){
+      if(!r || !r.ok) toast('重启失败：' + ((r && r.error) || '未知原因'));
+    }).catch(function(e){ toast('重启失败：' + (e && e.message || e)); });
+  };
   var dg = byId('khSetDiag');
   if(dg) dg.onclick = function(){
     try{ copyIssueText(issueReport(), '诊断报告'); }catch(e){ toast('诊断报告生成失败：' + (e && e.message || e)); }
@@ -4995,7 +5038,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.170-desktop', appCode: 1000286
+      densityDPI: 96, appVersion: '1.7.171-desktop', appCode: 1000287
     });
   } catch (e) {}
   function deskUpdate() {

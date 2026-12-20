@@ -2813,6 +2813,9 @@ if(MOVIES.length){
       '<button class="qbtn" id="khSetDiag">📋 复制诊断报告</button>' +
       '<button class="qbtn" id="khSetPack">📦 导出诊断包</button>' +
       '<button class="qbtn" id="khSetCtx" title="复制一段可直接粘贴发给开发者的现场说明（版本/系统/最近异常/自检）">📋 复制现场（发给开发者）</button>' +
+      /* 1.7.171（维护项 #4/#27）：客户报修只要报一串设备 ID；界面卡死时一键重启自愈。 */
+      '<button class="qbtn" id="khSetDevId" title="复制这台设备的唯一 ID，报修时发这一串就够（不用截图、不用报型号）">🆔 复制设备 ID</button>' +
+      '<button class="qbtn" id="khSetRepair" title="清掉渲染缓存与 GPU 缓存后自动重启，界面白屏/卡住时先点这个">♻️ 一键重启修复</button>' +
       /* 1.7.162：设备本地安装包可见 / 可重装 / 可清理。以前下过没装上就烂在沙箱里，客户看不见也删不掉。 */
       '<button class="qbtn" data-act="kh-hap-saved">📦 已下载安装包</button>' +
       '<button class="qbtn" data-act="kh-hap-clear">🧹 清理安装包缓存</button>' +

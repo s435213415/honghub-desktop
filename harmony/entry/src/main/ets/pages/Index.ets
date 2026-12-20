@@ -510,6 +510,101 @@ class HapBridge {
     } catch (e) {}
   }
 
+  /* ===== 1.7.171（维护项 #66）：直播 CORS 原生转发 =====
+     ArkWeb 直接拉跨域 m3u8 / 分片会被 CORS 拦掉，客户机没中枢时代理也不通。
+     这里用原生 http 取二进制（ARRAY_BUFFER）→ base64 → 分块回推给网页，
+     网页侧用 hls.js 自定义 loader 消费，等价于"端内转发"，不再依赖中枢。 */
+  private binSeq: number = 0;
+  netGetB64(reqJson: string): string {
+    const id0 = 'b' + (++this.binSeq);
+    let id: string = id0;
+    try {
+      let req: Record<string, string> = {};
+      try { req = JSON.parse(reqJson || '{}') as Record<string, string>; } catch (e) {}
+      if (req && typeof req.id === 'string' && req.id) id = String(req.id);
+      const url = String(req.url || '');
+      if (!/^https?:\/\//i.test(url)) {
+        this.pushNetBin(id, 0, '', 'bad-url');
+        return id;
+      }
+      const header: Record<string, string> = { 'Accept': '*/*' };
+      const hh = req.headers;
+      if (hh && typeof hh === 'object') {
+        const obj = hh as Record<string, string>;
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length; i++) {
+          header[keys[i]] = String(obj[keys[i]]);
+        }
+      }
+      if (req.range) {
+        header['Range'] = String(req.range);
+      }
+      const to = Number(req.timeout) > 0 ? Number(req.timeout) : 15000;
+      const client = http.createHttp();
+      client.request(url, {
+        method: http.RequestMethod.GET,
+        header: header,
+        connectTimeout: 10000,
+        readTimeout: to,
+        usingCache: false,
+        /* 2300023「Failed to write the received data to the disk or application」：
+           API<23 默认 5MB 上限，直播 .ts 分片偶尔超 5MB 就会整片失败。抬到 16MB 兜住。 */
+        maxLimit: 16 * 1024 * 1024,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER
+      }).then((data: http.HttpResponse) => {
+        const code = Number(data.responseCode) || 0;
+        const ok = code >= 200 && code < 400;
+        let b64: string = '';
+        if (ok) {
+          try {
+            const buf: ArrayBuffer = data.result as ArrayBuffer;
+            const u8 = new Uint8Array(buf);
+            /* 单条封顶 4MB：直播分片正常 200~800KB，超了说明请求的不是分片，截断更安全 */
+            const cap = 4 * 1024 * 1024;
+            const slice: Uint8Array = u8.length > cap ? u8.subarray(0, cap) : u8;
+            const helper = new util.Base64Helper();
+            b64 = helper.encodeToStringSync(slice);
+          } catch (e) {
+            b64 = '';
+          }
+        }
+        this.pushNetBin(id, code, b64, ok ? '' : ('HTTP ' + code));
+        try { client.destroy(); } catch (e) {}
+      }).catch((e: Error) => {
+        this.pushNetBin(id, 0, '', String(e && e.message ? e.message : e));
+        try { client.destroy(); } catch (e2) {}
+      });
+    } catch (e) {
+      this.pushNetBin(id, 0, '', String(e));
+    }
+    return id;
+  }
+
+  private pushNetBin(id: string, code: number, b64: string, error: string): void {
+    const meta = JSON.stringify({ id: id, code: code, error: error })
+      .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    try {
+      this.controller.runJavaScript('try{if(window.__KH_NET_BIN_EVT)window.__KH_NET_BIN_EVT(' + meta + ');}catch(e){}');
+    } catch (e) {}
+    if (!b64) {
+      return;
+    }
+    /* base64 可能上 MB，按 180KB 分段注入：单次 runJavaScript 过长会卡住 UI 线程 */
+    const step = 180 * 1024;
+    for (let i = 0; i < b64.length; i += step) {
+      const seg = b64.slice(i, i + step);
+      try {
+        this.controller.runJavaScript('try{if(window.__KH_NET_BIN_CHUNK)window.__KH_NET_BIN_CHUNK(' +
+          JSON.stringify(id) + ',' + JSON.stringify(seg) + ');}catch(e){}');
+      } catch (e) {
+        break;
+      }
+    }
+    try {
+      this.controller.runJavaScript('try{if(window.__KH_NET_BIN_END)window.__KH_NET_BIN_END(' + JSON.stringify(id) + ');}catch(e){}');
+    } catch (e) {}
+  }
+
   /* ===== 片库原生存储桥（1.7.168）：localStorage 约 5MB 装不下几千部，
      网页把 JSON 切片段后逐片写沙箱文件（filesDir/reslib），条数只受磁盘限制。
      读也是同步的：网页首屏要拿片库，异步回推会先渲染空列表。 ===== */
@@ -1249,7 +1344,7 @@ struct Index {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
             'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
-            'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet',
+            'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet', 'netGetB64',
             'resSaveChunk', 'resCommit', 'resMeta', 'resChunk', 'resClear',
             'keepAlive', 'requestDeepLink']);
       }

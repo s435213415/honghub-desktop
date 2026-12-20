@@ -857,6 +857,23 @@ function setupHls(url, startPos){
   /* 本机记忆：原生 HLS 通道实测解不了 / 计时停摆过，后续直接走随包 hls.js，
      不再每片先折腾一遍（E1 ArkWeb 原生报 EXTERNAL_RENDERER_FAILED + 卡 00:01）。 */
   if(Number(getStore('kh_native_hls_bad', 0)) > 0){ setDiag('hls','hlsjs-preferred'); useHlsJs(); return; }
+  /* 1.7.171（#66）：设备端有原生取网桥、又没有中枢可代理时，直接走 hls.js + 原生转发，
+     不再先拿原生 <video src> 试 2.6 秒（原生通道不受 CORS 限制，但这类明文 http 源实测
+     大量拿不到分片，白等一轮才回落）。 */
+  try{
+    if(khHapLoaderUsable()){
+      var _rc = khHubReachCached(60000);
+      if(_rc === null) khHubProbeReach();
+      /* 中枢没确认在线（关机/换 IP/首启未探测）时，别先拿原生 <video src> 赌 2.6 秒，
+         直接 hls.js + 原生转发，端内拉流不吃 CORS。 */
+      if(_rc !== true){
+        setDiag('hls','hlsjs-native-bridge');
+        try{ if(typeof khLog === 'function') khLog('INFO','player','无中枢→HLS 原生转发 · ' + String(url).slice(0,90)); }catch(eL){}
+        useHlsJs();
+        return;
+      }
+    }
+  }catch(eB){}
   // 三层策略：1) 原生 HLS（对 resource://rawfile 本地分片最稳）
   //          2) 原生超时未起播 → 随包 hls.js（MSE，覆盖宣称支持但播不了的设备）
   //          3) hls.js 也不可用 → nextSource 回退到下一片源（最终落到本地 MP4）
@@ -1071,12 +1088,52 @@ function khMemoryGuard(hls, p){
    实测同一源直连 3.3~5.5 秒/片，经中枢代理 0.49 秒/片 —— 2 秒片长的源从「必然卡在 1~2 秒」
    变成「4 倍余量跟得上」。片库 97.4% 的点播只有一条源，换源救不了，只能靠这个。
    拿不到中枢（纯网页 / 设备端）或用户关掉设置时原样返回，行为与旧版完全一致。 */
+/* 1.7.171（#66b）：中枢可达性短缓存。开发机/中枢关机后，旧逻辑仍把清单拼成
+   http://中枢/api/hlsp?... 去请求 → 三路源全部停在「正在加载」（客户现场实测）。
+   这里 60 秒缓存一次 /health 结论：不可达就不再拼代理地址，直接走端内原生转发。 */
+var _khHubReach = { ok: null, at: 0, busy: false };
+function khHubReachCached(maxAgeMs){
+  try{
+    var age = Date.now() - (_khHubReach.at || 0);
+    if(_khHubReach.at && age < (maxAgeMs || 60000)) return _khHubReach.ok;
+  }catch(e){}
+  return null;
+}
+function khHubMarkDown(reason){
+  _khHubReach = { ok: false, at: Date.now(), busy: false };
+  try{ if(typeof khLog === 'function') khLog('INFO','hub','中枢判不可达 · ' + String(reason || '')); }catch(e){}
+}
+function khHubProbeReach(){
+  try{
+    if(_khHubReach.busy) return;
+    var b = (typeof khDlHubBase === 'function') ? khDlHubBase() : '';
+    if(!b){ khHubMarkDown('无中枢基址'); return; }
+    _khHubReach.busy = true;
+    var ctl = null;
+    try{ if(window.AbortController) ctl = new AbortController(); }catch(eC){}
+    var to = setTimeout(function(){ try{ if(ctl) ctl.abort(); }catch(eA){} }, 2500);
+    fetch(b + '/health', { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function(r){ return r.ok ? r.text() : ''; })
+      .then(function(t){
+        clearTimeout(to);
+        var ok = !!t && /ok|version/i.test(t);
+        _khHubReach = { ok: ok, at: Date.now(), busy: false };
+        try{ if(typeof khLog === 'function') khLog('INFO','hub','可达性探测 · ' + (ok ? '在线' : '不可达')); }catch(e){}
+      })
+      .catch(function(eX){
+        clearTimeout(to);
+        khHubMarkDown('探测失败');
+      });
+  }catch(e){ _khHubReach.busy = false; }
+}
 function khHlsProxyUrl(url){
   try{
     if(typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
     if(!/\.m3u8(\?|#|$)/i.test(url)) return '';
     if(url.indexOf('/api/hlsp?') >= 0) return '';
     if(state.proxyOff) return '';
+    /* 中枢已判定不可达（关机/换 IP）就直接给空串，交给原生转发或直连，不再原地等死 */
+    if(khHubReachCached(60000) === false) return '';
     try{ if(Number(getStore('kh_hls_proxy', 1)) === 0) return ''; }catch(e){}
     if(typeof khDlHubBase !== 'function') return '';
     var b = khDlHubBase();
@@ -1098,9 +1155,87 @@ function khHlsProxyUrl(url){
     return px;
   }catch(e){ return ''; }
 }
+/* 1.7.171（维护项 #66）：开鸿端「自定义 loader」——清单与分片都走原生 http 桥（KHHap.netGet / netGetB64），
+   彻底绕开 ArkWeb 的 CORS。只在"没有中枢可代理 + 设备端具备二进制取网桥"时启用，
+   桌面端与网页没有任何变化。 */
+function khHapLoaderUsable(){
+  try{
+    return !!(window.KHHap && typeof window.KHHap.netGetB64 === 'function'
+      && typeof window.khNetGetBin === 'function' && typeof window.khNetGet === 'function');
+  }catch(e){ return false; }
+}
+var _khHapLoaderCls = null;
+function khHapLoader(){
+  if(_khHapLoaderCls) return _khHapLoaderCls;
+  var Hls = window.Hls || {};
+  var Base = (Hls.DefaultConfig && Hls.DefaultConfig.loader) || null;
+  function khLoader(cfg){
+    if(Base && typeof Base === 'function'){ try{ Base.call(this, cfg); }catch(e){} }
+    this.context = null;
+    this.aborted = false;
+    this.stats = {
+      aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0,
+      loading: { start: 0, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 }
+    };
+  }
+  if(Base && Base.prototype) khLoader.prototype = Object.create(Base.prototype);
+  khLoader.prototype.load = function(context, config, callbacks){
+    var self = this;
+    this.context = context;
+    var url = String((context && context.url) || '');
+    /* 清单是文本，分片是二进制；有的源不给 Content-Type，只能按后缀判 */
+    var isText = (context && context.responseType === 'text') || (context && context.type === 'manifest')
+      || /\.m3u8(\?|#|$)/i.test(url);
+    var st = this.stats;
+    st.loading.start = (window.performance && performance.now) ? performance.now() : Date.now();
+    var done = function(ok, data, err){
+      st.loading.end = (window.performance && performance.now) ? performance.now() : Date.now();
+      if(self.aborted){ if(callbacks.onAbort) callbacks.onAbort(st, context, ''); return; }
+      if(ok){ callbacks.onSuccess({ url: url, data: data }, st, context, null); }
+      else if(callbacks.onError){ callbacks.onError({ code: 0, text: String(err || '原生转发失败') }, context, null); }
+    };
+    if(isText){
+      /* 直播分片实测 4 秒一片可达 6MB（≈12Mbps），9 秒超时必挂；给到 30 秒让慢源也能出画 */
+      window.khNetGet(url, { headers: (context && context.headers) || {}, timeout: 12000 })
+        .then(function(txt){ st.loaded = String(txt).length; st.total = st.loaded; done(true, String(txt)); })
+        .catch(function(e){
+          try{ if(typeof khLog === 'function') khLog('WARN', 'player', '原生转发·清单失败 ' + String(e && e.message) + ' · ' + url.slice(0, 80)); }catch(x){}
+          done(false, null, e && e.message);
+        });
+    }else{
+      window.khNetGetBin(url, { headers: (context && context.headers) || {}, timeout: 30000 })
+        .then(function(buf){ st.loaded = buf.byteLength; st.total = buf.byteLength; done(true, buf); })
+        .catch(function(e){
+          try{ if(typeof khLog === 'function') khLog('WARN', 'player', '原生转发·分片失败 ' + String(e && e.message) + ' · ' + url.slice(0, 80)); }catch(x){}
+          done(false, null, e && e.message);
+        });
+    }
+  };
+  khLoader.prototype.abort = function(){ this.aborted = true; this.stats.aborted = true; };
+  khLoader.prototype.destroy = function(){ this.abort(); this.context = null; };
+  _khHapLoaderCls = khLoader;
+  return khLoader;
+}
+
 function startHls(url, startPos){
   var p = khPlayerProfile();
   var cfg = khHlsConfig(p);
+  /* 1.7.171（#66）：开鸿端没中枢可代理时，改走原生转发 loader（端内拉流，不再吃 CORS） */
+  var _bridgeOn = false;
+  try{
+    if(khHapLoaderUsable()){
+      var _reach = khHubReachCached(60000);
+      if(_reach === null) khHubProbeReach();
+      if(_reach !== true){
+        cfg.loader = khHapLoader();
+        _bridgeOn = true;
+        setDiag('hls', 'hap-bridge-loader');
+        try{ if(typeof khLog === 'function') khLog('INFO', 'player', 'HLS 走原生转发（中枢未确认在线）· ' + String(url).slice(0, 90)); }catch(e){}
+      }
+    }
+  }catch(e){}
   if(startPos > 0) cfg.startPosition = startPos;
   /* 1.7.130：采集站的 m3u8 多数是缺 ENDLIST 的「伪直播」清单，hls.js 按直播处理，
      延迟超限就周期性把播放位置拉回 live edge —— E1 实测「画面反复回到同一段、
@@ -1115,7 +1250,7 @@ function startHls(url, startPos){
   state.stalls = 0;
   state.qIdx = -1;
   setDiag('hls', 'hlsjs-active');
-  var _px = khHlsProxyUrl(url);
+  var _px = _bridgeOn ? '' : khHlsProxyUrl(url);
   state.hlsOrigUrl = url;
   state.hlsProxy = _px ? 1 : 0;
   if(_px) url = _px;
@@ -1203,6 +1338,7 @@ function startHls(url, startPos){
       try{
         state.hlsProxy = 0;
         state.proxyOff = 1;
+        khHubMarkDown('代理请求失败');
         toast('本机加速通道不可用，已切回直连');
         destroyHls();
         loadSource(state.srcIndex, true);

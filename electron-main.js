@@ -705,6 +705,29 @@ ipcMain.handle('kh:diag-status', () => {
   try { return { ok: true, status: diagLog.reportStatus(), dir: diagLog.logDir() }; } catch (e) { return { ok: false }; }
 });
 
+/* 1.7.171（维护项 #27）：一键重启并修复。客户遇到"白屏 / 卡住 / 点了没反应"时，
+   不用教他去任务管理器结束进程——这里清渲染缓存与 GPU 缓存后原地重启。
+   只清缓存，不动用户数据（收藏/设置/片库都在 userData，缓存目录单独清）。 */
+ipcMain.handle('kh:repair-restart', async () => {
+  try {
+    const ses = mainWin && mainWin.webContents ? mainWin.webContents.session : null;
+    let cleared = 0;
+    if (ses) {
+      try { await ses.clearCache(); cleared++; } catch (e) {}
+      try {
+        await ses.clearStorageData({ storages: ['serviceworkers', 'cachestorage', 'shadercache'] });
+        cleared++;
+      } catch (e) {}
+    }
+    console.log('[修复] 一键重启：已清 ' + cleared + ' 类缓存，即将重启进程');
+    setTimeout(() => {
+      try { app.relaunch({ args: process.argv.slice(1).concat(['--repair-restart']) }); } catch (e) {}
+      try { app.exit(0); } catch (e) {}
+    }, 800);
+    return { ok: true, cleared: cleared };
+  } catch (e) { return { ok: false, error: (e && e.message) || '重启失败' }; }
+});
+
 /* 启动状态（#96）：返回上次是否非正常退出（崩溃标记），前端据此提示并引导诊断报告 */
 ipcMain.handle('kh:startup-state', () => {
   try { return { lastCrash: readCrashFlag() }; } catch (e) { return { lastCrash: null }; }
@@ -2634,6 +2657,16 @@ function createWindow() {
   });
   mainWin.on('closed', () => { mainWin = null; });
 }
+
+/* 1.7.171（维护项 #7）：开启 Electron 原生崩溃转储。以前渲染/GPU 进程硬崩溃只剩一句
+   "gone"，没有 dmp 可查；现在落到 crashDumps 目录，诊断包会自动带上最新几份（见 diag-log.js）。 */
+try {
+  const { crashReporter } = require('electron');
+  if (crashReporter && typeof crashReporter.start === 'function') {
+    crashReporter.start({ productName: 'HongHubMovie', companyName: 'HongHub', submitURL: '', uploadToServer: false, compress: true });
+    console.log('[崩溃转储] 已启用：' + app.getPath('crashDumps'));
+  }
+} catch (e) { console.warn('[崩溃转储] 启用失败：' + ((e && e.message) || e)); }
 
 app.whenReady().then(async () => {
   if (!gotLock) { return; } // 已有实例在跑，本次直接退出

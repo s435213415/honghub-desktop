@@ -626,7 +626,7 @@ function withAdminBack(html) {
     + 'var hit=[].slice.call(s.options).filter(function(o){return o.value===p})[0];'
     + 'if(hit){s.value=hit.value;if(c)c.textContent=hit.textContent;}'
     + 's.onchange=function(){if(this.value)location.href=this.value;};'
-    + 'document.addEventListener("keydown",function(e){if(e.altKey&&e.key==="ArrowLeft"){location.href="/admin";}});'
+    + 'if(document.addEventListener)document.addEventListener("keydown",function(e){if(e.altKey&&e.key==="ArrowLeft"){location.href="/admin";}});'
     + '})();</script>';
   /* 关键：子页面原来只注入了返回条，没有注入口令——
      一旦中枢开了访问口令，这些页自己发的 /api 请求全是 401，界面只会一直「加载中」。
@@ -1975,7 +1975,7 @@ const BOARD = [
   'function mtNote(id){var cur=noteOf(id);var v=prompt("给这台设备起个名字（客户 / 位置 / 用途），留空清除：",cur);if(v===null)return;fetch("/api/devices/note",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id,note:v}),cache:"no-store"}).then(function(r){return r.json()}).then(function(d){if(d&&d.ok){window.__notes=window.__notes||{};window.__notes[id]=d.note||"";load();}}).catch(function(){})}',
   'function loadNotes(){return fetch("/api/devices/notes",{cache:"no-store"}).then(function(r){return r.json()}).then(function(n){window.__notes=(n&&n.notes)||{};}).catch(function(){})}',
   /* 设备名点击走事件委托，避免在拼接的 HTML 里嵌引号 */
-  'document.addEventListener("click",function(e){var t=e.target;if(t&&t.className==="dc"){mtNote(t.getAttribute("data-id")||"");}});',
+  'if(document.addEventListener)document.addEventListener("click",function(e){var t=e.target;if(t&&t.className==="dc"){mtNote(t.getAttribute("data-id")||"");}});',
   /* 1.7.170 设备离线判定：7 天没上报标「可能流失」，30 天标「已失联」 */
   'function offTag(x){var t=Number(x&&x.lastAt)||0;if(!t)return "";var d=(Date.now()-t)/86400000;if(d>=30)return "<span style=\\"color:#8A8FA3\\"> · 已失联 "+Math.floor(d)+" 天</span>";if(d>=7)return "<span style=\\"color:#F5C542\\"> · "+Math.floor(d)+" 天未上报</span>";return "";}',
   'function load(){loadNotes();var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
@@ -2611,6 +2611,33 @@ function handleRequest(req, res) {
     cors(res);
     try { require('./live').handle(req, res, u, send); }
     catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    return;
+  }
+
+  /* 1.7.171（维护项 #62）：直播源分片级探活 + 源池补给。
+     /api/live/deep?url= 单条深探（清单→头/中/尾三分片各拉 2KB，记状态码）；
+     /api/live/refill 对"全线不通"的频道从源池补候选（分片级验证通过才写入，写前备份）；
+     /api/live/probe-report 上一次补给结果，看板上直接看。 */
+  if (u.pathname === '/api/live/deep') {
+    cors(res);
+    const one = u.searchParams.get('url') || '';
+    Promise.resolve(require('./live-probe').probeDeep(one))
+      .then(function (r) { send(res, 200, r); })
+      .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    return;
+  }
+  if (u.pathname === '/api/live/probe-report') {
+    cors(res);
+    try { send(res, 200, require('./live-probe').lastReport()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/live/refill') {
+    cors(res);
+    const lim = Number(u.searchParams.get('limit')) || 8;
+    Promise.resolve(require('./live-probe').refill({ limit: lim }))
+      .then(function (r) { send(res, 200, r); })
+      .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
     return;
   }
 
