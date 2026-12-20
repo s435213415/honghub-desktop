@@ -738,6 +738,32 @@ els.main.addEventListener('keydown', function(e){
     khLanToggle();
   } else if(act === 'update-check'){
     khUpdateCheck();
+  } else if(act === 'changelog-show'){
+    var old = document.getElementById('khChangelogModal');
+    if(old) old.remove();
+    var feats = (window.KH_FEATURES || []);
+    var ver = (typeof khLocalVer === 'function' ? khLocalVer() : '') || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '-');
+    var rows = feats.slice(-12).reverse().map(function(f){
+      if(typeof f === 'string') return '<li>' + esc(f) + '</li>';
+      return '<li><b>' + esc(f.title || f.name || f.label || '') + '</b>' + (f.desc || f.detail ? ('：' + esc(f.desc || f.detail)) : '') + '</li>';
+    }).join('');
+    var m = document.createElement('div');
+    m.id = 'khChangelogModal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+    m.innerHTML = '<div style="max-width:480px;width:100%;max-height:70vh;overflow:auto;background:#12151F;color:#E7ECF5;border:1px solid #2A2F40;border-radius:14px;padding:16px;font:13px/1.7 sans-serif">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>📋 版本 v' + esc(ver) + ' 更新内容</b><button id="khClClose" style="background:#2A3147;color:#fff;border:0;border-radius:8px;padding:4px 10px">关闭</button></div>' +
+      '<div style="color:#9AA6BD;font-size:12px;margin-bottom:8px">共 ' + feats.length + ' 项功能，以下显示最近 12 项</div>' +
+      (rows ? ('<ul style="margin:0;padding-left:18px">' + rows + '</ul>') : '<p style="color:#9AA6BD">本包未携带功能清单</p>') + '</div>';
+    document.body.appendChild(m);
+    m.addEventListener('click', function(ev){ if(ev.target === m) m.remove(); });
+    var cb = document.getElementById('khClClose'); if(cb) cb.onclick = function(){ m.remove(); };
+  } else if(act === 'cache-clear'){
+    try{
+      var jobs = [];
+      if(window.caches && caches.keys) jobs.push(caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).catch(function(){}));
+      try{ sessionStorage.clear(); }catch(e){}
+      Promise.all(jobs).then(function(){ toast('缓存已清理（片库、收藏和设置不受影响）'); render(); });
+    }catch(e){ toast('清理失败：' + khErrText(e)); }
   } else if(act === 'collect-now'){
     if(typeof khCollectRun !== 'function'){ toast('采集模块未加载'); return; }
     var bar = document.getElementById('khCollectBar');
@@ -1704,7 +1730,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000289;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000290;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1723,7 +1749,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.173')
+  || (window.KH_VERSION_NAME || '1.7.174')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1953,7 +1979,7 @@ function khOpenHealthCheck() {
       body.innerHTML = html;
     }).catch(function (e) {
       var body = document.getElementById('khHealthBody');
-      if (body) body.innerHTML = '读取失败：' + esckhErrText(e);
+      if (body) body.innerHTML = '读取失败：' + esc(khErrText(e));
     });
     return true;
   } catch (e) {
@@ -2029,7 +2055,12 @@ function khRenderTools() {
       '<div style="margin:0 0 10px"><button id="khHealthBtn" style="width:100%;border:0;border-radius:10px;' +
       'padding:9px 12px;background:#239B7A;color:#fff;font-weight:700;cursor:pointer">🩺 一键体检（版本 / 端口 / hdc / 签名 / 磁盘）</button></div>';
     /* KH_DEVUI_END */
-    p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">🧩 扩展工具（免重装在线新增）</div>' + vTip + dTip + osTip + adminRow + items +
+    var extraRow = '<div style="display:flex;gap:6px;margin:0 0 8px">' +
+      '<button data-act="changelog-show" style="flex:1;border:0;border-radius:10px;padding:8px 6px;background:#2A3147;color:#E7ECF5;cursor:pointer">📋 更新日志</button>' +
+      '<button data-act="cache-clear" style="flex:1;border:0;border-radius:10px;padding:8px 6px;background:#2A3147;color:#E7ECF5;cursor:pointer">🧽 清空缓存</button>' +
+      '<button data-act="issue-export" style="flex:1;border:0;border-radius:10px;padding:8px 6px;background:#2A3147;color:#E7ECF5;cursor:pointer">🩺 导出诊断</button>' +
+      '</div>';
+    p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">🧩 扩展工具（免重装在线新增）</div>' + vTip + dTip + osTip + adminRow + extraRow + items +
       '<div style="text-align:right;margin-top:6px"><span id="khToolsManage" style="color:#7FA8FF;cursor:pointer;margin-right:10px">功能管理</span><span id="khToolsClose" style="color:#9AA6C4;cursor:pointer">收起</span></div>';
     var mgr = document.getElementById('khToolsManage');
     if (mgr) {
@@ -5064,7 +5095,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.173-desktop', appCode: 1000289
+      densityDPI: 96, appVersion: '1.7.174-desktop', appCode: 1000290
     });
   } catch (e) {}
   function deskUpdate() {
