@@ -511,6 +511,7 @@ function loadSource(index, keepPos){
   if(!state.movie) return;
   try{ console.log('[KH] loadSource i=' + index + ' keep=' + (keepPos ? 1 : 0) + ' ct=' + Math.round((els.video && els.video.currentTime) || 0) + ' stack=' + String((new Error()).stack || '').replace(/\s+/g, ' ').slice(0, 320)); }catch(e){}
   var srcs = currentSources(state.movie);
+  try{ state.srcCount = srcs.length; }catch(eSrcCount){}
   if(index < 0 || index >= srcs.length){
     showAllFailed();
     return;
@@ -531,6 +532,9 @@ function loadSource(index, keepPos){
      桌面端/开发端/设备端「同一个片子反复几秒不前进」的根因。这里统一规范化成
      真实 HLS 清单地址再进播放分支。 */
   if(s && s.url){ var _nu = khNormalizeSrcUrl(s.url); if(_nu && _nu !== s.url) s.url = _nu; }
+  /* 1.7.170：固化本次实际播放地址。旧版只读 state.curUrl 上报/反查标签，却从未赋值，
+     导致慢源告警 URL 为空、playing 后只能写死“直播主源”。 */
+  try{ state.curUrl = s ? s.url : ''; }catch(eCur){}
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
   /* 1.7.158b：每换到一路新片源，允许看门狗「证据充分时」自动换一次。
@@ -540,6 +544,10 @@ function loadSource(index, keepPos){
   els.msg.textContent = '';
   setDiag('source', s.url);
   setDiag('state','loading');
+  /* 1.7.170：换路后“已等待 N 秒”按当前这一路重新计时；缓冲遮罩换源时常驻，
+     khShowBuffering 不会自动重置起始时间，需在这里显式清零，避免“第 2/3 路·已等待 40 秒”
+     （40 秒其实是跨路累计）的误导。 */
+  try{ _bufStartAt = Date.now(); }catch(eBufStart){}
   khShowBuffering('正在加载 · ' + s.label);
   destroyHls();
   state.hlsToken = (state.hlsToken || 0) + 1;   // 切台/换源后作废上一个 HLS 加载回调
@@ -1630,6 +1638,31 @@ function armWatchdog(s){
     w.lastProgressAt = Date.now();
   };
 
+  /* 1.7.170：直播起播绝对截止。不能放在 moved“有字节进展就 return”之后，
+     否则 buffered 微动/单个分片到达会不断跳过判定（CH01 实测 20s 预算被拖到 29s 以后）。
+     只看从本次加载起的绝对时间与清单/分片是否响应；真正 playing 会 clearWatchdog，
+     因此本函数只在“始终没起播”时仍被调用。每路最多触发一次，单源不做无意义跳转。 */
+  var startHardFire = function(){
+    if(!(state.movie && state.movie.live && !w.startHardFired)) return false;
+    var hs = [];
+    try{ hs = currentSources(state.movie) || []; }catch(eHS){ hs = []; }
+    if(hs.length <= 1) return false;
+    var hl = (w.manifestAt || w.fragAt) ? 20000 : 12000;
+    if(Date.now() - w.startedAt <= hl) return false;
+    w.startHardFired = true;
+    state.slowTries = (state.slowTries || 0) + 1;
+    try{ khMarkFail('start-timeout', '直播起播超过 ' + Math.round(hl / 1000) + 's 未出画'); }catch(eM){}
+    try{
+      if(window.__khIssue) window.__khIssue('播放', '直播起播超时，自动换一路',
+        { code: 'START-TIMEOUT', url: String(state.curUrl || '') });
+    }catch(eI){}
+    try{ khShowBuffering('这路源 ' + Math.round(hl / 1000) + ' 秒内没能起播，正在切换线路…'); }catch(eB){}
+    try{ toast('这路源迟迟不出画，已自动换下一路'); }catch(eT){}
+    try{ destroyHls(); }catch(eD){}
+    nextSource();
+    return true;
+  };
+
   state.watchdogTimer = setInterval(function(){
     if(!state.movie || token !== state.watchdogToken) return;
     var vv = els.video;
@@ -1647,6 +1680,8 @@ function armWatchdog(s){
       w.lastProgressAt = now;
       w.slowSince = now;
       w.baseReady = ready; w.baseBuf = buf; w.baseFrames = frames; w.baseCt = ct;
+      /* 微量字节/缓冲进展也不能无限续命：绝对截止到点照样换源（内部自带闸门）。 */
+      if(startHardFire()) return;
       return;
     }
     /* 已经出画：起播看门狗退场，交给帧不涨的冻结自检 */
@@ -1687,6 +1722,8 @@ function armWatchdog(s){
         return;
       }
     }
+    /* 1.7.170：绝对截止同样覆盖“无 moved”路径（函数内自带每路一次与单源闸门）。 */
+    if(startHardFire()) return;
     if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit, silence); }
   }, 1000);
 }
@@ -1812,6 +1849,9 @@ function showAllFailed(){
     toast('这条线路刚才报了个错，但画面还在动，先不切');
     return;
   }
+  /* 1.7.170：宣判失败即收起中央缓冲遮罩与等待计时，避免“右侧失败面板 + 中间一直转”并存；
+     残留 waiting 事件由 kh-app.js 在失败面板可见时不再重新拉起遮罩。 */
+  try{ khHideBuffering(); }catch(eHideBuf){}
   /* 1.7.148：整台看不了时自动回传一次现场（30 分钟一节流）——
      客户不会主动点「报障」，可"全部线路失败"恰恰是最需要日志的时刻。 */
   try{
@@ -2079,18 +2119,27 @@ function khShowBuffering(text){
         if(!els.buffering || !els.buffering.classList.contains('show')){ clearInterval(_bufTick); _bufTick = 0; return; }
         var v = els.video;
         var tip = _bufBase || '缓冲中…';
+        /* 1.7.170：直播多线路时把“第几路/共几路”作为稳定后缀每秒重绘。
+           旧版只在 loadSource 时拼一次，随后 waiting 事件用“缓冲中…”覆盖，客户看不到在试第几路。
+           总数用 loadSource 时固化的 srcCount，避免 currentSources 每秒重排导致数字跳动。 */
+        var _pos = '';
+        try{
+          if(state.movie && state.movie.live && (state.srcCount || 0) > 1 && state.srcIndex >= 0){
+            _pos = '（第 ' + (state.srcIndex + 1) + '/' + state.srcCount + ' 路）';
+          }
+        }catch(ePos){}
         /* 1.7.158o：一个分片都没到手时 buffered.length 为 0，旧版直接 return，
            遮罩只剩一行静态「缓冲中…」，十几秒不动，客户以为进程已经卡死。
            这里改成显示「已等待 N 秒」，让人看到它确实还在等。 */
         if(!v || !v.buffered || !v.buffered.length){
           var waited = _bufStartAt ? Math.round((Date.now() - _bufStartAt) / 1000) : 0;
-          if(waited >= 3) els.buffering.textContent = tip + ' · 已等待 ' + waited + ' 秒';
+          if(waited >= 3) els.buffering.textContent = tip + _pos + ' · 已等待 ' + waited + ' 秒';
           return;
         }
         var end = v.buffered.end(v.buffered.length - 1);
         var ahead = end - (v.currentTime || 0);
         if(isFinite(ahead) && ahead >= 0){
-          els.buffering.textContent = tip + ' · 已缓存 ' + Math.round(ahead) + ' 秒';
+          els.buffering.textContent = tip + _pos + ' · 已缓存 ' + Math.round(ahead) + ' 秒';
         }
       }catch(e){}
     }, 1000);

@@ -1301,7 +1301,22 @@ els.video.addEventListener('playing', function(){
       if(!keepResume){ els.msg.innerHTML = ''; els.msg.classList.remove('show'); }
     }
   }catch(e){}
-  if(state.movie && state.movie.live){ try{ setSrcLabel('直播主源'); }catch(e){} }
+  if(state.movie && state.movie.live){
+    /* 1.7.170：旧版无论自动换到第几路都写死“直播主源”，换源后顶部标签/右侧状态与实际不符。
+       优先按本次播放 URL 反查线路名，查不到再用 srcIndex，最后才回退“直播主源”。 */
+    try{
+      var _lblSrcs = currentSources(state.movie) || [];
+      var _lblName = '';
+      for(var _li = 0; _li < _lblSrcs.length; _li++){
+        if(state.curUrl && _lblSrcs[_li] && _lblSrcs[_li].url === state.curUrl){
+          _lblName = _lblSrcs[_li].label;
+          break;
+        }
+      }
+      if(!_lblName && _lblSrcs[state.srcIndex]) _lblName = _lblSrcs[state.srcIndex].label;
+      setSrcLabel(_lblName || '直播主源');
+    }catch(eLbl){ try{ setSrcLabel('直播主源'); }catch(eLbl2){} }
+  }
   setDiag('state','playing');
   /* 1.7.169：真出声了才申请后台音频长时任务（AUDIO_PLAYBACK）。
      只在第一次 playing 时申请一次，之后 play/pause 抖动不重复发 —— 重复申请会报错码。 */
@@ -1352,8 +1367,16 @@ els.video.addEventListener('pause', function(){
     }
   }catch(e){}
 });
-els.video.addEventListener('waiting', function(){ if(state.playStats) state.playStats.buffering++; khShowBuffering('缓冲中…'); });
-els.video.addEventListener('stalled', function(){ khShowBuffering('缓冲中…'); });
+els.video.addEventListener('waiting', function(){
+  /* 1.7.170：右侧已宣判失败（E-XXX/片源不可用）时，残留 waiting 不应再把中央转圈拉起，
+     否则出现“右侧失败面板 + 中间一直转并计时”的矛盾画面；用户点重试会先清空 msg。 */
+  try{ if(els.msg && els.msg.classList.contains('show') && /E-[A-Z]+|片源不可用/.test(String(els.msg.textContent || ''))) return; }catch(eFailVis){}
+  if(state.playStats) state.playStats.buffering++; khShowBuffering('缓冲中…');
+});
+els.video.addEventListener('stalled', function(){
+  try{ if(els.msg && els.msg.classList.contains('show') && /E-[A-Z]+|片源不可用/.test(String(els.msg.textContent || ''))) return; }catch(eFailVis2){}
+  khShowBuffering('缓冲中…');
+});
 els.video.addEventListener('canplay', function(){ khHideBuffering(); });
 els.video.addEventListener('error', function(){
   if(!state.movie) return;
