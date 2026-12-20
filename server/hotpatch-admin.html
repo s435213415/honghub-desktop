@@ -40,15 +40,24 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
 </div>
 
 <h2>已发布补丁</h2>
+<div class="bar" style="margin:6px 0 8px">
+  <select id="fltPlat" onchange="load()" style="background:#12141F;border:1px solid #2A3042;border-radius:8px;color:#E7ECF5;padding:7px 10px;font:13px inherit">
+    <option value="">全部平台</option><option value="windows">windows</option><option value="harmony">harmony</option>
+  </select>
+  <input id="fltVer" oninput="load()" placeholder="按版本 / ID 筛选，如 1.7.160" style="max-width:230px">
+  <label style="font-size:12px;color:#9AA6BD;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fltActive" onchange="load()"> 只看生效中</label>
+</div>
 <div id="list" class="rows"><div class="empty">加载中…</div></div>
 
 <h2>发布新补丁</h2>
 <div class="pv" style="margin:0 0 10px">
   <b>🤖 自动写补丁（不想手写 JS 就用这个）</b>：用大白话描述要修的问题，点生成，代码会自动填进下面「文件内容」，<u>仍需你点「预览影响 → 确认发布」才会真正下发</u>；发布后可随时停用回滚。
   <textarea id="fAsk" rows="2" style="width:100%;margin-top:8px" placeholder="例：客户点下载跳到 workbuddy 登录页，应跳到公网免登录下载页 /get"></textarea>
+  <textarea id="fFollow" rows="1" style="width:100%;margin-top:6px" placeholder="继续改（可选）：在上面生成的代码基础上按这句要求改，例：再加个每 3 秒复查一次"></textarea>
   <div class="bar" style="margin:8px 0 0">
-    <button class="pub" id="btnAsk" onclick="aiDraft()">🤖 自动生成补丁</button>
-    <span class="note" id="askNote">AI 不可用时自动回落到内置模板 / 补丁骨架</span>
+    <button class="pub" id="btnAsk" onclick="aiDraft(false)">🤖 自动生成补丁</button>
+    <button id="btnFollow" onclick="aiDraft(true)">✏️ 按补充要求继续改</button>
+    <span class="note" id="askNote">AI 不可用时自动回落到内置模板 / 补丁骨架；「继续改」只走 AI</span>
   </div>
 </div>
 <div class="form">
@@ -85,19 +94,29 @@ function el(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 var pvSnapshot = '';   /* 预览时的表单快照，发布前比对，防止「预览 A 发 B」 */
 
-/* 1.7.171 自动写补丁：大白话描述 → 服务端 AI/模板生成 JS → 填进「文件内容」框 */
-function aiDraft(){
+/* 1.7.171 自动写补丁：大白话描述 → 服务端 AI/模板生成 JS → 填进「文件内容」框
+   revise=true 为「继续改」：带上当前「文件内容」里的代码 + 补充要求，让 AI 在原代码上改 */
+function aiDraft(revise){
   var p = el('fAsk').value.trim();
-  if(!p){ alert('先用大白话写一下要修什么问题'); el('fAsk').focus(); return; }
-  var btn = el('btnAsk'); btn.disabled = true;
-  el('askNote').textContent = '生成中…（AI 通道可用时可能要十几秒，请稍等）';
+  var follow = (el('fFollow') && el('fFollow').value || '').trim();
+  var prev = el('fBody').value.trim();
+  if(revise){
+    if(!prev){ alert('「文件内容」是空的，「继续改」要先有一段已生成的补丁代码'); return; }
+    if(!follow){ alert('先在「继续改」框里写要改什么'); try{ el('fFollow').focus(); }catch(e){} return; }
+  } else if(!p){
+    alert('先用大白话写一下要修什么问题'); el('fAsk').focus(); return;
+  }
+  var btn = revise ? el('btnFollow') : el('btnAsk'); btn.disabled = true;
+  el('askNote').textContent = revise ? '正在按补充要求改…（AI 可能要十几秒）' : '生成中…（AI 通道可用时可能要十几秒，请稍等）';
   api('/api/hotpatch/ai-draft', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
     problem: p,
     id: el('fId').value.trim(),
     platform: el('fPlat').value.trim(),
     arch: el('fArch').value.trim(),
     minVersion: el('fMinV').value.trim(),
-    maxVersion: el('fMaxV').value.trim()
+    maxVersion: el('fMaxV').value.trim(),
+    prevCode: revise ? prev : '',
+    followUp: revise ? follow : ''
   }) }).then(function(r){ return r.json(); }).then(function(d){
     btn.disabled = false;
     if(!d || !d.ok){ el('askNote').textContent = '生成失败：' + ((d && d.error) || '未知错误'); return; }
@@ -106,8 +125,10 @@ function aiDraft(){
     if(!el('fId').value.trim() && d.suggestId) el('fId').value = d.suggestId;
     if(!el('fVer').value.trim()) el('fVer').value = '1.7.171';
     el('btnPub').disabled = true; pvSnapshot = '';
-    var src = d.source === 'ai' ? ('AI 已生成' + (d.via ? '（通道 ' + d.via + (d.model ? ' / ' + d.model : '') + '）' : ''))
-      : (d.source === 'recipe' ? 'AI 不可用，已按内置模板生成' : 'AI 不可用且无匹配模板，已给补丁骨架（需手动补 TODO）');
+    var viaTxt = d.via ? ('（通道 ' + d.via + (d.model ? ' / ' + d.model : '') + '）') : '';
+    var src = revise ? ('已按补充要求改好' + viaTxt)
+      : (d.source === 'ai' ? ('AI 已生成' + viaTxt)
+      : (d.source === 'recipe' ? 'AI 不可用，已按内置模板生成' : 'AI 不可用且无匹配模板，已给补丁骨架（需手动补 TODO）'));
     el('askNote').textContent = src + ((d.warnings && d.warnings.length) ? ' · ' + d.warnings.join('；') : '') + ' · 下一步：预览影响 → 确认发布';
   }).catch(function(e){ btn.disabled = false; el('askNote').textContent = '生成失败：' + e.message; });
 }
@@ -131,9 +152,21 @@ function load(){
   api('/api/hotpatch/list', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
     var box = el('list');
     if(!d || !d.ok){ box.innerHTML = '<div class="empty">读取失败</div>'; return; }
-    var ps = d.patches || [];
-    el('st').textContent = '共 ' + ps.length + ' 个 · 生效 ' + ps.filter(function(p){ return p.active !== false; }).length + ' 个';
-    if(!ps.length){ box.innerHTML = '<div class="empty">还没发过补丁</div>'; return; }
+    var allPs = d.patches || [];
+    window.__patches = {};
+    allPs.forEach(function(p){ window.__patches[p.id] = p; });
+    var totals = '共 ' + allPs.length + ' 个 · 生效 ' + allPs.filter(function(p){ return p.active !== false; }).length + ' 个';
+    /* 1.7.171 筛选：平台 / 版本或 ID / 只看生效中 */
+    var fp = (el('fltPlat') && el('fltPlat').value || '').trim();
+    var fv = (el('fltVer') && el('fltVer').value || '').trim().toLowerCase();
+    var fa = !!(el('fltActive') && el('fltActive').checked);
+    var ps = allPs;
+    if(fp) ps = ps.filter(function(p){ var t = p.targets || {}; return !t.platform || [].concat(t.platform).join(',').toLowerCase().indexOf(fp) >= 0; });
+    if(fv) ps = ps.filter(function(p){ return String(p.version||'').toLowerCase().indexOf(fv) >= 0 || String(p.id||'').toLowerCase().indexOf(fv) >= 0; });
+    if(fa) ps = ps.filter(function(p){ return p.active !== false; });
+    el('st').textContent = totals + (ps.length !== allPs.length ? (' · 筛选后 ' + ps.length + ' 个') : '');
+    if(!allPs.length){ box.innerHTML = '<div class="empty">还没发过补丁</div>'; return; }
+    if(!ps.length){ box.innerHTML = '<div class="empty">没有符合筛选条件的补丁</div>'; return; }
     box.innerHTML = ps.map(function(p){
       var t = p.targets || {};
       var tt = [];
@@ -145,15 +178,44 @@ function load(){
       if(t.maxAppCode) tt.push('code≤' + t.maxAppCode);
       var sig = p.signed ? (p.sigOk ? '<span class="tag ok">签名有效</span>' : '<span class="tag e">签名异常 ' + esc(p.sigWhy) + '</span>') : '<span class="tag e">未签名·不下发</span>';
       var act = p.active === false ? '<span class="tag w">已停用</span>' : '<span class="tag ok">生效中</span>';
+      var hit = p.hit || {};
+      var hitTxt = hit.hits ? ('已下发 <b style="color:#7EE0A0">' + (hit.devices||0) + '</b> 台 / ' + hit.hits + ' 次 · 最近 ' + esc(String(new Date(hit.lastAt || 0).toISOString()).replace('T',' ').slice(0,16)))
+        : '<span style="color:#8A8FA3">未下发命中（还没有设备拉到过这个补丁）</span>';
       return '<div class="row"><div style="flex:1;min-width:240px">' +
         '<div class="t">' + esc(p.id) + ' <span style="color:#8A8FA3;font-weight:400">v' + esc(p.version) + '</span></div>' +
         '<div class="m">' + sig + act + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
         '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
+        '<div class="m">' + hitTxt + '</div>' +
         '</div>' +
+        '<button onclick="loadIntoForm(\'' + esc(p.id) + '\')">✏️ 载入编辑</button>' +
         (p.active !== false ? '<button class="dan" onclick="off(\'' + esc(p.id) + '\')">停用</button>' : '<button class="dan" onclick="delPatch(\'' + esc(p.id) + '\')">🗑 清除</button>') +
         '</div>';
     }).join('');
   }).catch(function(){ el('list').innerHTML = '<div class="empty">读取失败（中枢连不上）</div>'; });
+}
+
+/* 1.7.171 载入编辑 / 复制重发：把已发布补丁的字段与文件内容填回表单（改 ID 即复制成新补丁，同 ID 覆盖重发） */
+function loadIntoForm(id){
+  var p = (window.__patches || {})[id];
+  if(!p){ alert('找不到这条补丁，先刷新列表'); return; }
+  var t = p.targets || {};
+  el('fId').value = p.id || '';
+  el('fVer').value = p.version || '';
+  el('fPlat').value = t.platform ? [].concat(t.platform).join(',') : '';
+  el('fArch').value = t.arch ? [].concat(t.arch).join(',') : '';
+  el('fMinV').value = t.minVersion || '';
+  el('fMaxV').value = t.maxVersion || '';
+  el('fNote').value = p.note || '';
+  var f0 = (p.files || [])[0] || {};
+  el('fPath').value = f0.path || 'fix.js';
+  pvSnapshot = ''; el('btnPub').disabled = true; el('pv').innerHTML = '';
+  el('pvNote').textContent = '已载入 ' + id + '，改动后先「预览影响」→「确认发布」';
+  el('askNote').textContent = '已载入 ' + id + ' 的字段；改 ID 即复制为一版新补丁，同 ID 发布会覆盖旧补丁';
+  if(!f0.path){ return; }
+  api('/hotpatch/' + encodeURIComponent(p.id) + '/' + encodeURIComponent(f0.path), { cache:'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function(txt){ el('fBody').value = txt; })
+    .catch(function(e){ el('askNote').textContent = '字段已载入，但补丁文件读取失败：' + e.message; });
 }
 
 function preview(){
@@ -213,7 +275,7 @@ function delPatch(id){
 
 /* 1.7.171 清空表单：把自动写补丁的描述、补丁字段、文件内容、预览状态全部复位 */
 function clearForm(){
-  ['fAsk','fId','fVer','fPlat','fArch','fMinV','fMaxV','fNote','fBody'].forEach(function(k){ var e = el(k); if(e) e.value = ''; });
+  ['fAsk','fFollow','fId','fVer','fPlat','fArch','fMinV','fMaxV','fNote','fBody'].forEach(function(k){ var e = el(k); if(e) e.value = ''; });
   el('fPath').value = 'fix.js';
   pvSnapshot = ''; el('btnPub').disabled = true;
   el('pv').innerHTML = '';

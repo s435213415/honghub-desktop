@@ -489,6 +489,7 @@ const MANIFEST_FILE = path.join(__dirname, 'manifest.json');
 function purgeDevices(opts) {
   opts = opts || {};
   const all = opts.all === true;
+  const testOnly = opts.test === true;
   const days = Number(opts.days) > 0 ? Number(opts.days) : 0;
   const idSet = new Set((Array.isArray(opts.ids) ? opts.ids : []).map((x) => String(x || '').trim()).filter(Boolean));
   const now = Date.now();
@@ -505,13 +506,15 @@ function purgeDevices(opts) {
     const at = Number(x.receivedAt) || 0; if (!lastAt[id] || at > lastAt[id]) lastAt[id] = at;
   }
   if (!idSet.size) {
+    const TEST_RE = /^(verify-|baseline-|harmony-pc$|unknown-unknown-|dev-|selftest|tmp-|test-|ua-auto)/i;
     for (const id of Object.keys(lastAt)) {
       if (all) { idSet.add(id); continue; }
+      if (testOnly) { if (TEST_RE.test(id)) idSet.add(id); continue; }
       if (days > 0 && now - (lastAt[id] || 0) > days * 86400000) idSet.add(id);
     }
   }
   if (!idSet.size) {
-    return { ok: false, error: all ? '台账里没有设备' : (days > 0 ? ('没有 ' + days + ' 天未上报的设备') : '没有要清除的设备') };
+    return { ok: false, error: all ? '台账里没有设备' : (testOnly ? '没有测试/内测设备可清' : (days > 0 ? ('没有 ' + days + ' 天未上报的设备') : '没有要清除的设备')) };
   }
   const ids = [...idSet];
   /* 1) 内存 reports */
@@ -554,6 +557,33 @@ function purgeDevices(opts) {
   /* 5) 重算设备优化快照，让 /api/devices 立即反映 */
   try { deviceOptimizer.run(); } catch (e) {}
   return { ok: true, cleared: ids.length, removedReports: removedReports, removedLedger: removedLedger, ids: ids.slice(0, 20) };
+}
+
+/* 1.7.171 设备台账自动归档：超过 N 天（默认 30）没上报的设备的台账行挪进 devices-archive.jsonl，
+   不做硬删（留档可追溯）；服务启动后 + 每 6 小时自动跑一次，台账不再无限膨胀。 */
+function archiveStaleDevices(days) {
+  const keepDays = Number(days) > 0 ? Number(days) : 30;
+  const now = Date.now();
+  const p = path.join(DATA_DIR, 'devices.jsonl');
+  let lines = [];
+  try { lines = fs.readFileSync(p, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) { return { ok: true, archived: 0, remaining: 0 }; }
+  const lastAt = {};
+  for (const l of lines) { try { const r = JSON.parse(l); const id = String(r.deviceId || r.id || ''); if (!id) continue; const at = Number(r.at) || 0; if (!lastAt[id] || at > lastAt[id]) lastAt[id] = at; } catch (e) {} }
+  const stale = new Set();
+  for (const id of Object.keys(lastAt)) { if (now - (lastAt[id] || 0) > keepDays * 86400000) stale.add(id); }
+  if (!stale.size) return { ok: true, archived: 0, remaining: Object.keys(lastAt).length };
+  const keep = [], arch = [];
+  for (const l of lines) {
+    let id = '';
+    try { const r = JSON.parse(l); id = String(r.deviceId || r.id || ''); } catch (e) {}
+    if (id && stale.has(id)) arch.push(l); else keep.push(l);
+  }
+  try {
+    fs.appendFileSync(path.join(DATA_DIR, 'devices-archive.jsonl'), arch.join('\n') + '\n', 'utf8');
+    fs.writeFileSync(p, keep.join('\n') + (keep.length ? '\n' : ''), 'utf8');
+  } catch (e) { return { ok: false, error: String((e && e.message) || e), archived: 0 }; }
+  try { deviceOptimizer.run(); } catch (e) {}
+  return { ok: true, archivedDevices: stale.size, archivedLines: arch.length, remainingDevices: Object.keys(lastAt).length - stale.size };
 }
 const FEATURES_FILE = path.join(__dirname, '..', 'features', 'manifest.json');
 const PRESETS_FILE = path.join(__dirname, '..', 'features', 'presets.json');
@@ -1955,7 +1985,7 @@ const BOARD = [
   /* 1.7.163：按设备查看 —— 客户说「我这台卡/崩」时，选设备就能看到它的硬件、编解码能力、是否进过安全模式。 */
   '<h2>🖥️ 按设备查看（硬件 · 编解码 · 安全模式）</h2>',
   '<div class="bar"><input id="devQ" oninput="load()" placeholder="搜设备ID / 客户名 / 版本 / 型号 / 系统" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:320px"><select id="devSel" onchange="load()" style="padding:8px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:520px"><option value="">全部设备</option></select>',
-  '<button onclick="load()">⟳ 刷新</button><button class="fix" onclick="devPurge(7)">🧹 清除 7 天未上报</button><button class="fix" onclick="devPurge(30)">清除 30 天未上报</button><button class="fix" onclick="devClearAll()">🗑 清空全部设备</button><span class="note" id="devInfo"></span></div>',
+  '<button onclick="load()">⟳ 刷新</button><button class="fix" onclick="devPurge(7)">🧹 清除 7 天未上报</button><button class="fix" onclick="devPurge(30)">清除 30 天未上报</button><button class="fix" onclick="devPurgeTest()">🧪 清除测试设备</button><button onclick="devArchive()">📦 归档 30 天未上报</button><button onclick="devToggleAll()">显示全部 / 收起</button><button class="fix" onclick="devClearAll()">🗑 清空全部设备</button><span class="note" id="devInfo"></span></div>',
   '<div class="row" id="devList"></div>',
   '<h2>最近上报</h2><div class="row" id="list"></div>',
   '<h2>问题明细</h2><div class="row" id="detail"></div>',
@@ -2027,7 +2057,7 @@ const BOARD = [
   'function setAccessToken(){var cur="";try{cur=localStorage.getItem("khAccessToken")||""}catch(e){}fetch("/api/dev/access-token",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(d){var tok=(d&&d.token)||"";if(tok){try{if(navigator.clipboard)navigator.clipboard.writeText(tok)}catch(e){}}var v=prompt("中枢访问口令（本机已自动填入并复制；局域网/深开鸿设备填这一串）：\\n"+tok+"\\n\\n留空=清空口令。如需换新口令，点「确定」后到 /api/dev/access-token 重置或联系开发端。",cur||tok);if(v===null)return;try{localStorage.setItem("khAccessToken",v)}catch(e){}location.reload();}).catch(function(){var v=prompt("填写中枢访问口令（未开启口令时留空即可）：",cur);if(v===null)return;try{localStorage.setItem("khAccessToken",v)}catch(e){}location.reload();});}',
   'function featVerLoad(){fetch("/api/features",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){var e=document.getElementById("featVer");if(e&&d.version)e.textContent="功能 v"+(d.version.versionName||"-")+" · "+d.version.count+" 项 · "+(d.version.inSync?"已随发版同步":"清单有改动，待发版");}).catch(function(){})}',
   'setTimeout(featVerLoad,400);',
-  'function hpLoad(){var el=document.getElementById("hpList");if(!el)return;fetch("/api/hotpatch/list",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){if(!d||!d.ok){el.innerHTML="<div class=empty>读取失败</div>";return;}var ps=d.patches||[];var st=document.getElementById("hpState");if(st)st.textContent="共 "+ps.length+" 个 · 生效 "+ps.filter(function(p){return p.active!==false}).length+" 个";if(!ps.length){el.innerHTML="<div class=empty>还没发过补丁</div>";return;}el.innerHTML=ps.map(function(p){var act=p.active===false?"<span style=\"color:#F5C542\">已停用</span>":"<span style=\"color:#7EE0A0\">生效中</span>";var btn=p.active!==false?"<button class=\"fix\" onclick=\"hpOff(\'"+p.id+"\')\">停用</button>":"<button onclick=\"hpDel(\'"+p.id+"\')\">🗑 清除</button>";return "<div class=\"row\" style=\"margin-bottom:8px\"><div style=\"flex:1;min-width:200px\"><b>"+esc(p.id)+"</b> <span style=\"color:#8A8FA3\">v"+esc(p.version||"")+"</span> · "+act+(p.note?" · "+esc(p.note):"")+"</div>"+btn+"</div>"}).join("");}).catch(function(){el.innerHTML="<div class=empty>读取失败</div>"})}',
+  'function hpLoad(){var el=document.getElementById("hpList");if(!el)return;fetch("/api/hotpatch/list",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){if(!d||!d.ok){el.innerHTML="<div class=empty>读取失败</div>";return;}var ps=d.patches||[];var st=document.getElementById("hpState");if(st)st.textContent="共 "+ps.length+" 个 · 生效 "+ps.filter(function(p){return p.active!==false}).length+" 个";if(!ps.length){el.innerHTML="<div class=empty>还没发过补丁</div>";return;}el.innerHTML=ps.map(function(p){var act=p.active===false?"<span style=\\"color:#F5C542\\">已停用</span>":"<span style=\\"color:#7EE0A0\\">生效中</span>";var btn=p.active!==false?"<button class=\\"fix\\" onclick=\\"hpOff(\'"+p.id+"\')\\">停用</button>":"<button onclick=\\"hpDel(\'"+p.id+"\')\\">🗑 清除</button>";return "<div class=\\"row\\" style=\\"margin-bottom:8px\\"><div style=\\"flex:1;min-width:200px\\"><b>"+esc(p.id)+"</b> <span style=\\"color:#8A8FA3\\">v"+esc(p.version||"")+"</span> · "+act+(p.hit&&p.hit.hits?(" · 已下发 "+p.hit.devices+" 台"):"")+(p.note?" · "+esc(p.note):"")+"</div>"+btn+"</div>"}).join("");}).catch(function(){el.innerHTML="<div class=empty>读取失败</div>"})}',
   'function hpOff(id){if(!confirm("停用 "+id+"？停用后客户端不再下发，已应用的机器下次启动回退到包内原版。"))return;fetch("/api/hotpatch/deactivate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id})}).then(function(r){return r.json()}).then(function(d){if(!d.ok)alert("停用失败："+(d.error||""));hpLoad();})}',
   'function hpDel(id){if(!confirm("清除补丁 "+id+"？这条记录和补丁文件都会删掉，不可恢复。"))return;fetch("/api/hotpatch/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:id})}).then(function(r){return r.json()}).then(function(d){if(!d.ok)alert("清除失败："+(d.error||""));hpLoad();})}',
   'setTimeout(hpLoad,1000);',
@@ -2075,8 +2105,11 @@ const BOARD = [
   /* 1.7.170 设备离线判定：7 天没上报标「可能流失」，30 天标「已失联」 */
   'function offTag(x){var t=Number(x&&x.lastAt)||0;if(!t)return "";var d=(Date.now()-t)/86400000;if(d>=30)return "<span style=\\"color:#8A8FA3\\"> · 已失联 "+Math.floor(d)+" 天</span>";if(d>=7)return "<span style=\\"color:#F5C542\\"> · "+Math.floor(d)+" 天未上报</span>";return "";}',
   /* 1.7.171 设备清除：单台清除 / 按未上报天数清理 / 清空全部（运维看板「按设备查看」） */
-  'function devDelBtn(id){var s=String(id||"").replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]});return "<div style=\\"margin-top:6px\\"><button class=\\"fix\\" data-did=\\""+s+"\\" onclick=\\"devDel(this.getAttribute(\'data-did\'))\\">🗑 清除这台设备</button></div>";}',
-  'function devDel(id){if(!confirm("清除设备 "+id+"？\\n它的上报记录会从台账和列表里一起删掉，之后它再上报才会重新出现。"))return;fetch("/api/devices/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceId:id})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert("清除失败："+(d.error||""));return;}load();}).catch(function(e){alert("清除失败："+e.message)})}',
+  'function devDelBtn(id,aliases){var all=[id].concat(Array.isArray(aliases)?aliases:[]);var s=String(all.join(",")).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]});var n=all.length;return "<div style=\\"margin-top:6px\\"><button class=\\"fix\\" data-dids=\\""+s+"\\" onclick=\\"devDel(this.getAttribute(\'data-dids\'))\\">🗑 清除这台设备"+(n>1?("（连同同机旧 ID 共 "+n+" 个）"):"")+"</button></div>";}',
+  'function devDel(idsStr){var ids=String(idsStr||"").split(",").filter(Boolean);if(!ids.length)return;if(!confirm("清除设备 "+ids[0]+(ids.length>1?(" 及同机旧 ID 共 "+ids.length+" 个"):"")+"？\\n它的上报记录会从台账和列表里一起删掉，之后它再上报才会重新出现。"))return;fetch("/api/devices/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deviceIds:ids})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert("清除失败："+(d.error||""));return;}load();}).catch(function(e){alert("清除失败："+e.message)})}',
+  'function devPurgeTest(){if(!confirm("清除测试/内测设备（verify-* / baseline-* / dev-* 等）？\\n它们的上报记录和台账都会删掉。"))return;fetch("/api/devices/purge",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({test:true})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert(d.error||"没有测试设备可清");return;}alert("已清除 "+d.cleared+" 台测试设备");load();}).catch(function(e){alert("清除失败："+e.message)})}',
+  'function devArchive(){if(!confirm("把 30 天未上报的设备归档到 devices-archive.jsonl？\\n（留档可查，不再占设备列表）"))return;fetch("/api/devices/archive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({days:30})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert("归档失败："+(d.error||""));return;}alert("已归档 "+(d.archivedDevices||0)+" 台设备（剩余 "+d.remainingDevices+" 台）");load();}).catch(function(e){alert("归档失败："+e.message)})}',
+  'function devToggleAll(){window.__devAll=!window.__devAll;load();}',
   'function devPurge(n){if(!confirm("清除 "+n+" 天未上报的设备？\\n这些设备的上报记录和台账都会删掉，之后它们再上报会重新出现。"))return;fetch("/api/devices/purge",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({days:n})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert(d.error||"没有可清除的设备");return;}alert("已清除 "+d.cleared+" 台设备");load();}).catch(function(e){alert("清除失败："+e.message)})}',
   'function devClearAll(){if(!confirm("清空全部设备？\\n所有设备的上报记录和台账都会被删掉（不可恢复），确定继续？"))return;fetch("/api/devices/purge",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({all:true})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert("清空失败："+(d.error||""));return;}alert("已清空 "+d.cleared+" 台设备");load();}).catch(function(e){alert("清空失败："+e.message)})}',
   'function load(){loadNotes();var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
@@ -2084,8 +2117,8 @@ const BOARD = [
   'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=topHtml(s);',
   'var dvs=d.devices||[];var _q=((document.getElementById("devQ")||{}).value||"").trim().toLowerCase();if(_q){dvs=dvs.filter(function(x){var hw=x.hw||{};return [x.deviceId,x.version,noteOf(x.deviceId),hw.model,hw.platform,x.device||""].join(" ").toLowerCase().indexOf(_q)>=0;});}if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+zhVer(x.version)):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
-  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+noteTag(x.deviceId)+"<span class=\\"dc\\" data-id=\\""+esc(x.deviceId||"")+"\\" style=\\"cursor:pointer\\" title=\\"点击设置客户名\\">"+esc(x.deviceId||"?")+"</span>"+(x.safeMode?" ⚠ 进过安全模式":"")+offTag(x)+"</div><div class=m>"+esc(zhDev(x))+" · v"+esc(zhVer(x.version||"-"))+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+(hw.model?(" · 型号 "+esc(zhModel(hw.model))):"")+"</div><div class=m>编解码 "+esc(zhCodec(cd))+" · 最近 "+tm(x.lastAt)+"</div>"+devDelBtn(x.deviceId)+"</div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
-  'var di=document.getElementById("devInfo");if(di)di.textContent=dv?("已筛选 "+dv+" · "+d.reports.length+" 条"):("共 "+dvs.length+" 台设备 / "+d.total+" 条上报");',
+  'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,window.__devAll?9999:24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+noteTag(x.deviceId)+"<span class=\\"dc\\" data-id=\\""+esc(x.deviceId||"")+"\\" style=\\"cursor:pointer\\" title=\\"点击设置客户名\\">"+esc(x.deviceId||"?")+"</span>"+(x.safeMode?" ⚠ 进过安全模式":"")+((x.aliases&&x.aliases.length)?(" <span style=\\"color:#8A8FA3\\">· 同机多ID ×"+x.aliases.length+"</span>"):"")+offTag(x)+"</div><div class=m>"+esc(zhDev(x))+" · v"+esc(zhVer(x.version||"-"))+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+(hw.model?(" · 型号 "+esc(zhModel(hw.model))):"")+"</div><div class=m>编解码 "+esc(zhCodec(cd))+" · 最近 "+tm(x.lastAt)+"</div>"+devDelBtn(x.deviceId,x.aliases)+"</div>";}).join("")||"<div class=empty>还没有设备上报</div>";',
+  'var di=document.getElementById("devInfo");if(di)di.textContent=dv?("已筛选 "+dv+" · "+d.reports.length+" 条"):("共 "+dvs.length+" 台设备 / "+d.total+" 条上报"+((!window.__devAll&&dvs.length>24)?("（只显示前 24 台，点「显示全部 / 收起」看全部）"):""));',
   'var rs=d.reports||[];document.getElementById("list").innerHTML=rs.slice(0,20).map(r=>"<div class=item><div class=t>"+esc(zhVer(r.version))+" · "+noteTag(r.deviceId)+esc(r.deviceId)+(r.safeMode?" · ⚠安全模式":"")+(r.edition?" · "+esc(r.edition)+(r.customer?"/"+esc(r.customer):""):"")+"</div><div class=m>"+esc(zhDev(r))+"</div><div class=m>"+((r.hw&&r.hw.cores)?(r.hw.cores+" 核 · "+(r.hw.memGB||"?")+"GB · "+esc(r.hw.screen||"")+" · "):"")+tm(r.receivedAt)+" · "+r.issues.length+" 条 · 源清单 v"+(r.summary.manifest||0)+"</div></div>").join("")||"<div class=empty>还没有收到上报</div>";',
   'var all=[];rs.forEach(r=>r.issues.forEach(i=>all.push({i:i,d:r})));',
   // 1.7.126：问题明细按「类型 + 错误码」合并，2 小时内为主区、更早折叠，避免同一条 401 重复成几十张卡
@@ -2210,7 +2243,7 @@ const BOARD = [
   'function resRun(){var b=document.getElementById("resState");if(b)b.textContent="正在探测全部频道与平台（自动建单 + 自动换源 + 自动复检）…";fetch("/api/catalog/run",{method:"POST",cache:"no-store"}).then(function(r){return r.json()}).then(function(d){var s=(d&&d.cycle)||{};if(b)b.textContent=d.ok?("✅ 本轮巡检完成：可用 "+((s.totals||{}).ok||0)+"/"+((s.totals||{}).items||0)+" · 自动修复 "+(((s.issues||{}).autoFixedThisRun)||0)+" 项 · 待处理 "+(((s.issues||{}).open)||0)):("❌ "+(d.error||"巡检失败"));resLoad();}).catch(function(e){if(b)b.textContent="巡检失败："+(e&&e.message||e);})}',
   'function resAdd(){var url=prompt("要接入的第三方网址（http/https，一行一个可批量）：","");if(!url)return;var cat=prompt("归类（例如 第三方站点 / 日韩平台 / 欧美平台，留空=第三方站点）：","第三方站点");fetch("/api/sites",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:url,cat:cat||"第三方站点"})}).then(function(r){return r.json()}).then(function(d){var st=document.getElementById("resState");if(st)st.textContent=d.ok?("✅ 已接入 "+d.added+" 个（跳过 "+d.skipped+"）· 平台总数 "+d.totalSites+" · 清单 v"+d.manifestVersion):("❌ "+(d.error||"接入失败"));setTimeout(function(){fetch("/api/catalog/run",{method:"POST",cache:"no-store"}).then(resLoad).catch(resLoad);},600);}).catch(function(e){var st=document.getElementById("resState");if(st)st.textContent="接入失败："+(e&&e.message||e);})}',
   'setTimeout(resLoad,1200);setInterval(resLoad,60000);',
-  'var featEditingId=null;load();autoLoad();featLoad();govLoad();loopLoad();opsLoad();aiLamp();setInterval(load,60000);setInterval(autoLoad,60000);setInterval(featLoad,60000);setInterval(govLoad,60000);setInterval(loopLoad,60000);setInterval(opsLoad,60000);setInterval(aiLamp,120000);',
+  'var featEditingId=null;load();setTimeout(autoLoad,150);setTimeout(featLoad,300);setTimeout(govLoad,450);setTimeout(loopLoad,600);setTimeout(opsLoad,750);setTimeout(aiLamp,900);function kt(fn,ms){return setInterval(function(){if(document.hidden)return;fn();},ms);}kt(load,60000);kt(autoLoad,60000);kt(featLoad,60000);kt(govLoad,60000);kt(loopLoad,60000);kt(opsLoad,60000);kt(aiLamp,120000);',
   '</script></body></html>'
 ].join('\n').replace(/鸿汇影/g, PRODUCT_NAME);
 
@@ -2547,13 +2580,27 @@ function handleRequest(req, res) {
       let r;
       try {
         if (u.pathname === '/api/devices/remove') {
-          const id = String(b.deviceId || '').trim();
-          if (!id) { send(res, 400, { ok: false, error: '缺 deviceId' }); return; }
-          r = purgeDevices({ ids: [id] });
+          let ids = Array.isArray(b.deviceIds) ? b.deviceIds : [];
+          if (b.deviceId) ids = ids.concat([b.deviceId]);
+          ids = ids.map((x) => String(x || '').trim()).filter(Boolean);
+          if (!ids.length) { send(res, 400, { ok: false, error: '缺 deviceId' }); return; }
+          r = purgeDevices({ ids: ids });
         } else {
-          r = purgeDevices({ days: Number(b.days) || 0, all: b.all === true, ids: Array.isArray(b.ids) ? b.ids : [] });
+          r = purgeDevices({ days: Number(b.days) || 0, all: b.all === true, test: b.test === true, ids: Array.isArray(b.ids) ? b.ids : [] });
         }
       } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r && r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  /* 1.7.171 手动触发设备台账归档（days 默认 30 天）；平时服务每 6 小时自动跑 */
+  if (u.pathname === '/api/devices/archive' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {};
+      try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      let r;
+      try { r = archiveStaleDevices(Number(b.days) || 30); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
       send(res, r && r.ok ? 200 : 400, r);
     });
     return;
@@ -3120,6 +3167,8 @@ function handleRequest(req, res) {
     };
     let data;
     try { data = hotpatch.check(fp); } catch (e) { data = { ok: false, error: String((e && e.message) || e), patch: null }; }
+    /* 1.7.171 下发命中统计：哪台设备拿到了哪个补丁，看板显示「已下发 N 台 / M 次」 */
+    try { if (data && data.patch && data.patch.id) hotpatch.recordHit(data.patch.id, fp); } catch (e) {}
     /* 1.7.161：独立客户包自带的中枢没有补丁库（server/data/hotpatch 不随客户包分发），
        以前客户模式下这里恒返回 patch:null —— 热补丁根本到不了客户机。现在本地无匹配时，
        带同样的指纹向发行源（public-endpoint.json 的 baseUrl）问一次；补丁仍由客户端内置公钥验签，
@@ -5508,7 +5557,29 @@ function handleRequest(req, res) {
         }
       }
     }
-    const devices = [...byDev.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, 120);
+    /* 1.7.171 同机归并：同一台机器重装/换版本会留下多个 deviceId；按硬件签名（型号|核数|内存|屏幕|系统家族）
+       把同签名的旧 ID 归到最新那台名下（aliases），页面显示「同机多 ID ×N」，清除时一把清掉。 */
+    const hwKeyOf = function (d) {
+      const h = d.hw || {};
+      const sig = [h.model || '', h.cores || '', h.memGB || '', h.screen || ''].join('|');
+      if (sig === '|||') return '';
+      const fam = /harmony|kaihong|openharmony/i.test(String(d.device || '')) ? 'k' : 'w';
+      /* 带客户备注的设备不跨备注归并：两台同型号电脑如果分别起了不同的客户名，就是两家人，不能合成一台 */
+      const note = String(notesMap[d.deviceId] || '');
+      return fam + ':' + sig + (note ? '|n:' + note : '');
+    };
+    const allDevs = [...byDev.values()].sort((a, b) => b.lastAt - a.lastAt);
+    let notesMap = {};
+    try { notesMap = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'device-notes.json'), 'utf8')) || {}; } catch (e) {}
+    const grp = {};
+    for (const d of allDevs) {
+      d.aliases = [];
+      const k = hwKeyOf(d);
+      if (!k) continue;
+      if (!grp[k]) grp[k] = d; else { grp[k].aliases.push(d.deviceId); d.aliasOf = grp[k].deviceId; }
+    }
+    /* 被归并的旧 ID 不单独占一行，挂在主 ID 的 aliases 里 */
+    const devices = allDevs.filter((d) => !d.aliasOf).slice(0, 120);
     send(res, 200, { ok: true, stats: stats(), total: reports.length, filtered: list.length, devices, reports: list.slice(-limit).reverse() });
     return;
   }
@@ -6353,6 +6424,13 @@ server.listen(PORT, HOST, () => {
       const afIv = setInterval(runAutoFollow, afMs || 6 * 60 * 60 * 1000); if (afIv.unref) afIv.unref();
     }
   } catch (e) { console.warn('[HongHub-Desktop] 自动补新集启动跳过：' + ((e && e.message) || e)); }
+  /* 1.7.171 设备台账自动归档：启动 1 分钟后 + 每 6 小时，把 30 天未上报的设备挪进 devices-archive.jsonl（留档不硬删） */
+  try {
+    const devArchFirst = setTimeout(function () { try { const r = archiveStaleDevices(30); if (r && r.archivedDevices) console.log('[HongHub] 设备台账自动归档 ' + r.archivedDevices + ' 台'); } catch (e) {} }, 60000);
+    if (devArchFirst.unref) devArchFirst.unref();
+    const devArchIv = setInterval(function () { try { archiveStaleDevices(30); } catch (e) {} }, 6 * 60 * 60 * 1000);
+    if (devArchIv.unref) devArchIv.unref();
+  } catch (e) {}
   /* 1.7.158 片库增量刷新：滚动回捞全库新集（KH_VOD_REFRESH_MS=0 关闭；默认 30 分钟一批 120 部） */
   try {
     const vr = require('./vod-refresh');
@@ -6385,4 +6463,5 @@ server.listen(PORT, HOST, () => {
     if (BUGFIX_TICK_MS > 0) setTimeout(autoBugfixTick, BUGFIX_TICK_MS);
   }, 20000);   // 避开打包期自检临时中枢的生命周期，避免构建中途写文件
 });
+
 

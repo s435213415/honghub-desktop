@@ -145,22 +145,37 @@ function systemPrompt() {
 }
 
 function userPrompt(b) {
-  const lines = ['问题描述：' + String(b.problem || '').trim()];
+  const prev = String(b.prevCode || '').trim();
+  const follow = String(b.followUp || '').trim();
+  const lines = [];
+  if (prev && follow) {
+    lines.push('已有热补丁代码（在它基础上按补充要求修改，不要推倒重来）：');
+    lines.push(prev.slice(0, 12000));
+    lines.push('');
+    lines.push('补充要求：' + follow);
+    if (String(b.problem || '').trim()) lines.push('（原问题描述：' + String(b.problem).trim() + '）');
+  } else {
+    lines.push('问题描述：' + String(b.problem || '').trim());
+  }
   if (b.platform) lines.push('目标平台：' + String(b.platform).trim());
   if (b.arch) lines.push('目标架构：' + String(b.arch).trim());
   if (b.minVersion || b.maxVersion) lines.push('目标版本范围：' + (b.minVersion || '不限') + ' ~ ' + (b.maxVersion || '不限'));
   lines.push('');
-  lines.push('请直接输出这段热补丁 JS 代码。');
+  lines.push(prev && follow ? '请直接输出修改后的完整热补丁 JS 代码。' : '请直接输出这段热补丁 JS 代码。');
   return lines.join('\n');
 }
 
 /**
- * 自动写补丁
- * body: { problem, id?, platform?, arch?, minVersion?, maxVersion? }
+ * 自动写补丁 / 继续改
+ * body: { problem, id?, platform?, arch?, minVersion?, maxVersion?, prevCode?, followUp? }
+ *   - prevCode + followUp：在已有补丁代码上按补充要求修改（多轮「继续改」），只走 AI，不回落模板
  */
 async function aiDraft(body) {
   const b = body && typeof body === 'object' ? body : {};
-  const problem = String(b.problem || '').trim();
+  const prevCode = String(b.prevCode || '').trim();
+  const followUp = String(b.followUp || '').trim();
+  const revise = !!(prevCode && followUp);
+  const problem = String(b.problem || '').trim() || (revise ? ('补充修改：' + followUp).slice(0, 200) : '');
   if (!problem) return { ok: false, error: '先用大白话写一下要修什么问题' };
   const suggestId = String(b.id || '').trim() || ('auto-' + nowStamp());
   const warnings = [];
@@ -169,7 +184,8 @@ async function aiDraft(body) {
   let aiWhy = '';
   if (aiAdvisor.isConfigured && aiStore.isConfigured()) {
     try {
-      const timeoutMs = Math.max(5000, Math.min(30000, Number(process.env.KH_HOTPATCH_AI_WAIT_MS) || 30000));
+      /* 7b 代码模型在 4GB 显存的本机约 7~10 token/秒，写一个补丁 40~120 秒；默认等 150 秒，可用 KH_HOTPATCH_AI_WAIT_MS 调 */
+      const timeoutMs = Math.max(5000, Math.min(240000, Number(process.env.KH_HOTPATCH_AI_WAIT_MS) || 150000));
       const chatP = aiAdvisor.chat([
         { role: 'system', content: systemPrompt() },
         { role: 'user', content: userPrompt(b) }
@@ -221,6 +237,9 @@ async function aiDraft(body) {
   } else {
     aiWhy = 'AI 通道未配置';
   }
+
+  /* 「继续改」模式：只走 AI，失败就如实返回，不回落模板/骨架（原代码保留不动） */
+  if (revise) return { ok: false, error: aiWhy + '（「继续改」需要 AI 通道，原代码未改动）' };
 
   /* 2) 内置模板兜底 */
   for (const rc of RECIPES) {

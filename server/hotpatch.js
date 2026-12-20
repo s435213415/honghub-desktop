@@ -13,6 +13,47 @@ const crypto = require('crypto');
 
 const DIR = path.join(__dirname, 'data', 'hotpatch');
 const FILE = path.join(DIR, 'patches.json');
+const STATS = path.join(DIR, 'stats.jsonl');   // 1.7.171 下发命中记录：每台设备拿到哪个补丁，一行一条
+
+/* 1.7.171 下发命中统计：/api/hotpatch/check 命中某补丁时记一行（只记补丁 id + 设备指纹，不记内容）。
+   看板据此显示「已下发 N 台 / M 次」，判断灰度要不要放大或撤掉。写盘失败不影响下发。 */
+function recordHit(id, fp) {
+  try {
+    id = safeId(id); if (!id) return;
+    fs.mkdirSync(DIR, { recursive: true });
+    const line = JSON.stringify({
+      at: Date.now(), id: id,
+      deviceId: String((fp && fp.deviceId) || '').slice(0, 64),
+      version: String((fp && fp.version) || '').slice(0, 24),
+      platform: String((fp && fp.platform) || '').slice(0, 16)
+    });
+    fs.appendFileSync(STATS, line + '\n', 'utf8');
+    /* 文件肥了就留最近 10000 行 */
+    try {
+      const st = fs.statSync(STATS);
+      if (st.size > 1500000) {
+        const lines = fs.readFileSync(STATS, 'utf8').split(/\r?\n/).filter(Boolean).slice(-10000);
+        fs.writeFileSync(STATS, lines.join('\n') + '\n', 'utf8');
+      }
+    } catch (e) {}
+  } catch (e) {}
+}
+function hitStats() {
+  const out = {};
+  let lines = [];
+  try { lines = fs.readFileSync(STATS, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) { return out; }
+  for (const l of lines.slice(-20000)) {
+    try {
+      const r = JSON.parse(l); if (!r || !r.id) continue;
+      const o = out[r.id] || (out[r.id] = { hits: 0, devSet: {}, lastAt: 0 });
+      o.hits += 1; o.lastAt = Math.max(o.lastAt, Number(r.at) || 0);
+      o.devSet[String(r.deviceId || '?')] = 1;
+    } catch (e) {}
+  }
+  const res = {};
+  for (const k of Object.keys(out)) res[k] = { hits: out[k].hits, devices: Object.keys(out[k].devSet).length, lastAt: out[k].lastAt };
+  return res;
+}
 
 /* 1.7.160 签名：补丁在客户端是 new Function 执行，等于远程代码执行。
    只校验 SHA-256 只能证明「文件没传坏」，不能证明「是我们发的」。
@@ -159,13 +200,15 @@ function publish(body) {
 }
 
 function list() {
+  const hs = hitStats();
   return {
     ok: true,
     patches: load().patches.map((p) => {
       const v = verifyItem(p);
       return Object.assign({}, p, {
         urlBase: '/hotpatch/' + p.id + '/',
-        signed: !!p.sig, sigOk: v.ok, sigWhy: v.ok ? '' : v.reason
+        signed: !!p.sig, sigOk: v.ok, sigWhy: v.ok ? '' : v.reason,
+        hit: hs[p.id] || { hits: 0, devices: 0, lastAt: 0 }
       });
     })
   };
@@ -328,4 +371,4 @@ function rollback(id) {
   };
 }
 
-module.exports = { publish, list, deactivate, remove, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };
+module.exports = { publish, list, deactivate, remove, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, recordHit, hitStats, privPath, pubPath, DIR, FILE };
