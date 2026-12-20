@@ -172,7 +172,7 @@ async function main() {
       return finalize(result);
     }
     result.links = {
-      downloadPage: base + '/',
+      downloadPage: base + '/get',
       manifest: base + '/remote-manifest.json',
       setup: base + '/honghub/v' + v + '/desktop-setup.exe',
       hap: base + '/honghub/v' + v + '/HongHubMovie.hap'

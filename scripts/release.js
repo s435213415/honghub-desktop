@@ -79,6 +79,17 @@ latest.downloadUrl = '/download/desktop-setup.exe';
 latest.hapUrl = '/download/honghub-harmony.hap';
 latest.notes = NOTES;
 latest.hapAutoInstall = false;           // 真实能力：需用户在安装器中确认
+/* 1.7.171：下载页口径统一 —— 旧值写死成 WorkBuddy 空间文档（要微信登录），客户点客户端里的「下载」直接跳登录页。
+   每次发版按 public-endpoint.json 的 baseUrl 强制回写为客户下载页 /get（免登录），旧值再也带不回来。 */
+try {
+  const ep = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'public-endpoint.json'), 'utf8')) || {};
+  const b = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(b)) latest.downloadPage = b + '/get';
+} catch (e) { console.warn('  downloadPage 回写跳过：' + (e && e.message || e)); }
+if (/workbuddy\.cn/i.test(String(latest.downloadPage || ''))) {
+  console.error('✘ downloadPage 仍是需登录的 WorkBuddy 链接（' + latest.downloadPage + '），已中止发版');
+  process.exit(1);
+}
 m.release.generatedAt = nowIso;
 fs.writeFileSync(MANIFEST, JSON.stringify(m, null, 2) + '\n');
 console.log('  ' + (bump ? '新版本' : '沿用版本') + ' v' + latest.versionName + ' #' + latest.versionCode + ' @ ' + nowIso);

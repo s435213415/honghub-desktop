@@ -47,6 +47,16 @@ function refreshManifestDesktop() {
   try {
     const m = JSON.parse(fs.readFileSync(mf, 'utf8')) || {};
     let dirty = false;
+    /* 1.7.171：清单必须带免登录客户下载页 /get；缺了或还指着 WorkBuddy 登录页就按 baseUrl 回写 */
+    try {
+      const ep = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'public-endpoint.json'), 'utf8')) || {};
+      const b = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
+      const want = /^https?:\/\//i.test(b) ? b + '/get' : '';
+      if (want && (m.downloadPage !== want || /workbuddy\.cn/i.test(String(m.downloadPage || '')))) {
+        m.downloadPage = want; dirty = true;
+        say('  [清单] downloadPage 已回写 → ' + want);
+      }
+    } catch (e) {}
     if (fs.existsSync(exe)) {
       const size = fs.statSync(exe).size;
       const sha = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');

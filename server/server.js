@@ -107,8 +107,21 @@ const FIX_TOKEN = process.env.FIX_TOKEN || '';
 const CLIENT_ONLY = process.env.KH_CLIENT_ONLY === '1';
 const DEV_MODE = !CLIENT_ONLY && process.env.KH_DEV_MODE === '1';
 /* 手动下载兜底页（1.7.82）：自动更新在公网地址不可达 / 校验失败时，把这条给用户复制，
-   而不是只说一句「下载失败」让人无从下手。 */
-const MANUAL_DOWNLOAD_PAGE = 'https://www.workbuddy.cn/space/d/roaB3djIExONHwJ3lGoFTo';
+   而不是只说一句「下载失败」让人无从下手。
+   1.7.171 修正：原来写死的是 WorkBuddy 空间文档页，要登录才能看，客户点「下载」直接跳登录页。
+   改为跟 public-endpoint.json 的 baseUrl 走本机中枢对外的客户下载页 /get（免登录）。 */
+function resolveManualDownloadPage() {
+  const env = String(process.env.KH_DOWNLOAD_PAGE || '').trim();
+  if (/^https?:\/\//i.test(env)) return env;
+  try {
+    const ep = JSON.parse(fs.readFileSync(path.join(__dirname, 'public-endpoint.json'), 'utf8')) || {};
+    const b = String(ep.baseUrl || '').trim().replace(/\/+$/, '');
+    if (/^https?:\/\//i.test(b)) return b + '/get';
+  } catch (e) { /* 没配公网地址时下面给空串 */ }
+  return '';
+}
+const MANUAL_DOWNLOAD_PAGE = resolveManualDownloadPage();
+const MANUAL_DOWNLOAD_HINT = MANUAL_DOWNLOAD_PAGE ? ('可先从下载页手动更新：' + MANUAL_DOWNLOAD_PAGE + '）') : '请稍后重试）';
 /* 监听地址：桌面客户端默认只绑本机回环，避免同网段设备直接操作用户的中枢；
    需要局域网分发时显式设 KH_HOST=0.0.0.0（此时自动要求访问口令）。 */
 const HOST = process.env.KH_HOST || '127.0.0.1';
@@ -381,6 +394,8 @@ function refreshPublicRelease() {
       portableUrl: absPublicUrl(p.portableUrl, { baseUrl: p.baseUrl || c.baseUrl, shareQuery: c.shareQuery }),
       portableSha256: p.portableSha256 || null,
       portableSize: Number(p.portableSize) || 0,
+      /* 1.7.171：客户端「下载」落点随发行源下发（老的包内值是需登录的 WorkBuddy 文档页） */
+      downloadPage: absPublicUrl(p.downloadPage, { baseUrl: p.baseUrl || c.baseUrl, shareQuery: c.shareQuery }),
       at: new Date().toISOString()
     }, { baseUrl: p.baseUrl || c.baseUrl });
     console.log('[HongHub-Desktop] 发行源已同步：v' + String(p.versionName || '') + ' / #' + Number(p.versionCode) + '（' + (p.baseUrl || c.baseUrl) + '）');
@@ -420,6 +435,8 @@ function mergePublicRelease(m) {
       if (pr.desktopUrl) latest.downloadUrl = pr.desktopUrl;
       if (pr.hapUrl) latest.hapUrl = pr.hapUrl;
       if (pr.portableUrl) latest.portableUrl = pr.portableUrl;
+      /* 1.7.171：下载页跟随发行源（否则包内旧值 workbuddy.cn 登录页会把「下载」带偏） */
+      if (pr.downloadPage) latest.downloadPage = pr.downloadPage;
       try { m.release.packageLatest = loc; } catch (e) {}
       m.release.latest = latest;
       m.release.source = 'public';
@@ -3460,6 +3477,8 @@ function handleRequest(req, res) {
       distribution: base0 ? (ep0.distribution || 'remote') : 'bundled',
       offline: !base0,
       baseUrl: base0 || null,
+      /* 1.7.171：客户端「下载」落点 = 免登录客户下载页 /get（旧包内值指向 WorkBuddy 登录页） */
+      downloadPage: base0 ? base0 + '/get' : null,
       desktopUrl: dl0 ? dl0 + 'desktop-setup.exe' : null,
       portableUrl: dl0 ? (direct0 ? dl0 + encodeURIComponent('鸿汇影免安装 ' + ver0 + '.zip') : dl0 + 'honghub-desktop-' + ver0 + '-win.bin') : null,
       hapUrl: dl0 ? dl0 + 'HongHubMovie.hap' : null,
@@ -5501,7 +5520,7 @@ function handleRequest(req, res) {
       const man = manifestForInstall();
       const cands = installCandidates(man);
       if (!cands.length) {
-        send(res, 404, { ok: false, error: '本机没有安装包，公网清单也没有可用的下载地址（未配置镜像站？可先从下载页手动更新：' + MANUAL_DOWNLOAD_PAGE + '）' });
+        send(res, 404, { ok: false, error: '本机没有安装包，公网清单也没有可用的下载地址（' + MANUAL_DOWNLOAD_HINT });
         return;
       }
       console.log('[更新] 本机无安装包，按 ' + cands.length + ' 个候选源依次尝试，首个：' + cands[0].url);
@@ -5513,7 +5532,7 @@ function handleRequest(req, res) {
           console.error('[更新] 全部源失败：' + err.message + ' / ' + (err.attempts || []).map(a => a.label + ':' + a.error).join(' | '));
           send(res, 502, {
             ok: false,
-            error: '所有更新源都没拿到可用安装包（已试 ' + cands.length + ' 个源，可先从下载页手动更新：' + MANUAL_DOWNLOAD_PAGE + '）',
+            error: '所有更新源都没拿到可用安装包（已试 ' + cands.length + ' 个源，' + MANUAL_DOWNLOAD_HINT,
             attempts: err.attempts || [],
             candidates: cands.map(c => ({ label: c.label, url: c.url }))
           });

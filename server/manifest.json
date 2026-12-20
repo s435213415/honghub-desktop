@@ -1766,11 +1766,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-20T08:16:50.936Z",
+    "generatedAt": "2026-12-20T08:45:25.393Z",
     "latest": {
       "versionName": "1.7.171",
       "versionCode": 1000287,
-      "publishedAt": "2026-12-20T08:16:50.936Z",
+      "publishedAt": "2026-12-20T08:45:25.393Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1819,14 +1819,14 @@
         }
       },
       "notes": "自动更新：发现新版本后下载更新包 → 核对 SHA256 → 由用户在安装向导 / 系统安装器确认安装（应用内不静默安装）",
-      "downloadPage": "https://www.workbuddy.cn/space/d/roaB3djIExONHwJ3lGoFTo",
+      "downloadPage": "https://desktop-cc04793.tailfd4f80.ts.net/get",
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-20T08:07:23.492Z",
-      "contentVersion": 281
+      "generatedAt": "2026-12-20T08:36:23.495Z",
+      "contentVersion": 282
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",

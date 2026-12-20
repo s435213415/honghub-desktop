@@ -102,6 +102,18 @@ if (relVer && manifest.versionName && manifest.versionName !== relVer) {
   add('bad', 'ver-drift', '公网清单版本与本地版本不一致', '清单 ' + manifest.versionName + ' / 本地 ' + relVer, '重新发布');
 }
 
+/* 客户端「下载」按钮落点：必须是免登录的公网 /get 客户下载页
+   （1.7.171 实测：旧值指向 WorkBuddy 空间文档，客户点下载只会跳到微信登录页） */
+{
+  const sm = readJson(path.join(ROOT, 'server', 'manifest.json'), {});
+  const dp = String((sm.release && sm.release.latest && sm.release.latest.downloadPage) || '');
+  const base = String(endpoint.baseUrl || '').trim().replace(/\/+$/, '');
+  if (!dp) add('warn', 'dlpage-empty', '客户端下载页地址为空', 'server/manifest.json release.latest.downloadPage 为空，点下载无反应', '补 ' + (base ? base + '/get' : '<baseUrl>/get'));
+  else if (/workbuddy\.cn/i.test(dp)) add('bad', 'dlpage-workbuddy', '客户端下载页指向需登录的 WorkBuddy 文档', dp + ' —— 客户点「下载」会跳微信登录页', '改 server/manifest.json release.latest.downloadPage 为 ' + (base ? base + '/get' : '<baseUrl>/get'));
+  else if (base && dp !== base + '/get') add('warn', 'dlpage-mismatch', '客户端下载页与公网地址不一致', dp + '（应为 ' + base + '/get）', '按 baseUrl 回写 downloadPage');
+  else add('info', 'dlpage-ok', '客户端下载页正常', dp);
+}
+
 /* ---------- 4) HAP 体积预算 ---------- */
 const hapMB = sizeOf(distHap) / 1048576;
 if (hapMB > LIMIT.hapMB) add('warn', 'hap-budget', 'HAP 体积超预算', hapMB.toFixed(1) + ' MB > ' + LIMIT.hapMB + ' MB，内置片库该拆包了', '拆分集包');

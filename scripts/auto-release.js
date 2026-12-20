@@ -157,6 +157,8 @@ M.portableUrl = DIRECT ? DLB + encodeURIComponent('鸿汇影免安装 ' + VER + 
 M.portableSha256 = bytes.binSha;
 M.portableSize = bytes.bin;
 M.mirrorUrl = BASE;
+/* 1.7.171：客户端「下载」落点 = 免登录客户下载页 /get（旧值是需微信登录的 WorkBuddy 空间文档页） */
+M.downloadPage = BASE + '/get';
 if (!DRY) {
   fs.writeFileSync(manifestPath, JSON.stringify(M, null, 2) + '\n', 'utf8');
   log('  清单下发地址：' + BASE + (LOCAL_MODE ? '（本机镜像，仅联调）' : '（正式站点）') + ' · v' + VER);

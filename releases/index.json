@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-20T08:10:26.332Z",
+  "generatedAt": "2026-12-20T08:39:11.062Z",
   "latest": {
     "versionName": "1.7.171",
     "versionCode": 1000287
@@ -9,7 +9,7 @@
     {
       "versionName": "1.7.171",
       "versionCode": 1000287,
-      "publishedAt": "2026-12-20T07:13:36.036Z",
+      "publishedAt": "2026-12-20T08:36:23.495Z",
       "features": {
         "versionName": "1.7.171",
         "versionCode": 1000287,
@@ -61,13 +61,13 @@
       "artifacts": {
         "desktop": {
           "path": "releases/v1.7.171/鸿汇影桌面版 Setup 1.7.171.exe",
-          "size": 120742406,
-          "sha256": "890bb9dfc3cd7e682c82945f6b5cbaf1253ea1a2166c57e994ae5bc0893d2647"
+          "size": 120742858,
+          "sha256": "77bcf1b454c1895a215bdc08519770b7eaf9e77b361ca9110dfbe1e75be8f564"
         },
         "hap": {
           "path": "releases/v1.7.171/HongHubMovie.hap",
-          "size": 9268662,
-          "sha256": "23e8dbaab2e621378926d98678f727055d3a75b5fa184e401ffd15302776fcdc"
+          "size": 9268660,
+          "sha256": "1007497f921410d168492974bf1747e5666af8edb782105d9614d588d12677ac"
         }
       },
       "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.171.exe",
