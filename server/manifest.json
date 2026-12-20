@@ -1,7 +1,7 @@
 {
   "sources": {
-    "v": 46,
-    "updatedAt": "2026-12-19T05:26:13.96Z",
+    "v": 47,
+    "updatedAt": "2026-12-20T02:17:54.356Z",
     "count": 31,
     "channels": [
       {
@@ -413,9 +413,14 @@
             "label": "直播主源",
             "url": "https://0472.org/hls/cgtn.m3u8",
             "status": "ok"
+          },
+          {
+            "label": "自动补源 2026-12-20",
+            "url": "https://amg00405-rakutentv-cgtn-rakuten-i9tar.amagi.tv/master.m3u8",
+            "status": "ok"
           }
         ],
-        "sourceCount": 4
+        "sourceCount": 5
       },
       {
         "id": "cn020",
@@ -1756,16 +1761,16 @@
       "zjHome": "https://zhaoju4.com/",
       "zjSearch": "https://zhaoju4.com/search"
     },
-    "remoteUrl": "https://drain-mentor-watched-exact.trycloudflare.com/api/report",
+    "remoteUrl": "https://investigate-informal-skilled-tribunal.trycloudflare.com/api/report",
     "channelCount": 31
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-20T01:58:07.505Z",
+    "generatedAt": "2026-12-20T04:01:03.950Z",
     "latest": {
-      "versionName": "1.7.167",
-      "versionCode": 1000283,
-      "publishedAt": "2026-12-20T01:58:07.505Z",
+      "versionName": "1.7.168",
+      "versionCode": 1000284,
+      "publishedAt": "2026-12-20T04:01:03.950Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1820,14 +1825,14 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-20T01:48:27.843Z",
-      "contentVersion": 257
+      "generatedAt": "2026-12-20T03:46:04.451Z",
+      "contentVersion": 273
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.167",
-      "versionCode": 1000283,
+      "versionName": "1.7.168",
+      "versionCode": 1000284,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",

@@ -356,6 +356,67 @@ ipcMain.handle('kh:autostart-set', (ev, open) => {
   }
 });
 
+// 原生片库存储（1.7.168）：localStorage 约 5MB，片库到 4918 部就写不进去（真机 5465→4918 掉档）。
+// 这里把分片写到 userData/reslib，渲染进程用 sendSync 同步读写，语义和 localStorage 一致。
+function resDir() {
+  try {
+    const d = path.join(app.getPath('userData'), 'reslib');
+    if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+    return d;
+  } catch (e) { return ''; }
+}
+function resPath(name) { const d = resDir(); return d ? path.join(d, name) : ''; }
+ipcMain.on('kh:res-save-chunk', (ev, arg) => {
+  try {
+    const a = (arg && typeof arg === 'object') ? arg : {};
+    const i = Number(a.i) || 0;
+    const p = resPath('s' + i + '.json');
+    if (!p) { ev.returnValue = 'err:no-dir'; return; }
+    fs.writeFileSync(p, String(a.text || ''), 'utf8');
+    ev.returnValue = 'ok';
+  } catch (e) { ev.returnValue = 'err:' + String(e && e.message || e).slice(0, 80); }
+});
+ipcMain.on('kh:res-commit', (ev, metaJson) => {
+  try {
+    const mp = resPath('meta.json');
+    if (!mp) { ev.returnValue = 'err:no-dir'; return; }
+    let n = 0;
+    try { n = Number((JSON.parse(String(metaJson || '{}')) || {}).n) || 0; } catch (e) { n = 0; }
+    if (!(n > 0)) { ev.returnValue = 'err:bad-meta'; return; }
+    fs.writeFileSync(mp, String(metaJson || '{}'), 'utf8');
+    /* 本次片数变少时删掉旧尾巴，否则读回会带上次的残余 */
+    for (let k = n; k < n + 32; k++) {
+      const p = resPath('s' + k + '.json');
+      if (!p || !fs.existsSync(p)) break;
+      try { fs.unlinkSync(p); } catch (e) {}
+    }
+    ev.returnValue = 'ok';
+  } catch (e) { ev.returnValue = 'err:' + String(e && e.message || e).slice(0, 80); }
+});
+ipcMain.on('kh:res-meta', (ev) => {
+  try {
+    const p = resPath('meta.json');
+    ev.returnValue = (p && fs.existsSync(p)) ? fs.readFileSync(p, 'utf8') : '';
+  } catch (e) { ev.returnValue = ''; }
+});
+ipcMain.on('kh:res-chunk', (ev, i) => {
+  try {
+    const p = resPath('s' + (Number(i) || 0) + '.json');
+    ev.returnValue = (p && fs.existsSync(p)) ? fs.readFileSync(p, 'utf8') : '';
+  } catch (e) { ev.returnValue = ''; }
+});
+ipcMain.on('kh:res-clear', (ev) => {
+  try {
+    const d = resDir();
+    if (d) {
+      for (const name of fs.readdirSync(d)) {
+        if (/^(s\d+\.json|meta\.json)$/.test(name)) { try { fs.unlinkSync(path.join(d, name)); } catch (e) {} }
+      }
+    }
+    ev.returnValue = 'ok';
+  } catch (e) { ev.returnValue = 'err'; }
+});
+
 // 影视仓解析器代理：主进程发请求，绕开渲染进程的跨域限制（第三方站点几乎都不给 CORS）
 // 只做「按用户给的地址取一份文本」，不缓存、不代抓片源、不带任何内置地址。
 ipcMain.handle('kh:http-get', async (event, arg) => {

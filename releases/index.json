@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-20T01:50:47.693Z",
+  "generatedAt": "2026-12-20T03:48:35.526Z",
   "latest": {
-    "versionName": "1.7.167",
-    "versionCode": 1000283
+    "versionName": "1.7.168",
+    "versionCode": 1000284
   },
   "versions": [
     {
-      "versionName": "1.7.167",
-      "versionCode": 1000283,
-      "publishedAt": "2026-12-20T01:48:27.843Z",
+      "versionName": "1.7.168",
+      "versionCode": 1000284,
+      "publishedAt": "2026-12-20T03:46:04.451Z",
       "features": {
-        "versionName": "1.7.167",
-        "versionCode": 1000283,
+        "versionName": "1.7.168",
+        "versionCode": 1000284,
         "count": 38,
         "hash": "78c545d7ffe9ce9c",
         "ids": [
@@ -57,21 +57,37 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.167",
+      "dir": "releases/v1.7.168",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.167/鸿汇影桌面版 Setup 1.7.167.exe",
-          "size": 112316574,
-          "sha256": "7107ea915b00f2a52f3a12964da156f3b242794fddb58f87737be4a408d97d12"
+          "path": "releases/v1.7.168/鸿汇影桌面版 Setup 1.7.168.exe",
+          "size": 115549964,
+          "sha256": "3148b50380999a4960bae5581e61dad45cadd601e565a35f9ebaab32c582a2d2"
         },
         "hap": {
-          "path": "releases/v1.7.167/HongHubMovie.hap",
-          "size": 2813644,
-          "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5"
+          "path": "releases/v1.7.168/HongHubMovie.hap",
+          "size": 2839712,
+          "sha256": "d7162c3bc558a84748e0e3829168dbc470151ca93f6ca54eb248c5dfd8418952"
         }
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.167.exe",
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.168.exe",
       "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.168"
+    },
+    {
+      "versionName": "1.7.167",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.167",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.167/鸿汇影桌面版 Setup 1.7.167.exe",
+          "size": 115541065,
+          "sha256": "d9ead5052f4def2f335360efbb9b880f5109d58e261a32c01df2bd81d3613405"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.167/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.167.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.167"
     },
     {

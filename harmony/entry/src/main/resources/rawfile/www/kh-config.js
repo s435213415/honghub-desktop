@@ -15,6 +15,20 @@ var RES_MAX = 200000;
    并把实际存下的条数记在 window.__KH_RES_CAP，界面可以如实显示。 */
 function khSaveResList(list){
   var arr = Array.isArray(list) ? list.slice(0, RES_MAX) : [];
+  /* 1.7.168：有原生桥（开鸿）就先写沙箱分片，成功即结束 —— localStorage 的 5MB 上限不再挡条数。
+     写失败（空间不足等）会自动落到下面的 localStorage 回退逻辑，不会丢功能。 */
+  var raw0 = '';
+  try{ raw0 = JSON.stringify(arr); }catch(e0){ raw0 = ''; }
+  if(raw0 && window.khResNative && window.khResNative.available()){
+    if(window.khResNative.save(raw0, arr)){
+      mem['kh_vod_res'] = arr;
+      memRaw['kh_vod_res'] = raw0;
+      window.__KH_RES_CAP = arr.length;
+      window.__KH_RES_MODE = 'native';
+      return arr.length;
+    }
+  }
+  window.__KH_RES_MODE = 'local';
   for(;;){
     var raw = '';
     try{ raw = JSON.stringify(arr); }catch(e){ raw = ''; }
@@ -3060,8 +3074,14 @@ function khUpgradeInstallPayload(latest, pick){
   var raw = String((latest && latest.hapUrl) || (pick && pick.kind === 'full' ? pick.url : '') || '');
   var url = khUpgradeAbsUrl(raw, hub);
   var fallback = '';
+  /* 1.7.168 局域网优先：中枢就在本网里（私有地址/localhost）时，先走局域网直连下载，
+     几百兆的包不用绕公网；公网地址留作备用。中枢不在本网（客户家里）就保持原顺序。 */
   try{
-    if(hub && /\.hap(\?|$)/i.test(url || raw)){
+    var lanHub = /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(String(hub || ''));
+    if(lanHub && /\.hap(\?|$)/i.test(url || raw)){
+      var lan = hub + '/download/HongHubMovie.hap';
+      if(lan !== url){ fallback = url; url = lan; }
+    }else if(hub && /\.hap(\?|$)/i.test(url || raw)){
       var fb = hub + '/download/HongHubMovie.hap';
       if(fb !== url) fallback = fb;
     }

@@ -16,6 +16,8 @@ import http from '@ohos.net.http';
 import fs from '@ohos.file.fs';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import bundleManager from '@ohos.bundle.bundleManager';
+import Want from '@ohos.app.ability.Want';
+import wantConstant from '@ohos.app.ability.wantConstant';
 
 export interface UpgradeInfo {
   url: string;
@@ -432,11 +434,59 @@ export class HarmonyInstaller {
         return;
       }
     }
+    /* 3) 拉起系统「打开方式」界面（客户侧唯一能自助走的路）：
+       客户设备没有电脑中枢，也没有安装权限，但把已校验的 hap 以 viewData 交给系统，
+       由系统包安装器/文件管理弹出安装确认，用户点一下就装。 */
+    if (await this.openSystemInstaller(path)) {
+      this.report('install', '已调起系统安装界面，请在设备上点「安装」完成升级（包体已校验通过）', 100);
+      return;
+    }
     let why: string = '当前系统未向三方应用开放 HAP 安装权限，且中枢未完成推送';
     if (moduleErr.length > 0) {
       why += '；系统安装接口：' + moduleErr.slice(0, 80);
     }
     this.report('failed', '自动安装未完成：' + why + '。已校验的更新包保存在：' + path + '，可用电脑端「开鸿一键推送」覆盖安装', 0);
+  }
+
+  /* 把 hap 交给系统安装界面。成功（系统受理了 Want）返回 true，用户仍需在弹窗里点「安装」。 */
+  private async openSystemInstaller(path: string): Promise<boolean> {
+    try {
+      if (!fs.accessSync(path)) {
+        return false;
+      }
+    } catch (e) {
+      return false;
+    }
+    const uri: string = path.indexOf('file://') === 0 ? path : ('file://' + path);
+    const wants: Want[] = [
+      {
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        type: 'application/vnd.hap',
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+      },
+      /* 有些机型只认「安装」动作 */
+      {
+        action: 'ohos.want.action.install',
+        uri: uri,
+        type: 'application/vnd.hap'
+      },
+      /* 兜底：交给文件管理打开所在目录，用户自己点包 */
+      {
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        type: 'application/octet-stream'
+      }
+    ];
+    for (let i = 0; i < wants.length; i++) {
+      try {
+        await this.ctx.startAbility(wants[i]);
+        return true;
+      } catch (e) {
+        /* 换下一种意图 */
+      }
+    }
+    return false;
   }
 
   /* 请求中枢推送 + 轮询进度。返回 true 表示已经推成功（设备会重启应用）。 */

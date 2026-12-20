@@ -8,6 +8,17 @@
  */
 const { contextBridge, ipcRenderer } = require('electron');
 
+/* 原生片库存储（1.7.168）：桌面端 localStorage 同样是约 5MB，片库到 4918 部就写不进去。
+   主进程把 JSON 分片写进 userData/reslib，读写都用 sendSync —— 网页侧 getStore/khSaveResList
+   是同步语义，异步回推会让首屏拿到空库。纯网页环境没有这个对象，前端自动退回 localStorage。 */
+contextBridge.exposeInMainWorld('khResBridge', {
+  resSaveChunk: (i, text) => ipcRenderer.sendSync('kh:res-save-chunk', { i: Number(i) || 0, text: String(text || '') }),
+  resCommit: (metaJson) => ipcRenderer.sendSync('kh:res-commit', String(metaJson || '')),
+  resMeta: () => ipcRenderer.sendSync('kh:res-meta'),
+  resChunk: (i) => ipcRenderer.sendSync('kh:res-chunk', Number(i) || 0),
+  resClear: () => ipcRenderer.sendSync('kh:res-clear')
+});
+
 contextBridge.exposeInMainWorld('khAutostart', {
   /** 读取系统当前是否随登录启动，返回 Promise<boolean> */
   get: () => ipcRenderer.invoke('kh:autostart-get'),

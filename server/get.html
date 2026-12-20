@@ -52,7 +52,7 @@
   <div class="grid">
     <div class="card">
       <h2>Windows 安装版</h2>
-      <p class="note">推荐大多数人。<b>内置 3764 部影视资源</b>，装完不联网也能看。<br>
+      <p class="note">推荐大多数人。<span id="cnt-a"><b>几千部</b></span>影视资源，装完不联网也能看，联网后自动补新片。<br>
         装的时候如果弹「Windows 已保护你的电脑」，点 <b>更多信息</b> → <b>仍要运行</b> 就行（没买代码签名证书，属正常提示）。</p>
       <a class="btn" id="b-setup" href="#">下载安装包</a>
       <div class="meta" id="m-setup"></div>
@@ -66,25 +66,31 @@
     <div class="card">
       <h2>开鸿 / OpenHarmony 设备</h2>
       <p class="note">KaihongOS、OpenHarmony 平板与一体机（.hap）。首次装要先开「允许安装未知来源」，<a href="/hap-guide" style="color:var(--acc)">看 4 步装机指引 →</a><br>
-        装完打开就有 <b>3764 部</b>，不用填任何地址。</p>
+        装完打开就有片库，不用填任何地址，也<b>不需要连任何服务器</b>。</p>
       <a class="btn ghost" id="b-hap" href="#">下载 HAP</a>
       <div class="meta" id="m-hap"></div>
     </div>
   </div>
 
+  <div class="tip" style="border-left-color:#d29922;background:#1c1710">
+    <b>装完先做一件事：把设备解锁。</b>手机/平板/笔记本锁着屏，安装完点图标是打不开的（系统会拦“屏幕已锁定”），先解锁再点。
+  </div>
+
   <h3>装完怎么用</h3>
   <ol>
-    <li>安装或解压后打开「鸿汇影」，首次启动会自动建库，等它读一会儿。</li>
-    <li>桌面版自带片库，不需要联网也能看；联网时会自动拉到最新片源。</li>
-    <li>开鸿设备端第一次打开就有 3764 部内置片，不用配置；联网后几秒内自动拉到最新片单。</li>
+    <li>安装或解压后打开「鸿汇影」，首次启动会自动建库，等十几秒。</li>
+    <li><b>不用连电脑、不用连服务器</b>：设备自己会去各采集站拉最新片，快轮 3 小时一次、深轮每天一次，<b>提供给下载的那台电脑关机也不影响</b>。</li>
+    <li>直播点开就看；某一路卡住会自动换下一路（最多连换两路），还慢就点右侧「换个源」手动挑。</li>
   </ol>
 
   <h3>常见问题</h3>
   <ul>
     <li><b>提示“Windows 已保护你的电脑”</b>：点「更多信息」→「仍要运行」。安装包没买代码签名证书，属正常提示，不是病毒。</li>
-    <li><b>开鸿设备点 hap 装不上</b>：先去设置里打开「允许安装未知来源应用」，完整步骤见 <a href="/hap-guide" style="color:var(--acc)">装机指引</a>。</li>
+    <li><b>开鸿设备点 hap 装不上</b>：先去设置里打开「允许安装未知来源应用」，完整步骤见 <a href="/hap-guide" style="color:var(--acc)">装机指引</a>；另外<b>先解锁屏幕</b>。</li>
     <li><b>首屏显示 0 部</b>：还在读库，等十几秒；仍是 0 就重启一次应用。</li>
-    <li><b>想反馈问题</b>：打开「设置 → 版本与服务状态 → 导出诊断包」，把生成的文件发回来即可，日志里的用户名和路径已打码。</li>
+    <li><b>新片不更新了</b>：去「设置 → 端上采集」，看“上次 / 上轮候选 / 新入库”，点「立即采集」几秒就能补一轮；整行都显示 timeout 说明这台设备连不上外网。</li>
+    <li><b>直播一直转圈</b>：这路源站慢了，等它自动换（约 15 秒一次），或直接点右侧「换个源」。</li>
+    <li><b>想反馈问题</b>：Windows 打开「设置 → 版本与服务状态 → 导出诊断包」；开鸿打开「诊断 → 复制诊断报告」。日志里的用户名和路径已打码，直接发回来即可。</li>
   </ul>
 
   <div class="tip" id="verline">正在读取版本信息…</div>
@@ -117,6 +123,11 @@
   var v = document.getElementById('verline');
   if(v) v.textContent = d.version ? ('当前版本 ' + d.version + '，可直接下载安装；有问题请联系提供给你这个链接的人。')
                                   : '可直接下载安装；有问题请联系提供给你这个链接的人。';
+  var n = Number(d.libCount || 0);
+  if(n > 0){
+    var a = document.getElementById('cnt-a');
+    if(a) a.innerHTML = '<b>' + n.toLocaleString('zh-CN') + ' 部</b>';
+  }
   var f = document.getElementById('foot-left');
   if(f && d.version) f.textContent = '鸿汇影 ' + d.version;
 })();

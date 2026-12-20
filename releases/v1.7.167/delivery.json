@@ -4,7 +4,7 @@
   "noReview": true,
   "versionName": "1.7.167",
   "versionCode": 1000283,
-  "generatedAt": "2026-12-20T01:49:25.258Z",
+  "generatedAt": "2026-12-20T03:11:16.922Z",
   "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
   "devicePolicy": {
     "unrestricted": true,
@@ -212,8 +212,8 @@
       "note": "深开鸿 / OpenHarmony 设备端轻量签名包",
       "status": "ready",
       "file": "honghub-harmony.hap",
-      "size": 2813644,
-      "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5",
+      "size": 2828079,
+      "sha256": "053abd0c09a81faca0cd1e984aa8e25442d082cd17c087cb9daef1713ef61aca",
       "url": "/download/honghub-harmony.hap"
     },
     "full": {
@@ -227,8 +227,8 @@
           "status": "ready",
           "customer": true,
           "file": "desktop-setup.exe",
-          "size": 112315473,
-          "sha256": "de959b44e016418ac9e0582279bb10eb420da7e7a67173a6da66d527511a09d8",
+          "size": 115537031,
+          "sha256": "40b9ad34c732498c89032fb106a52ac462573c29ef58821c6ffae63ee5edcb65",
           "url": "/download/desktop-setup.exe",
           "native": false
         },
@@ -254,8 +254,8 @@
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 112315473,
-      "sha256": "de959b44e016418ac9e0582279bb10eb420da7e7a67173a6da66d527511a09d8",
+      "size": 115537031,
+      "sha256": "40b9ad34c732498c89032fb106a52ac462573c29ef58821c6ffae63ee5edcb65",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -276,8 +276,8 @@
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 2813644,
-    "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5",
+    "size": 2828079,
+    "sha256": "053abd0c09a81faca0cd1e984aa8e25442d082cd17c087cb9daef1713ef61aca",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -325,22 +325,9 @@
     ]
   },
   "osProfiles": {
-    "generatedAt": "2026-12-20T01:49:25.255Z",
+    "generatedAt": "2026-12-20T03:11:16.919Z",
     "followAllOSVersions": true,
     "families": {
-      "windows": {
-        "label": "Windows",
-        "versions": [
-          "26",
-          "6.1",
-          "10.0",
-          "6.3",
-          "11.0"
-        ],
-        "devices": 1,
-        "reports": 332,
-        "baseline": false
-      },
       "kaihongos": {
         "label": "深开鸿 KaihongOS / OpenHarmony",
         "versions": [
@@ -355,7 +342,20 @@
           "26"
         ],
         "devices": 3,
-        "reports": 178,
+        "reports": 189,
+        "baseline": false
+      },
+      "windows": {
+        "label": "Windows",
+        "versions": [
+          "26",
+          "6.1",
+          "10.0",
+          "6.3",
+          "11.0"
+        ],
+        "devices": 1,
+        "reports": 321,
         "baseline": false
       },
       "unknown": {
@@ -412,14 +412,14 @@
     },
     "summary": {
       "devices": 4,
-      "activeDevices": 3,
-      "activeDeviceIds": 15,
+      "activeDevices": 2,
+      "activeDeviceIds": 13,
       "reports": 501,
       "baselines": 21,
       "realReports": 501,
       "families": 7,
       "osVersions": 25,
-      "fixesApplied": 774,
+      "fixesApplied": 742,
       "manual": 0,
       "unresolved": 0
     }
@@ -435,20 +435,20 @@
     "schema": 1,
     "versionName": "1.7.167",
     "versionCode": 1000283,
-    "publishedAt": "2026-12-20T01:48:27.843Z",
-    "buildAt": "2026-12-20T01:49:24.298Z",
+    "publishedAt": "2026-12-20T03:10:12.592Z",
+    "buildAt": "2026-12-20T03:11:15.516Z",
     "hapReused": false,
     "hapVersion": 1000283,
     "artifacts": {
       "desktop": {
         "file": "desktop-setup.exe",
-        "size": 112315473,
-        "sha256": "de959b44e016418ac9e0582279bb10eb420da7e7a67173a6da66d527511a09d8"
+        "size": 115537031,
+        "sha256": "40b9ad34c732498c89032fb106a52ac462573c29ef58821c6ffae63ee5edcb65"
       },
       "hap": {
         "file": "honghub-harmony.hap",
-        "size": 2813644,
-        "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5",
+        "size": 2828079,
+        "sha256": "053abd0c09a81faca0cd1e984aa8e25442d082cd17c087cb9daef1713ef61aca",
         "versionCode": 1000283,
         "reused": false
       }

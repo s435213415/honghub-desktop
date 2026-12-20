@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "versionName": "1.7.167",
-  "generatedAt": "2026-12-20T01:49:24.386Z",
+  "generatedAt": "2026-12-20T03:11:15.621Z",
   "archs": {
     "x64": {
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 112316574,
-      "sha256": "7107ea915b00f2a52f3a12964da156f3b242794fddb58f87737be4a408d97d12",
+      "size": 115541065,
+      "sha256": "d9ead5052f4def2f335360efbb9b880f5109d58e261a32c01df2bd81d3613405",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -29,8 +29,8 @@
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 2813644,
-    "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5",
+    "size": 2828079,
+    "sha256": "053abd0c09a81faca0cd1e984aa8e25442d082cd17c087cb9daef1713ef61aca",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -81,8 +81,8 @@
     "win": {
       "status": "ready",
       "file": "desktop-setup.exe",
-      "size": 112315473,
-      "sha256": "de959b44e016418ac9e0582279bb10eb420da7e7a67173a6da66d527511a09d8",
+      "size": 115537031,
+      "sha256": "40b9ad34c732498c89032fb106a52ac462573c29ef58821c6ffae63ee5edcb65",
       "note": "x64 安装包 + 免安装 zip"
     },
     "mac": {

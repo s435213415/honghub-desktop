@@ -5582,6 +5582,7 @@ function handleRequest(req, res) {
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
     const payload = {
       version: ver,
+      libCount: (function () { try { const s = vodLibrary.snapshot(); return Number(s.total) || 0; } catch (e) { return 0; } })(),
       setup: info(setupName, M.desktopSha256 || ''),
       zip: info(zipName, M.portableSha256 || ''),
       hap: info(hapName, M.hapSha256 || '')

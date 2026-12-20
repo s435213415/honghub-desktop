@@ -39,6 +39,12 @@ function khSealNote(key, reason){
   } catch (e) {}
 }
 function getStore(k, d){
+  /* 1.7.168：片库先试原生分片（开鸿沙箱文件）；没数据/无桥就继续往下读 localStorage。
+     这样从旧版升级上来的机器第一次仍能拿到 localStorage 里的存量，再由第一次写入迁到原生。 */
+  if(k === 'kh_vod_res'){
+    var _na = khResBootArr();
+    if(_na) return _na;
+  }
   var raw;
   try{ raw = localStorage.getItem(k); }
   catch(e){ return mem[k] === undefined ? d : mem[k]; }  // localStorage 不可用：降级内存
@@ -75,6 +81,20 @@ function getStore(k, d){
   }
 }
 function setStore(k, v){
+  /* 1.7.168：片库单独走原生分片，写成功就不写 localStorage（写了也会被 5MB 上限截断） */
+  if(k === 'kh_vod_res' && window.khResNative && window.khResNative.available()){
+    var _nr = null;
+    try{ _nr = JSON.stringify(v); }catch(eN){ _nr = null; }
+    mem[k] = v;
+    if(_nr !== null){
+      memRaw[k] = _nr;
+      if(window.khResNative.save(_nr, v)){
+        window.__KH_RES_CAP = Array.isArray(v) ? v.length : 0;
+        window.__KH_RES_MODE = 'native';
+        return;
+      }
+    }
+  }
   mem[k] = v;
   var raw = null;
   try{ raw = JSON.stringify(v); }catch(e0){}
@@ -2564,7 +2584,7 @@ function render(){
       '<div id="whSrcOut" style="margin-top:12px"></div></div>';
   } else if(state.view === 'resources'){
     var own = getRes();
-    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0 && RES_MAX < 100000) ? RES_MAX : '不限') + '</span></div>' +
+    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0 && RES_MAX < 100000) ? RES_MAX : '不限') + (window.khResNative && window.khResNative.enabled() ? ' · 原生存储' : '') + '</span></div>' +
       '<div class="sitebox"><h3>' + (state.resEdit >= 0 ? '编辑影视资源' : '添加影视资源') + '</h3>' +
       '<p>按电影 / 动画 / 短剧等分类配置自有片源，填 1~3 路视频直链（mp4 / m3u8），保存后立即出现在首页、分类、搜索与收藏。' +
       '应用不内置任何本地视频文件，也不预置样片；片源全部由你自己添加，商用请使用已获授权的媒资。</p>' +

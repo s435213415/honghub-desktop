@@ -16,6 +16,7 @@ import { UploadNative } from '../common/UploadNative';
 import { KhDiag } from '../common/KhDiag';
 import { KhHwDec } from '../common/KhHwDec';
 import { HarmonyInstaller } from '../common/HarmonyInstaller';
+import { ResStore } from '../common/ResStore';
 
 /* 原生 → JS 的窗口能力桥：
    1) 全屏 + 安全区（刘海 / 状态栏 / 手势条）实时注入，网页据此避让
@@ -480,6 +481,33 @@ class HapBridge {
     try {
       this.controller.runJavaScript('try{if(window.__KH_NET_EVT)window.__KH_NET_EVT(' + payload + ');}catch(e){}');
     } catch (e) {}
+  }
+
+  /* ===== 片库原生存储桥（1.7.168）：localStorage 约 5MB 装不下几千部，
+     网页把 JSON 切片段后逐片写沙箱文件（filesDir/reslib），条数只受磁盘限制。
+     读也是同步的：网页首屏要拿片库，异步回推会先渲染空列表。 ===== */
+  private resBase(): string {
+    return this.ctx ? this.ctx.filesDir : '';
+  }
+
+  resSaveChunk(i: string, text: string): string {
+    return ResStore.saveChunk(this.resBase(), Number(i) || 0, String(text || ''));
+  }
+
+  resCommit(metaJson: string): string {
+    return ResStore.commit(this.resBase(), String(metaJson || ''));
+  }
+
+  resMeta(): string {
+    return ResStore.meta(this.resBase());
+  }
+
+  resChunk(i: string): string {
+    return ResStore.chunk(this.resBase(), Number(i) || 0);
+  }
+
+  resClear(): string {
+    return ResStore.clear(this.resBase());
   }
 
   /* ===== F07 DLNA 投屏桥：detect / discover / cast，结果经 __KH_CAST_EVT 异步回推 ===== */
@@ -1180,7 +1208,8 @@ struct Index {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
             'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
-            'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet']);
+            'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet',
+            'resSaveChunk', 'resCommit', 'resMeta', 'resChunk', 'resClear']);
       }
       this.proxiesReady = true;
     } catch (e) {
