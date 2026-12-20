@@ -30,6 +30,13 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
 .pv{margin-top:12px;background:#12141F;border:1px solid #2A3042;border-radius:10px;padding:12px 14px;font-size:12px}
 .pv b{color:#7EE0A0}
 .empty{color:#8A8FA3;padding:26px;text-align:center;border:1px dashed #333A50;border-radius:12px}
+.diff{font:12px/1.5 ui-monospace,Consolas,monospace;background:#0F121C;border:1px solid #262B3B;border-radius:10px;padding:8px 10px;overflow:auto;max-height:240px;white-space:pre;margin-top:8px}
+.diff .add{color:#7EE0A0;background:rgba(74,222,128,.08);display:block}
+.diff .del{color:#FCA5A5;background:rgba(239,68,68,.10);display:block}
+.diff .ctx{color:#9AA6BD;display:block}
+.hit-tbl{width:100%;border-collapse:collapse;font-size:12px}
+.hit-tbl th{color:#9AA6BD;text-align:left;padding:4px 8px}
+.hit-tbl td{padding:4px 8px;border-top:1px solid #262B3B}
 </style></head><body><div class="wrap">
 <h1>鸿汇影 · 热补丁</h1>
 <div class="sub">补丁最终以 <code>new Function</code> 在客户机上执行，等于远程代码执行。发布必须签名（私钥只在开发机），客户端内置公钥验签，验不过整条丢弃。原生壳（Electron 主进程 / 开鸿 ArkTS）改不了热补丁，仍走整包。</div>
@@ -48,17 +55,22 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
   <label style="font-size:12px;color:#9AA6BD;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fltActive" onchange="load()"> 只看生效中</label>
 </div>
 <div id="list" class="rows"><div class="empty">加载中…</div></div>
+<div id="hpDetail"></div>
 
 <h2>发布新补丁</h2>
 <div class="pv" style="margin:0 0 10px">
-  <b>🤖 自动写补丁（不想手写 JS 就用这个）</b>：用大白话描述要修的问题，点生成，代码会自动填进下面「文件内容」，<u>仍需你点「预览影响 → 确认发布」才会真正下发</u>；发布后可随时停用回滚。
+  <b>🤖 自动写补丁（不想手写 JS 就用这个）</b>：用大白话描述要修的问题，点生成，代码会流式填进下面「文件内容」，<u>仍需你点「预览影响 → 确认发布」才会真正下发</u>；发布后可随时停用回滚。生成过程可随时停止；生成后会自动做沙箱试跑（模拟浏览器环境跑一遍，抛异常自动反馈给模型再修一次）。
   <textarea id="fAsk" rows="2" style="width:100%;margin-top:8px" placeholder="例：客户点下载跳到 workbuddy 登录页，应跳到公网免登录下载页 /get"></textarea>
   <textarea id="fFollow" rows="1" style="width:100%;margin-top:6px" placeholder="继续改（可选）：在上面生成的代码基础上按这句要求改，例：再加个每 3 秒复查一次"></textarea>
   <div class="bar" style="margin:8px 0 0">
     <button class="pub" id="btnAsk" onclick="aiDraft(false)">🤖 自动生成补丁</button>
     <button id="btnFollow" onclick="aiDraft(true)">✏️ 按补充要求继续改</button>
+    <button class="dan" id="btnStop" onclick="stopDraft()" style="display:none">⏹ 停止生成</button>
     <span class="note" id="askNote">AI 不可用时自动回落到内置模板 / 补丁骨架；「继续改」只走 AI</span>
   </div>
+  <div id="live" class="diff" style="display:none"></div>
+  <div id="diffBox"></div>
+  <div class="m" id="aiStat" style="margin-top:6px"></div>
 </div>
 <div class="form">
   <label>补丁 ID<input id="fId" placeholder="fix-20261218-1"></label>
@@ -94,8 +106,27 @@ function el(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 var pvSnapshot = '';   /* 预览时的表单快照，发布前比对，防止「预览 A 发 B」 */
 
-/* 1.7.171 自动写补丁：大白话描述 → 服务端 AI/模板生成 JS → 填进「文件内容」框
-   revise=true 为「继续改」：带上当前「文件内容」里的代码 + 补充要求，让 AI 在原代码上改 */
+/* 1.7.172 自动写补丁：流式生成 + 可停止 + 沙箱试跑结果 + 继续改 diff + 草稿自动保存（localStorage，刷新不丢） */
+var curAbort = null, askTimer = null;
+function setBusy(b, which){
+  el('btnAsk').disabled = b; el('btnFollow').disabled = b;
+  el('btnStop').style.display = b ? '' : 'none';
+  if(!b && which) { try{ which.focus(); }catch(e){} }
+}
+function stopDraft(){
+  if(curAbort){ try{ curAbort.abort(); }catch(e){} }
+  if(askTimer){ clearInterval(askTimer); askTimer = null; }
+  setBusy(false);
+  el('askNote').textContent = '已停止生成（原「文件内容」未改动）';
+}
+function renderDiff(d){
+  var box = el('diffBox');
+  if(!box) return;
+  if(d && d.diff && d.diff.lines && d.diff.lines.length){
+    box.innerHTML = '<div class="m" style="margin-top:6px">本次「继续改」逐行对比（+ 新增 / - 删除）：共 +' + (d.diff.added||0) + ' 行 / -' + (d.diff.removed||0) + ' 行</div><div class="diff">' +
+      d.diff.lines.map(function(l){ var c = l.charAt(0), body = l.slice(1); var cls = c === '+' ? 'add' : (c === '-' ? 'del' : 'ctx'); return '<span class="' + cls + '">' + esc((c === ' ' ? '  ' : c + ' ') + body) + '</span>'; }).join('') + '</div>';
+  } else box.innerHTML = '';
+}
 function aiDraft(revise){
   var p = el('fAsk').value.trim();
   var follow = (el('fFollow') && el('fFollow').value || '').trim();
@@ -106,31 +137,127 @@ function aiDraft(revise){
   } else if(!p){
     alert('先用大白话写一下要修什么问题'); el('fAsk').focus(); return;
   }
-  var btn = revise ? el('btnFollow') : el('btnAsk'); btn.disabled = true;
-  el('askNote').textContent = revise ? '正在按补充要求改…（AI 可能要十几秒）' : '生成中…（AI 通道可用时可能要十几秒，请稍等）';
-  api('/api/hotpatch/ai-draft', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
-    problem: p,
-    id: el('fId').value.trim(),
-    platform: el('fPlat').value.trim(),
-    arch: el('fArch').value.trim(),
-    minVersion: el('fMinV').value.trim(),
-    maxVersion: el('fMaxV').value.trim(),
-    prevCode: revise ? prev : '',
-    followUp: revise ? follow : ''
-  }) }).then(function(r){ return r.json(); }).then(function(d){
-    btn.disabled = false;
-    if(!d || !d.ok){ el('askNote').textContent = '生成失败：' + ((d && d.error) || '未知错误'); return; }
+  var btn = revise ? el('btnFollow') : el('btnAsk');
+  setBusy(true, btn);
+  var t0 = Date.now();
+  var live = el('live'); live.style.display = ''; live.textContent = '';
+  el('diffBox').innerHTML = '';
+  el('askNote').textContent = revise ? '正在按补充要求改… 已用 0s（可点停止）' : '生成中… 已用 0s（可点停止）';
+  if(askTimer) clearInterval(askTimer);
+  askTimer = setInterval(function(){ el('askNote').textContent = (revise ? '正在按补充要求改… ' : '生成中… ') + '已用 ' + Math.round((Date.now() - t0) / 1000) + 's（可点停止）'; }, 1000);
+  curAbort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var payload = JSON.stringify({
+    problem: p, id: el('fId').value.trim(), platform: el('fPlat').value.trim(), arch: el('fArch').value.trim(),
+    minVersion: el('fMinV').value.trim(), maxVersion: el('fMaxV').value.trim(),
+    prevCode: revise ? prev : '', followUp: revise ? follow : ''
+  });
+  var headers = { 'Content-Type': 'application/json' };
+  if(tok()) headers['X-KH-Access-Token'] = tok();
+  var opt = { method:'POST', headers: headers, body: payload };
+  if(curAbort) opt.signal = curAbort.signal;
+  function finish(d){
+    if(askTimer){ clearInterval(askTimer); askTimer = null; }
+    setBusy(false);
+    live.style.display = 'none';
+    if(!d || !d.ok){
+      el('askNote').textContent = '生成失败：' + ((d && d.error) || '未知错误');
+      loadAiStat();
+      return;
+    }
     el('fBody').value = d.code || '';
     if(!el('fNote').value.trim() && d.note) el('fNote').value = d.note;
     if(!el('fId').value.trim() && d.suggestId) el('fId').value = d.suggestId;
-    if(!el('fVer').value.trim()) el('fVer').value = '1.7.171';
+    if(!el('fVer').value.trim()) el('fVer').value = '1.7.172';
     el('btnPub').disabled = true; pvSnapshot = '';
     var viaTxt = d.via ? ('（通道 ' + d.via + (d.model ? ' / ' + d.model : '') + '）') : '';
     var src = revise ? ('已按补充要求改好' + viaTxt)
       : (d.source === 'ai' ? ('AI 已生成' + viaTxt)
       : (d.source === 'recipe' ? 'AI 不可用，已按内置模板生成' : 'AI 不可用且无匹配模板，已给补丁骨架（需手动补 TODO）'));
-    el('askNote').textContent = src + ((d.warnings && d.warnings.length) ? ' · ' + d.warnings.join('；') : '') + ' · 下一步：预览影响 → 确认发布';
-  }).catch(function(e){ btn.disabled = false; el('askNote').textContent = '生成失败：' + e.message; });
+    var sbTxt = '';
+    if(d.sandbox){
+      if(d.sandbox.ok){ sbTxt = d.sandbox.changed && d.sandbox.changed.length ? (' · 沙箱试跑通过（改了 ' + d.sandbox.changed.length + ' 处：' + d.sandbox.changed.join('；') + '）') : ' · 沙箱试跑通过（无异常）'; }
+      else sbTxt = ' · ⚠ 沙箱试跑异常：' + (d.sandbox.errors || []).join('；');
+    }
+    el('askNote').textContent = src + sbTxt + ((d.warnings && d.warnings.length) ? ' · ' + d.warnings.join('；') : '') + ' · 下一步：预览影响 → 确认发布';
+    if(revise) renderDiff(d);
+    saveDraft();
+    loadAiStat();
+  }
+  fetch('/api/hotpatch/ai-draft/stream', opt).then(function(r){
+    if(!r.ok || !r.body || !r.body.getReader){ return r.text().then(function(t){ try{ var j=JSON.parse(t); return { type:'done', result:j }; }catch(e){ return { type:'done', result:{ ok:false, error:'HTTP '+r.status } }; } }); }
+    var reader = r.body.getReader(); var dec = new TextDecoder('utf-8'); var buf = ''; var finalRes = null;
+    function pump(){
+      return reader.read().then(function(x){
+        if(x.done) return finalRes;
+        buf += dec.decode(x.value, { stream:true });
+        var idx;
+        while((idx = buf.indexOf('\n\n')) >= 0){
+          var chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          chunk.split('\n').forEach(function(line){
+            line = line.trim();
+            if(line.indexOf('data:') !== 0) return;
+            var j; try{ j = JSON.parse(line.slice(5).trim()); }catch(e){ return; }
+            if(j.type === 'delta'){ live.textContent += j.text || ''; live.scrollTop = live.scrollHeight; }
+            else if(j.type === 'done'){ finalRes = j.result || { ok:false, error:'空结果' }; }
+          });
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }).then(function(d){ finish(d); }).catch(function(e){
+    if(e && (e.name === 'AbortError' || String(e.message || '').indexOf('abort') >= 0)){ if(askTimer){ clearInterval(askTimer); askTimer=null; } setBusy(false); live.style.display='none'; return; }
+    /* 流式接口异常时退回普通接口再试一次 */
+    api('/api/hotpatch/ai-draft', { method:'POST', headers:{'Content-Type':'application/json'}, body: payload })
+      .then(function(r){ return r.json(); }).then(finish)
+      .catch(function(e2){ if(askTimer){ clearInterval(askTimer); askTimer=null; } setBusy(false); el('askNote').textContent = '生成失败：' + e2.message; });
+  });
+}
+function loadAiStat(){
+  api('/api/hotpatch/ai-stats', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var box = el('aiStat');
+    if(!box || !d || !d.ok) return;
+    box.innerHTML = '📊 累计生成 <b>' + (d.total||0) + '</b> 次：AI 产出 <b style="color:#7EE0A0">' + (d.ai||0) + '</b>（' + (d.firstTryRate||0) + '%）· 模板兜底 ' + (d.recipe||0) + ' · 骨架 ' + (d.skeleton||0) + ' · 失败 ' + (d.fail||0) + ' · 继续改 ' + (d.revise||0) + ' · 平均 ' + ((d.avgMs||0)/1000).toFixed(1) + 's · 已发布关联 ' + (d.published||0) + ' 次';
+  }).catch(function(){});
+}
+/* 草稿自动保存：刷新页面不丢，下次进来还能接着改 */
+function draftKeys(){ return ['fAsk','fFollow','fId','fVer','fPlat','fArch','fMinV','fMaxV','fNote','fPath','fBody']; }
+function saveDraft(){
+  try {
+    var o = {};
+    draftKeys().forEach(function(k){ var e = el(k); if(e) o[k] = e.value; });
+    o.__at = Date.now();
+    localStorage.setItem('khHpDraft', JSON.stringify(o));
+  } catch(e) {}
+}
+function restoreDraft(){
+  try {
+    var s = localStorage.getItem('khHpDraft');
+    if(!s) return false;
+    var o = JSON.parse(s);
+    if(!o || !o.__at) return false;
+    var any = false;
+    draftKeys().forEach(function(k){ if(typeof o[k] === 'string' && o[k]){ var e = el(k); if(e && !e.value){ e.value = o[k]; any = true; } } });
+    if(any) el('askNote').textContent = '已恢复上次未发布的草稿（' + new Date(o.__at).toLocaleString('zh-CN', {hour12:false}) + '）';
+    return any;
+  } catch(e) { return false; }
+}
+function hookDraftSave(){
+  draftKeys().forEach(function(k){ var e = el(k); if(e) e.addEventListener('input', saveDraft); });
+}
+
+/* 1.7.172 命中明细：点「已下发 N 台」在列表下方展开具体设备 */
+function showHits(id){
+  var box = el('hpDetail');
+  api('/api/hotpatch/hits?id=' + encodeURIComponent(id), { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ box.innerHTML = '<div class="pv">读取命中明细失败</div>'; return; }
+    if(!d.devices.length){ box.innerHTML = '<div class="pv">补丁 ' + esc(id) + ' 还没有设备命中过</div>'; return; }
+    box.innerHTML = '<div class="pv"><div style="font-weight:700;margin-bottom:6px">补丁 ' + esc(id) + ' 命中明细（' + d.devices.length + ' 台 / ' + d.hits + ' 次）</div>' +
+      '<table class="hit-tbl"><tr><th>设备</th><th>版本</th><th>平台</th><th>次数</th><th>最近</th></tr>' +
+      d.devices.map(function(x){ return '<tr><td>' + esc(x.deviceId) + '</td><td>' + esc(x.version||'-') + '</td><td>' + esc(x.platform||'-') + '</td><td>' + x.hits + '</td><td>' + esc(String(new Date(x.lastAt||0).toISOString()).replace('T',' ').slice(0,16)) + '</td></tr>'; }).join('') +
+      '</table></div>';
+    try{ box.scrollIntoView({ behavior:'smooth' }); }catch(e){}
+  }).catch(function(e){ box.innerHTML = '<div class="pv">读取命中明细失败：' + esc(e.message) + '</div>'; });
 }
 
 function body(){
@@ -179,10 +306,11 @@ function load(){
       var sig = p.signed ? (p.sigOk ? '<span class="tag ok">签名有效</span>' : '<span class="tag e">签名异常 ' + esc(p.sigWhy) + '</span>') : '<span class="tag e">未签名·不下发</span>';
       var act = p.active === false ? '<span class="tag w">已停用</span>' : '<span class="tag ok">生效中</span>';
       var hit = p.hit || {};
-      var hitTxt = hit.hits ? ('已下发 <b style="color:#7EE0A0">' + (hit.devices||0) + '</b> 台 / ' + hit.hits + ' 次 · 最近 ' + esc(String(new Date(hit.lastAt || 0).toISOString()).replace('T',' ').slice(0,16)))
+      var zero30 = (p.active !== false) && !hit.hits && (Date.parse(p.createdAt || '') || Date.now()) < Date.now() - 30 * 86400000;
+      var hitTxt = hit.hits ? ('已下发 <a href="javascript:void(0)" onclick="showHits(\'' + esc(p.id) + '\')"><b style="color:#7EE0A0">' + (hit.devices||0) + '</b> 台 / ' + hit.hits + ' 次</a> · 最近 ' + esc(String(new Date(hit.lastAt || 0).toISOString()).replace('T',' ').slice(0,16)))
         : '<span style="color:#8A8FA3">未下发命中（还没有设备拉到过这个补丁）</span>';
       return '<div class="row"><div style="flex:1;min-width:240px">' +
-        '<div class="t">' + esc(p.id) + ' <span style="color:#8A8FA3;font-weight:400">v' + esc(p.version) + '</span></div>' +
+        '<div class="t">' + esc(p.id) + ' <span style="color:#8A8FA3;font-weight:400">v' + esc(p.version) + '</span>' + (zero30 ? ' <span class="tag e">30 天零命中 · 可停用</span>' : '') + '</div>' +
         '<div class="m">' + sig + act + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
         '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
         '<div class="m">' + hitTxt + '</div>' +
@@ -279,9 +407,15 @@ function clearForm(){
   el('fPath').value = 'fix.js';
   pvSnapshot = ''; el('btnPub').disabled = true;
   el('pv').innerHTML = '';
+  var db = el('diffBox'); if(db) db.innerHTML = '';
+  var lv = el('live'); if(lv) lv.style.display = 'none';
+  try{ localStorage.removeItem('khHpDraft'); }catch(e){}
   el('pvNote').textContent = '必须先预览，确认受影响设备后才能发布';
   el('askNote').textContent = '已清空，可重新填写';
 }
 
 load();
+hookDraftSave();
+restoreDraft();
+loadAiStat();
 </script></body></html>

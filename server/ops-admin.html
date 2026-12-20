@@ -1,0 +1,226 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鸿汇影 · 运维台账与告警</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#0C0E16;color:#E7ECF5;font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 10px;color:#9AA6BD}
+.sub{color:#8A8FA3;font-size:12px;margin-bottom:14px}
+.bar{display:flex;gap:8px;align-items:center;margin:12px 0;flex-wrap:wrap}
+button{background:#262B3B;color:#E7ECF5;border:1px solid #333A50;border-radius:10px;padding:7px 14px;cursor:pointer;font-size:12px}
+button:hover{border-color:#4ADE80}
+button.pub{background:#2563EB;border-color:#2563EB;color:#fff;font-weight:700}
+button.dan{background:#3A1D22;border-color:#7F2A35;color:#FFB4BC}
+.note{font-size:12px;color:#9AA6C4;margin-left:auto}
+input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color:#E7ECF5;padding:7px 10px;font:13px/1.5 inherit}
+.tag{display:inline-block;font-size:10px;padding:1px 7px;border-radius:8px;margin-right:6px;background:#252A3A;color:#9AA6BD}
+.tag.ok{background:rgba(74,222,128,.14);color:#7EE0A0}
+.tag.e{background:rgba(239,68,68,.16);color:#FCA5A5}
+.tag.w{background:rgba(245,197,66,.14);color:#F5C542}
+.rows{display:flex;flex-direction:column;gap:8px}
+.row{background:#171A26;border:1px solid #262B3B;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.row .t{font-weight:700;font-size:13px}
+.m{font-size:11px;color:#8A8FA3;word-break:break-all}
+.empty{color:#8A8FA3;padding:22px;text-align:center;border:1px dashed #333A50;border-radius:12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.dot.on{background:#4ADE80;box-shadow:0 0 6px #4ADE80}
+.dot.off{background:#8A8FA3}
+.alert{display:flex;gap:10px;align-items:flex-start;background:#171A26;border:1px solid #333A50;border-radius:10px;padding:9px 12px;margin-bottom:7px}
+.alert.bad{border-color:#B03A2E;background:rgba(176,58,46,.12)}
+.alert.warn{border-color:#8A6A1E;background:rgba(245,197,66,.08)}
+.alert .cnt{font-weight:800;font-size:16px;margin-right:4px}
+.badge{position:absolute;min-width:16px;height:16px;border-radius:8px;background:#EF4444;color:#fff;font:700 10px/16px sans-serif;text-align:center;padding:0 4px;display:none}
+</style></head><body><div class="wrap">
+<h1>🧹 运维台账与告警</h1>
+<div class="sub">设备在线状态 / 异常汇总 / 设备台账清理与归档恢复 / 热补丁命中明细。清除与归档都会二次确认；归档过的设备可从「恢复归档」拉回来。</div>
+<div class="bar">
+  <button onclick="refreshAll()">⟳ 刷新全部</button>
+  <button onclick="location.href='/admin'">← 返回运维看板</button>
+  <button onclick="location.href='/admin/hotpatch'">🧩 热补丁页</button>
+  <button onclick="location.href='/admin/ai-code'">🤖 AI 改源码</button>
+  <span class="note" id="st"></span>
+</div>
+
+<h2>🔔 异常汇总</h2>
+<div id="alerts"><div class="empty">加载中…</div></div>
+
+<h2>🖥️ 设备台账</h2>
+<div class="bar">
+  <input id="q" oninput="renderDevs()" placeholder="搜设备 ID / 客户备注 / 型号 / 版本" style="min-width:240px">
+  <button onclick="renderDevs()">🔍 筛选</button>
+  <button onclick="devPurgeTest()">🧪 清除测试设备</button>
+  <button onclick="devArchive()">📦 归档 30 天未上报</button>
+  <button onclick="devRestore()" id="btnRestore">♻ 恢复归档</button>
+  <button class="dan" onclick="devPurge(7)">清除 7 天未上报</button>
+  <button class="dan" onclick="devPurge(30)">清除 30 天未上报</button>
+  <button class="dan" onclick="devClearAll()">🗑 清空全部</button>
+</div>
+<div class="bar" style="margin-top:-4px">
+  <label style="font-size:12px;color:#9AA6BD"><input type="checkbox" id="onlyOffline" onchange="renderDevs()"> 只看离线/超 1 小时没上报</label>
+  <span class="note" id="devInfo"></span>
+</div>
+<div id="devList" class="rows"><div class="empty">加载中…</div></div>
+
+<h2>🧩 热补丁命中明细</h2>
+<div class="sub">点「已下发 N 台」看具体哪些设备拉到了；生效中但 30 天零命中的会标「可停用」。</div>
+<div id="hitDetail"></div>
+<div id="hpList" class="rows"><div class="empty">加载中…</div></div>
+
+<h2>🤖 自动写补丁 · 生成统计</h2>
+<div id="aiStats"><div class="empty">加载中…</div></div>
+</div>
+<script>
+var KEY='khAdminToken';
+try { var _qt=new URLSearchParams(location.search).get('token'); if(_qt) localStorage.setItem(KEY,_qt); } catch(e){}
+function tok(){ try{ return localStorage.getItem(KEY)||''; }catch(e){ return ''; } }
+function api(url,opt){
+  opt=opt||{}; opt.headers=Object.assign({},opt.headers||{});
+  if(tok()) opt.headers['X-KH-Access-Token']=tok();
+  return fetch(url,opt);
+}
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function tm(t){ try{ return new Date(t).toLocaleString('zh-CN',{hour12:false}); }catch(e){ return '-'; } }
+function offTxt(m){ if(m<1) return '刚刚'; if(m<60) return m+' 分钟前'; if(m<1440) return Math.floor(m/60)+' 小时前'; return Math.floor(m/1440)+' 天前'; }
+var DEV=null, NOTES={};
+
+function loadAlerts(){
+  api('/api/alerts/summary',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var box=el('alerts');
+    if(!d||!d.ok){ box.innerHTML='<div class="empty">告警汇总读取失败：'+esc((d&&d.error)||'')+'</div>'; return; }
+    var items=d.items||[];
+    if(!items.length){ box.innerHTML='<div class="empty">✅ 暂无异常：设备 '+(d.total||0)+' 台，生效补丁 '+(d.activePatch||0)+' 个</div>'; return; }
+    box.innerHTML=items.map(function(it){
+      return '<div class="alert '+(it.level==='bad'?'bad':'warn')+'"><div style="font-size:17px">'+(it.level==='bad'?'❌':'⚠️')+'</div><div style="flex:1"><div class="t"><b>'+esc(it.title)+'</b></div><div class="m">'+esc(it.detail||'')+'</div></div></div>';
+    }).join('')+'<div class="m" style="margin-top:4px">汇总于 '+tm(d.at)+' · 设备 '+(d.total||0)+' 台 · 生效补丁 '+(d.activePatch||0)+' 个</div>';
+  }).catch(function(e){ el('alerts').innerHTML='<div class="empty">告警汇总读取失败：'+esc(e.message)+'</div>'; });
+}
+
+function loadNotes(){
+  return api('/api/devices/notes',{cache:'no-store'}).then(function(r){return r.json();}).then(function(n){ NOTES=(n&&n.notes)||{}; }).catch(function(){ NOTES={}; });
+}
+function loadDevs(){
+  return api('/api/reports?limit=1',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    DEV=d; renderDevs();
+  }).catch(function(e){ el('devList').innerHTML='<div class="empty">设备读取失败：'+esc(e.message)+'</div>'; });
+}
+function renderDevs(){
+  if(!DEV) return;
+  var dvs=(DEV.devices||[]).slice();
+  var q=((el('q')||{}).value||'').trim().toLowerCase();
+  if(q) dvs=dvs.filter(function(x){ var hw=x.hw||{}; return [x.deviceId,x.version,NOTES[x.deviceId],hw.model,hw.platform,x.device||''].join(' ').toLowerCase().indexOf(q)>=0; });
+  if(el('onlyOffline').checked) dvs=dvs.filter(function(x){ return !x.online || (x.offlineMin||0)>=60; });
+  el('devInfo').textContent='共 '+dvs.length+' 台（在线 '+(DEV.devices||[]).filter(function(x){return x.online;}).length+' / 离线 '+(DEV.devices||[]).filter(function(x){return !x.online;}).length+'）';
+  if(!dvs.length){ el('devList').innerHTML='<div class="empty">没有符合筛选条件的设备</div>'; return; }
+  el('devList').innerHTML=dvs.map(function(x){
+    var hw=x.hw||{};
+    var aliases=Array.isArray(x.aliases)?x.aliases:[];
+    var all=[x.deviceId].concat(aliases).join(',');
+    var note=NOTES[x.deviceId]||'';
+    var on=x.online?'<span class="tag ok"><span class="dot on"></span>在线</span>':'<span class="tag w"><span class="dot off"></span>离线 '+esc(offTxt(x.offlineMin||0))+'</span>';
+    return '<div class="row"><div style="flex:1;min-width:240px">'+
+      '<div class="t">'+on+(note?('<span style="color:#F5C542">【'+esc(note)+'】</span> '):'')+esc(x.deviceId)+
+        (aliases.length?(' <span style="color:#8A8FA3;font-weight:400">· 同机多ID ×'+aliases.length+'</span>'):'')+
+        (x.safeMode?' <span class="tag e">进过安全模式</span>':'')+'</div>'+
+      '<div class="m">版本 '+esc(x.version||'-')+' · 上报 '+x.n+' 次 · 最近 '+tm(x.lastAt)+'（'+esc(offTxt(x.offlineMin||0))+'）</div>'+
+      '<div class="m">'+(hw.model?('型号 '+esc(hw.model)+' · '):'')+(hw.cores?('CPU '+hw.cores+' 核 · '):'')+(hw.memGB?('内存 '+hw.memGB+'GB · '):'')+esc(hw.platform||'')+' '+esc(hw.screen||'')+'</div>'+
+      '</div>'+
+      '<button onclick="mtNote(\''+esc(x.deviceId).replace(/'/g,'')+'\')">✏️ 备注</button>'+
+      '<button class="dan" onclick="devDel(\''+esc(all).replace(/&/g,'')+'\')">🗑 清除'+(aliases.length?('（含旧ID共 '+(aliases.length+1)+' 个）'):'')+'</button>'+
+      '</div>';
+  }).join('');
+}
+function mtNote(id){
+  var cur=NOTES[id]||'';
+  var v=prompt('给这台设备起个名字（客户 / 位置 / 用途），留空清除：',cur);
+  if(v===null) return;
+  api('/api/devices/note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:id,note:v}),cache:'no-store'})
+    .then(function(r){return r.json();}).then(function(d){ if(d&&d.ok){ NOTES[id]=d.note||''; refreshAll(); } else alert('保存失败：'+((d&&d.error)||'')); }).catch(function(e){ alert('保存失败：'+e.message); });
+}
+function devDel(idsStr){
+  var ids=String(idsStr||'').split(',').filter(Boolean);
+  if(!ids.length) return;
+  if(!confirm('清除设备 '+ids[0]+(ids.length>1?(' 及同机旧 ID 共 '+ids.length+' 个'):'')+'？\n它的上报记录会从台账和列表里一起删掉，之后它再上报才会重新出现。')) return;
+  api('/api/devices/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceIds:ids})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('清除失败：'+(d.error||'')); return; } refreshAll(); }).catch(function(e){ alert('清除失败：'+e.message); });
+}
+function devPurgeTest(){
+  if(!confirm('清除测试/内测设备（verify-* / baseline-* / dev-* / selftest* / tmp-* / test-* 等）？\n这些设备的上报记录和台账都会被删掉。')) return;
+  api('/api/devices/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({test:true})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert(d.error||'没有测试设备可清'); return; } alert('已清除 '+d.cleared+' 台测试设备'); refreshAll(); }).catch(function(e){ alert('清除失败：'+e.message); });
+}
+function devArchive(){
+  if(!confirm('把 30 天未上报的设备归档到 devices-archive.jsonl？\n归档不删除，之后可以点「恢复归档」拉回来。')) return;
+  api('/api/devices/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:30})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('归档失败：'+(d.error||'')); return; } alert('已归档 '+(d.archivedDevices||0)+' 台设备（剩余 '+(d.remainingDevices||0)+' 台）'); refreshAll(); }).catch(function(e){ alert('归档失败：'+e.message); });
+}
+function devRestore(){
+  api('/api/devices/archive',{cache:'no-store'}).then(function(r){return r.json();}).then(function(info){
+    var n=(info&&info.archivedDevices)||0;
+    if(!n){ alert('归档里没有设备可恢复'); return; }
+    if(!confirm('归档里有 '+n+' 台设备（'+(info.lines||0)+' 行记录）。\n点确定把台账里已不存在的设备全部恢复到设备列表。')) return;
+    return api('/api/devices/restore-archive',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'})
+      .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('恢复失败：'+(d.error||'')); return; } alert('已恢复 '+(d.restored||0)+' 台设备到台账'); refreshAll(); });
+  }).catch(function(e){ alert('恢复失败：'+e.message); });
+}
+function devPurge(n){
+  if(!confirm('清除 '+n+' 天未上报的设备？\n这些设备的上报记录和台账都会删掉（不可恢复，建议先「归档」），确定继续？')) return;
+  api('/api/devices/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:n})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert(d.error||'没有可清除的设备'); return; } alert('已清除 '+d.cleared+' 台设备'); refreshAll(); }).catch(function(e){ alert('清除失败：'+e.message); });
+}
+function devClearAll(){
+  if(!confirm('清空全部设备？\n所有设备的上报记录和台账都会被删掉（不可恢复），确定继续？')) return;
+  if(!confirm('再确认一次：真的要清空全部设备吗？')) return;
+  api('/api/devices/purge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({all:true})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('清空失败：'+(d.error||'')); return; } alert('已清空 '+d.cleared+' 台设备'); refreshAll(); }).catch(function(e){ alert('清空失败：'+e.message); });
+}
+
+var PATCHES={};
+function loadHp(){
+  api('/api/hotpatch/list',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var box=el('hpList');
+    if(!d||!d.ok){ box.innerHTML='<div class="empty">读取失败</div>'; return; }
+    var ps=d.patches||[]; PATCHES={};
+    ps.forEach(function(p){ PATCHES[p.id]=p; });
+    if(!ps.length){ box.innerHTML='<div class="empty">还没发过补丁</div>'; return; }
+    var now=Date.now();
+    box.innerHTML=ps.map(function(p){
+      var hit=p.hit||{};
+      var zero30=(p.active!==false)&&!hit.hits&&(Date.parse(p.createdAt||'')||now)<now-30*86400000;
+      var hitTxt=hit.hits?('已下发 <a href="javascript:void(0)" onclick="showHits(\''+esc(p.id)+'\')"><b style="color:#7EE0A0">'+hit.devices+'</b> 台 / '+hit.hits+' 次</a> · 最近 '+tm(hit.lastAt))
+        :'<span style="color:#8A8FA3">未下发命中</span>';
+      return '<div class="row"><div style="flex:1;min-width:240px">'+
+        '<div class="t">'+esc(p.id)+' <span style="color:#8A8FA3;font-weight:400">v'+esc(p.version)+'</span> '+
+          (p.active===false?'<span class="tag w">已停用</span>':'<span class="tag ok">生效中</span>')+
+          (zero30?'<span class="tag e">30 天零命中 · 可停用</span>':'')+'</div>'+
+        '<div class="m">'+hitTxt+(p.note?' · '+esc(p.note):'')+'</div>'+
+        '</div></div>';
+    }).join('');
+  }).catch(function(){ el('hpList').innerHTML='<div class="empty">读取失败</div>'; });
+}
+function showHits(id){
+  api('/api/hotpatch/hits?id='+encodeURIComponent(id),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!d||!d.ok){ el('hitDetail').innerHTML='<div class="empty">读取命中明细失败</div>'; return; }
+    if(!d.devices.length){ el('hitDetail').innerHTML='<div class="row"><div class="m">补丁 '+esc(id)+' 还没有任何设备命中过</div></div>'; return; }
+    el('hitDetail').innerHTML='<div class="row" style="display:block"><div class="t" style="margin-bottom:6px">补丁 '+esc(id)+' 命中明细（'+d.devices.length+' 台 / '+d.hits+' 次）</div>'+
+      '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#9AA6BD;text-align:left"><th style="padding:4px 8px">设备</th><th style="padding:4px 8px">版本</th><th style="padding:4px 8px">平台</th><th style="padding:4px 8px">次数</th><th style="padding:4px 8px">最近</th></tr>'+
+      d.devices.map(function(x){ return '<tr style="border-top:1px solid #262B3B"><td style="padding:4px 8px">'+esc(x.deviceId)+(NOTES[x.deviceId]?(' 【'+esc(NOTES[x.deviceId])+'】'):'')+'</td><td style="padding:4px 8px">'+esc(x.version||'-')+'</td><td style="padding:4px 8px">'+esc(x.platform||'-')+'</td><td style="padding:4px 8px">'+x.hits+'</td><td style="padding:4px 8px">'+tm(x.lastAt)+'</td></tr>'; }).join('')+
+      '</table></div>';
+  }).catch(function(e){ el('hitDetail').innerHTML='<div class="empty">读取命中明细失败：'+esc(e.message)+'</div>'; });
+}
+function loadAiStats(){
+  api('/api/hotpatch/ai-stats',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var box=el('aiStats');
+    if(!d||!d.ok){ box.innerHTML='<div class="empty">统计读取失败</div>'; return; }
+    var head='<div class="row" style="display:block"><div class="m">共生成 <b>'+(d.total||0)+'</b> 次 · AI 产出 <b style="color:#7EE0A0">'+(d.ai||0)+'</b> 次 · 模板兜底 '+(d.recipe||0)+' 次 · 骨架 '+(d.skeleton||0)+' 次 · 失败 '+(d.fail||0)+' 次 · 继续改 '+(d.revise||0)+' 次 · 平均耗时 '+((d.avgMs||0)/1000).toFixed(1)+'s · 已发布关联 '+(d.published||0)+' 次'+(d.sandboxFail?(' · 沙箱试跑拦截 '+(d.sandboxFail||0)):'')+'</div>';
+    var rows=(d.recent||[]).map(function(r){
+      return '<div class="m" style="margin-top:4px">'+(r.ok?'✅':'❌')+' '+tm(r.at)+' · '+esc(r.source==='ai'?('AI'+(r.revise?'（继续改）':'')):r.source==='recipe'?'模板 '+r.recipeId:r.source==='skeleton'?'骨架':'失败')+(r.ms?(' · '+(r.ms/1000).toFixed(1)+'s'):'')+' · '+esc(r.problem||'')+(r.error?(' · <span style="color:#FCA5A5">'+esc(r.error)+'</span>'):'')+'</div>';
+    }).join('');
+    box.innerHTML=head+rows+'</div>';
+  }).catch(function(){ el('aiStats').innerHTML='<div class="empty">统计读取失败</div>'; });
+}
+function refreshAll(){ loadNotes().then(function(){ loadDevs(); }); loadAlerts(); loadHp(); loadAiStats(); }
+refreshAll();
+setInterval(function(){ if(!document.hidden) refreshAll(); }, 60000);
+</script></body></html>

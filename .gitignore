@@ -112,3 +112,5 @@ harmony/entry/src/main/resources/rawfile/www/seed/
 server/data/vod-sources.json
 # 自愈报告：每次巡检重写，只作本地诊断用
 server/data/自愈报告.txt
+
+server/data/ai-code/

@@ -84,6 +84,7 @@ const pairCode = require('./pair-code');            // 配对码（类似 Jellyf
 const searchHot = require('./search-hot');          // 1.7.153 搜索热词（真实搜索计数 + 片库高分片名兜底）
 const hotpatch = require('./hotpatch');             // 1.7.153 Web 层定向热补丁（按平台/架构/版本匹配下发）
 const hotpatchAi = require('./hotpatch-ai');         // 1.7.171 热补丁「自动写补丁」：大白话描述 → 生成补丁 JS 草案（只出草案，不自动发布）
+const aiCoder = require('./ai-coder');              // 1.7.172 AI 直接改项目源码：SEARCH/REPLACE → diff → 门禁 → 人工确认写入/回滚
 const autoFollow = require('./auto-follow');        // 1.7.153 追剧自动补新集（订阅的剧按来源站回捞最新分集）
 const distCleanup = require('./dist-cleanup');       // dist 体积治理：归档副本清理
 const opsConfig = require('./ops-config');           // 白名单 / 推荐位 / 更新通道可配置项
@@ -585,6 +586,34 @@ function archiveStaleDevices(days) {
   try { deviceOptimizer.run(); } catch (e) {}
   return { ok: true, archivedDevices: stale.size, archivedLines: arch.length, remainingDevices: Object.keys(lastAt).length - stale.size };
 }
+/* 1.7.172 归档恢复：把 devices-archive.jsonl 里「台账里已经没有」的设备挪回 devices.jsonl（误归档/客户又回来了可救回） */
+function restoreArchivedDevices(opts) {
+  opts = opts || {};
+  const p = path.join(DATA_DIR, 'devices.jsonl');
+  const ap = path.join(DATA_DIR, 'devices-archive.jsonl');
+  let archLines = [];
+  try { archLines = fs.readFileSync(ap, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) { return { ok: true, restored: 0, archivedLeft: 0 }; }
+  if (!archLines.length) return { ok: true, restored: 0, archivedLeft: 0 };
+  let curLines = [];
+  try { curLines = fs.readFileSync(p, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) {}
+  const have = new Set();
+  for (const l of curLines) { try { const r = JSON.parse(l); have.add(String(r.deviceId || r.id || '')); } catch (e) {} }
+  const want = (opts.ids && opts.ids.length) ? new Set(opts.ids.map(String)) : null;
+  const moved = [], left = [];
+  for (const l of archLines) {
+    let id = '';
+    try { const r = JSON.parse(l); id = String(r.deviceId || r.id || ''); } catch (e) {}
+    if (id && !have.has(id) && (!want || want.has(id))) { moved.push(l); have.add(id); } else left.push(l);
+  }
+  if (!moved.length) return { ok: true, restored: 0, archivedLeft: left.length };
+  try {
+    fs.writeFileSync(p, (curLines.concat(moved)).join('\n') + '\n', 'utf8');
+    fs.writeFileSync(ap, left.length ? (left.join('\n') + '\n') : '', 'utf8');
+  } catch (e) { return { ok: false, error: String((e && e.message) || e), restored: 0 }; }
+  try { deviceOptimizer.run(); } catch (e) {}
+  return { ok: true, restored: moved.length - 0, archivedLeft: left.length };
+}
+
 const FEATURES_FILE = path.join(__dirname, '..', 'features', 'manifest.json');
 const PRESETS_FILE = path.join(__dirname, '..', 'features', 'presets.json');
 const FEEDBACK_FILE = path.join(DATA_DIR, 'feedback.jsonl');            // 自动反馈通道（深开鸿端回传 + 中枢自动反馈）
@@ -716,6 +745,8 @@ function withAdminBack(html) {
     ['/admin/features', '🧩 功能追踪'],
     ['/admin/sites', '🌐 平台条目'],
     ['/admin/devices', '📱 设备能力表'],
+    ['/admin/ops', '🧹 运维台账与告警'],
+    ['/admin/ai-code', '🤖 AI 改源码'],
     ['/admin/insights', '📊 维护决策'],
     ['/admin/selfupdate', '🔄 自更新']
   ];
@@ -2593,6 +2624,69 @@ function handleRequest(req, res) {
     });
     return;
   }
+  /* 1.7.172 归档恢复 + 归档文件统计：清除/归档前都能先看清数量，误删误归档可从归档里拉回来 */
+  if (u.pathname === '/api/devices/archive' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    let lines = [];
+    try { lines = fs.readFileSync(path.join(DATA_DIR, 'devices-archive.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) {}
+    const ids = {};
+    for (const l of lines) { try { const r = JSON.parse(l); const id = String(r.deviceId || r.id || ''); if (id) ids[id] = 1; } catch (e) {} }
+    send(res, 200, { ok: true, lines: lines.length, archivedDevices: Object.keys(ids).length });
+    return;
+  }
+  if (u.pathname === '/api/devices/restore-archive' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      let r; try { r = restoreArchivedDevices({ ids: Array.isArray(b.ids) ? b.ids : [] }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  /* 1.7.172 异常汇总：给运维面板顶部红点用（离线/错误设备/零命中补丁），一次请求拿全 */
+  if (u.pathname === '/api/alerts/summary' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    try {
+      const now = Date.now();
+      const byDev = new Map();
+      for (const x of reports) {
+        const k = String(x.deviceId || '?');
+        const at = Number(x.receivedAt || 0);
+        const o = byDev.get(k) || { deviceId: k, lastAt: 0, err24: 0, lastErr: '' };
+        if (at > o.lastAt) o.lastAt = at;
+        if (at >= now - 86400000) {
+          const errs = (x.issues || []).filter((i) => /^(error|fatal)$/i.test(String((i && i.sev) || '')));
+          if (errs.length) { o.err24 += errs.length; o.lastErr = String(errs[0].msg || errs[0].kind || '').slice(0, 80); }
+        }
+        byDev.set(k, o);
+      }
+      const devs = [...byDev.values()];
+      const offline1h = devs.filter((d) => d.lastAt < now - 3600000).length;
+      const stale7d = devs.filter((d) => d.lastAt < now - 7 * 86400000).length;
+      const errDevs = devs.filter((d) => d.err24 > 0).sort((a, b) => b.err24 - a.err24);
+      let zeroHit = 0, activePatch = 0;
+      try {
+        const hs = hotpatch.hitStats();
+        const ps = hotpatch.list().patches || [];
+        for (const p of ps) {
+          if (p.active === false) continue;
+          activePatch += 1;
+          const created = Date.parse(p.createdAt || '') || 0;
+          const h = (hs && hs[p.id]) || { hits: 0 };
+          if ((!h.hits) && created && (now - created) > 30 * 86400000) zeroHit += 1;
+        }
+      } catch (e) {}
+      const items = [];
+      if (errDevs.length) items.push({ level: 'bad', title: '近 24 小时有报错的设备 ' + errDevs.length + ' 台', detail: errDevs.slice(0, 3).map((d) => d.deviceId + ' ×' + d.err24 + (d.lastErr ? (' ' + d.lastErr) : '')).join('；'), key: 'errors' });
+      if (stale7d) items.push({ level: 'warn', title: '7 天以上没上报的设备 ' + stale7d + ' 台', detail: '可在「设备台账」里归档，避免列表越堆越多', key: 'stale' });
+      if (offline1h) items.push({ level: 'warn', title: '超过 1 小时没上报（离线）' + offline1h + ' 台', detail: '离线 1 小时以上：可能关机或掉线', key: 'offline' });
+      if (zeroHit) items.push({ level: 'warn', title: '生效中但 30 天零命中的补丁 ' + zeroHit + ' 个', detail: '没人拉到过，考虑停用清理', key: 'zerohit' });
+      send(res, 200, { ok: true, at: now, total: devs.length, offline1h: offline1h, stale7d: stale7d, errDevices: errDevs.length, activePatch: activePatch, zeroHit30d: zeroHit, items: items });
+    } catch (e) {
+      send(res, 500, { ok: false, error: String((e && e.message) || e) });
+    }
+    return;
+  }
   /* 1.7.171 手动触发设备台账归档（days 默认 30 天）；平时服务每 6 小时自动跑 */
   if (u.pathname === '/api/devices/archive' && req.method === 'POST') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
@@ -3236,6 +3330,7 @@ function handleRequest(req, res) {
       try { p = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败：' + e.message }); return; }
       let r;
       try { r = hotpatch.publish(p); } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); return; }
+      if (r && r.ok) { try { hotpatchAi.markPublished(r.patch && r.patch.id); } catch (e) {} }
       send(res, r.ok ? 200 : 400, r);
     });
     return;
@@ -3314,6 +3409,124 @@ function handleRequest(req, res) {
       }).catch(function (e) {
         send(res, 500, { ok: false, error: String((e && e.message) || e) });
       });
+    });
+    return;
+  }
+
+  /* 1.7.172 流式自动写补丁（SSE）：边生成边推到页面，可随时中断；客户端断开 → 服务端取消 AI 请求 */
+  if (u.pathname === '/api/hotpatch/ai-draft/stream' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败：' + e.message }); return; }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
+      let closed = false;
+      let ac = null;
+      try { ac = new AbortController(); } catch (e) { ac = { aborted: false, abort() { this.aborted = true; }, addEventListener() {} }; }
+      const ping = setInterval(function () { try { if (!closed) res.write(': ping\n\n'); } catch (e) {} }, 8000);
+      try { ping.unref(); } catch (e) {}
+      function push(obj) { try { if (!closed) res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} }
+      function endWith(o) { try { clearInterval(ping); } catch (e) {} push(Object.assign({ type: 'done' }, o || {})); closed = true; try { res.end(); } catch (e) {} }
+      /* 必须监听 res 的 close（客户端断开），不能监听 req：req 的 close 在请求体读完就会触发，会立刻误取消生成 */
+      res.on('close', function () { if (!closed) { closed = true; try { clearInterval(ping); } catch (e) {} try { ac.abort(); } catch (e) {} } });
+      push({ type: 'start' });
+      Promise.resolve().then(function () {
+        return hotpatchAi.aiDraft(p, {
+          signal: ac.signal,
+          onDelta: function (d, full) { push({ type: 'delta', text: d, len: (full || '').length }); }
+        });
+      }).then(function (r) {
+        /* 流式文本只在生成过程中给人看，最终结果仍以校验后的 code 为准 */
+        endWith({ result: r || { ok: false, error: 'no result' } });
+      }).catch(function (e) {
+        endWith({ result: { ok: false, error: String((e && e.message) || e) } });
+      });
+    });
+    return;
+  }
+  /* 1.7.172 自动写补丁统计：生成次数 / AI 占比 / 成功失败 / 是否发布过 */
+  if (u.pathname === '/api/hotpatch/ai-stats' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    let st = {};
+    try { st = hotpatchAi.draftStats(15); } catch (e) { st = { error: String((e && e.message) || e) }; }
+    send(res, 200, Object.assign({ ok: true }, st));
+    return;
+  }
+  /* 1.7.172 热补丁命中明细：点「已下发 N 台」看具体设备清单 */
+  if (u.pathname === '/api/hotpatch/hits' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const id = String(u.searchParams.get('id') || '').trim();
+    if (!id) { send(res, 400, { ok: false, error: '缺 id' }); return; }
+    let r;
+    try { r = hotpatch.hitDetail(id); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    send(res, 200, r);
+    return;
+  }
+
+  /* ---------- 1.7.172 AI 直接改项目源码（仅开发端） ---------- */
+  if (u.pathname === '/api/ai-code/search' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      let r; try { r = aiCoder.search(b.q || b.query || '', Number(b.limit) || 20); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  if (u.pathname === '/api/ai-code/list' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    let r; try { r = aiCoder.listProposals(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    send(res, 200, r);
+    return;
+  }
+  if (u.pathname === '/api/ai-code/draft' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      Promise.resolve().then(function () { return aiCoder.draftEdit(b); }).then(function (r) {
+        send(res, r && r.ok ? 200 : 400, r || { ok: false, error: 'no result' });
+      }).catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+  if (u.pathname === '/api/ai-code/approve' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      if (!b.id) { send(res, 400, { ok: false, error: '缺建议 id' }); return; }
+      Promise.resolve().then(function () { return aiCoder.approve(b.id); }).then(function (r) {
+        send(res, r && r.ok ? 200 : 400, r || { ok: false, error: 'no result' });
+      }).catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+  if (u.pathname === '/api/ai-code/reject' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      let r; try { r = aiCoder.reject(b.id); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  if (u.pathname === '/api/ai-code/revert' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      let r; try { r = aiCoder.revert(b.id); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+  /* 单条修改建议详情（含 diff 行与改写后全文，给页面展开看） */
+  if (u.pathname === '/api/ai-code/get' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const p = aiCoder.loadProposal(u.searchParams.get('id') || '');
+    if (!p) { send(res, 404, { ok: false, error: '找不到这条建议' }); return; }
+    send(res, 200, {
+      ok: true, id: p.id, path: p.path, problem: p.problem, status: p.status, createdAt: p.createdAt,
+      diff: p.diff, checks: p.checks, checkOk: p.checkOk, checkError: p.checkError, appliedAt: p.appliedAt || '',
+      commit: p.commit || '', newContent: p.newContent
     });
     return;
   }
@@ -5578,8 +5791,12 @@ function handleRequest(req, res) {
       if (!k) continue;
       if (!grp[k]) grp[k] = d; else { grp[k].aliases.push(d.deviceId); d.aliasOf = grp[k].deviceId; }
     }
-    /* 被归并的旧 ID 不单独占一行，挂在主 ID 的 aliases 里 */
-    const devices = allDevs.filter((d) => !d.aliasOf).slice(0, 120);
+    /* 被归并的旧 ID 不单独占一行，挂在主 ID 的 aliases 里；1.7.172 附在线状态（10 分钟内有上报算在线） */
+    const _nowMs = Date.now();
+    const devices = allDevs.filter((d) => !d.aliasOf).slice(0, 120).map((d) => {
+      const offMin = Math.max(0, Math.floor((_nowMs - (Number(d.lastAt) || 0)) / 60000));
+      return Object.assign({}, d, { online: offMin < 10, offlineMin: offMin });
+    });
     send(res, 200, { ok: true, stats: stats(), total: reports.length, filtered: list.length, devices, reports: list.slice(-limit).reverse() });
     return;
   }
@@ -6106,6 +6323,27 @@ function handleRequest(req, res) {
     } catch (e) {
       send(res, 500, { ok: false, error: '读不到 hotpatch-admin.html：' + String((e && e.message) || e) });
     }
+    return;
+  }
+
+  if (u.pathname === '/admin/ops' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    cors(res);
+    try {
+      const html = withAdminBack(require('fs').readFileSync(require('path').join(__dirname, 'ops-admin.html'), 'utf8'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+    } catch (e) { send(res, 500, { ok: false, error: '读不到 ops-admin.html：' + String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/admin/ai-code' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    cors(res);
+    try {
+      const html = withAdminBack(require('fs').readFileSync(require('path').join(__dirname, 'ai-code-admin.html'), 'utf8'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+    } catch (e) { send(res, 500, { ok: false, error: '读不到 ai-code-admin.html：' + String((e && e.message) || e) }); }
     return;
   }
 

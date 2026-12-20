@@ -55,6 +55,29 @@ function hitStats() {
   return res;
 }
 
+/* 1.7.172 命中明细：点「已下发 N 台」看具体哪些设备、版本、次数、最近时间 */
+function hitDetail(id) {
+  id = safeId(id);
+  const map = {};
+  let lines = [];
+  try { lines = fs.readFileSync(STATS, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) { return { ok: true, id: id, hits: 0, devices: [], recent: [] }; }
+  let total = 0; const recent = [];
+  for (const l of lines.slice(-20000)) {
+    let r; try { r = JSON.parse(l); } catch (e) { continue; }
+    if (!r || r.id !== id) continue;
+    total += 1;
+    const dk = String(r.deviceId || '?');
+    const o = map[dk] || (map[dk] = { deviceId: dk, hits: 0, version: '', platform: '', lastAt: 0 });
+    o.hits += 1; o.lastAt = Math.max(o.lastAt, Number(r.at) || 0);
+    if (r.version) o.version = String(r.version);
+    if (r.platform) o.platform = String(r.platform);
+    recent.push({ at: Number(r.at) || 0, deviceId: dk, version: String(r.version || ''), platform: String(r.platform || '') });
+  }
+  const devices = Object.keys(map).map((k) => map[k]).sort((a, b) => b.lastAt - a.lastAt);
+  recent.sort((a, b) => b.at - a.at);
+  return { ok: true, id: id, hits: total, devices: devices, recent: recent.slice(0, 50) };
+}
+
 /* 1.7.160 签名：补丁在客户端是 new Function 执行，等于远程代码执行。
    只校验 SHA-256 只能证明「文件没传坏」，不能证明「是我们发的」。
    私钥只在开发机（默认 ~/.honghub-keys/hotpatch-priv.pem，可用 KH_HOTPATCH_KEY 覆盖），
@@ -371,4 +394,4 @@ function rollback(id) {
   };
 }
 
-module.exports = { publish, list, deactivate, remove, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, recordHit, hitStats, privPath, pubPath, DIR, FILE };
+module.exports = { publish, list, deactivate, remove, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, recordHit, hitStats, hitDetail, privPath, pubPath, DIR, FILE };

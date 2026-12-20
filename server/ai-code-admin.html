@@ -1,0 +1,165 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鸿汇影 · AI 改源码</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#0C0E16;color:#E7ECF5;font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 10px;color:#9AA6BD}
+.sub{color:#8A8FA3;font-size:12px;margin-bottom:14px}
+.bar{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
+button{background:#262B3B;color:#E7ECF5;border:1px solid #333A50;border-radius:10px;padding:7px 14px;cursor:pointer;font-size:12px}
+button:hover{border-color:#4ADE80}
+button.pub{background:#2563EB;border-color:#2563EB;color:#fff;font-weight:700}
+button.pub:disabled{opacity:.45;cursor:not-allowed}
+button.dan{background:#3A1D22;border-color:#7F2A35;color:#FFB4BC}
+.note{font-size:12px;color:#9AA6C4;margin-left:auto}
+input,textarea{background:#12141F;border:1px solid #2A3042;border-radius:8px;color:#E7ECF5;padding:7px 10px;font:13px/1.5 inherit}
+textarea{font-size:13px;resize:vertical;width:100%}
+.row{background:#171A26;border:1px solid #262B3B;border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px}
+.row .t{font-weight:700;font-size:13px}
+.m{font-size:11px;color:#8A8FA3;word-break:break-all}
+.tag{display:inline-block;font-size:10px;padding:1px 7px;border-radius:8px;margin-right:6px;background:#252A3A;color:#9AA6BD}
+.tag.ok{background:rgba(74,222,128,.14);color:#7EE0A0}
+.tag.e{background:rgba(239,68,68,.16);color:#FCA5A5}
+.tag.w{background:rgba(245,197,66,.14);color:#F5C542}
+.empty{color:#8A8FA3;padding:22px;text-align:center;border:1px dashed #333A50;border-radius:12px}
+.diff{font:12px/1.5 ui-monospace,Consolas,monospace;background:#0F121C;border:1px solid #262B3B;border-radius:10px;padding:10px 12px;overflow:auto;max-height:460px;white-space:pre}
+.diff .add{color:#7EE0A0;background:rgba(74,222,128,.08);display:block}
+.diff .del{color:#FCA5A5;background:rgba(239,68,68,.10);display:block}
+.diff .ctx{color:#9AA6BD;display:block}
+.fitem{cursor:pointer}
+.fitem:hover{border-color:#4ADE80}
+</style></head><body><div class="wrap">
+<h1>🤖 AI 改源码</h1>
+<div class="sub">选一个源码文件，用大白话描述要改什么 → AI 给出 SEARCH/REPLACE 改动 → 服务端精确套用并做语法门禁 → 你在这里看清 diff 后点「确认写入项目」才会写盘并提交 git（只提交这一个文件）；不满意可「驳回」或写入后「回滚」。AI 不会自动推送远端。</div>
+<div class="bar">
+  <button onclick="location.href='/admin'">← 返回运维看板</button>
+  <button onclick="location.href='/admin/hotpatch'">🧩 热补丁页</button>
+  <button onclick="location.href='/admin/ops'">🧹 运维台账</button>
+  <button onclick="loadList()">⟳ 刷新列表</button>
+  <span class="note" id="st"></span>
+</div>
+
+<h2>① 找文件</h2>
+<div class="bar">
+  <input id="q" placeholder="输入关键词：函数名 / 中文文案 / 路由路径，如 ai-draft" style="min-width:320px" onkeydown="if(event.key==='Enter')doSearch()">
+  <button onclick="doSearch()">🔍 搜索源码</button>
+  <input id="fPath" placeholder="或直接填相对路径，如 server/hotpatch.js" style="min-width:320px">
+</div>
+<div id="files"></div>
+
+<h2>② 描述要改什么</h2>
+<textarea id="ask" rows="3" placeholder="例：热补丁列表里「已停用」标签改成红色 / 在 /admin 顶部加一个提示 / 把超时从 30s 改成 60s（写清楚改哪里、改成什么，越具体越好）"></textarea>
+<div class="bar">
+  <button class="pub" id="btnDraft" onclick="draft()">🤖 让 AI 生成修改建议</button>
+  <span class="note" id="draftNote">只生成建议，不会直接改文件</span>
+</div>
+<div id="draftOut"></div>
+
+<h2>📜 修改记录（可回滚）</h2>
+<div id="list"><div class="empty">加载中…</div></div>
+</div>
+<script>
+var KEY='khAdminToken';
+try { var _qt=new URLSearchParams(location.search).get('token'); if(_qt) localStorage.setItem(KEY,_qt); } catch(e){}
+function tok(){ try{ return localStorage.getItem(KEY)||''; }catch(e){ return ''; } }
+function api(url,opt){ opt=opt||{}; opt.headers=Object.assign({},opt.headers||{}); if(tok()) opt.headers['X-KH-Access-Token']=tok(); return fetch(url,opt); }
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function tm(t){ try{ return new Date(t).toLocaleString('zh-CN',{hour12:false}); }catch(e){ return '-'; } }
+
+function doSearch(){
+  var q=el('q').value.trim(); if(!q){ alert('先输入关键词'); return; }
+  el('files').innerHTML='<div class="empty">搜索中…</div>';
+  api('/api/ai-code/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:q})})
+    .then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok){ el('files').innerHTML='<div class="empty">搜索失败：'+esc((d&&d.error)||'')+'</div>'; return; }
+      if(!d.files.length){ el('files').innerHTML='<div class="empty">没搜到包含「'+esc(q)+'」的源码文件</div>'; return; }
+      el('files').innerHTML=d.files.map(function(f){
+        return '<div class="row fitem" onclick="pick(\''+esc(f.path)+'\')"><div style="flex:1"><div class="t">'+esc(f.path)+' <span class="m">'+Math.round(f.size/1024)+'KB</span></div>'+
+          (f.hits||[]).map(function(h){ return '<div class="m">第 '+h.line+' 行：'+esc(h.text)+'</div>'; }).join('')+'</div><button>选这个文件</button></div>';
+      }).join('');
+    }).catch(function(e){ el('files').innerHTML='<div class="empty">搜索失败：'+esc(e.message)+'</div>'; });
+}
+function pick(p){ el('fPath').value=p; el('draftNote').textContent='已选文件：'+p; try{ el('ask').focus(); }catch(e){} }
+
+var busy=false, tmr=null;
+function draft(){
+  if(busy) return;
+  var p=el('fPath').value.trim(), ask=el('ask').value.trim();
+  if(!p){ alert('先搜索并选一个文件，或直接填文件路径'); return; }
+  if(!ask){ alert('先用大白话写一下要改什么'); el('ask').focus(); return; }
+  busy=true; var btn=el('btnDraft'); btn.disabled=true;
+  var t0=Date.now();
+  el('draftNote').textContent='AI 生成中… 已用 0s（模型 7b 写代码一般 20~120 秒）';
+  tmr=setInterval(function(){ el('draftNote').textContent='AI 生成中… 已用 '+Math.round((Date.now()-t0)/1000)+'s（模型 7b 写代码一般 20~120 秒）'; }, 1000);
+  api('/api/ai-code/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p,problem:ask})})
+    .then(function(r){return r.json();}).then(function(d){
+      busy=false; clearInterval(tmr); btn.disabled=false;
+      if(!d||!d.ok){ el('draftNote').textContent='没生成成功'; el('draftOut').innerHTML='<div class="row" style="color:#FFB4BC">'+esc((d&&d.error)||'未知错误')+'</div>'; return; }
+      el('draftNote').textContent=d.checkOk?('已生成建议 · '+((d.ms||0)/1000).toFixed(1)+'s · '+((d.checks||[]).join(' · ')||'')+' · 请核对 diff 后确认写入'):('生成的门禁校验没通过，不能写入：'+(d.checkError||''));
+      var lines=(d.diff&&d.diff.lines)||[];
+      var html=lines.map(function(l){ var c=l.charAt(0), body=l.slice(1); var cls=c==='+'?'add':(c==='-'?'del':'ctx'); return '<span class="'+cls+'">'+esc((c===' '?'  ':c+' ')+body)+'</span>'; }).join('');
+      el('draftOut').innerHTML='<div class="row" style="display:block"><div class="t" style="margin-bottom:6px">'+esc(d.path)+' <span class="tag '+(d.checkOk?'ok':'e')+'">'+(d.checkOk?esc((d.checks||[]).join(' / ')):esc(d.checkError||'校验失败'))+'</span><span class="m">+'+(d.diff.added||0)+' 行 / -'+(d.diff.removed||0)+' 行 · 建议 '+esc(d.id)+'</span></div>'+
+        '<div class="diff">'+html+'</div>'+
+        '<div class="bar" style="margin-top:10px">'+
+          (d.checkOk?'<button class="pub" onclick="approve(\''+esc(d.id)+'\')">✅ 确认写入项目（写盘 + 本地 git 提交）</button>':'')+
+          '<button class="dan" onclick="reject(\''+esc(d.id)+'\')">✖ 驳回</button>'+
+          '<span class="m">写入后可随时在下方修改记录里「回滚」</span>'+
+        '</div></div>';
+      loadList();
+    }).catch(function(e){ busy=false; clearInterval(tmr); btn.disabled=false; el('draftNote').textContent='请求失败：'+e.message; });
+}
+function approve(id){
+  if(!confirm('确认把这条 AI 修改写入项目文件并本地 git 提交？\n写入后如发现问题可在修改记录里点「回滚」。')) return;
+  api('/api/ai-code/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})
+    .then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok){ alert('写入失败：'+((d&&d.error)||'未知')); return; }
+      alert((d.message||'已写入')+(d.commitNote?('\n'+d.commitNote):''));
+      el('draftOut').innerHTML='';
+      el('ask').value='';
+      loadList();
+    }).catch(function(e){ alert('写入失败：'+e.message); });
+}
+function reject(id){
+  api('/api/ai-code/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok) alert('驳回失败：'+(d.error||'')); el('draftOut').innerHTML=''; loadList(); }).catch(function(e){ alert(e.message); });
+}
+function revert(id){
+  if(!confirm('把文件恢复成 AI 修改之前的内容？（会生成一次本地 git 回滚提交）')) return;
+  api('/api/ai-code/revert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d||!d.ok){ alert('回滚失败：'+((d&&d.error)||'')); return; } alert(d.message||'已回滚'); loadList(); }).catch(function(e){ alert('回滚失败：'+e.message); });
+}
+function viewDiff(id){
+  api('/api/ai-code/get?id='+encodeURIComponent(id),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!d||!d.ok){ alert('读取失败：'+((d&&d.error)||'')); return; }
+    var lines=(d.diff&&d.diff.lines)||[];
+    var html=lines.map(function(l){ var c=l.charAt(0), body=l.slice(1); var cls=c==='+'?'add':(c==='-'?'del':'ctx'); return '<span class="'+cls+'">'+esc((c===' '?'  ':c+' ')+body)+'</span>'; }).join('');
+    el('draftOut').innerHTML='<div class="row" style="display:block"><div class="t" style="margin-bottom:6px">'+esc(d.path)+' <span class="m">'+esc(d.id)+' · '+esc(d.status)+'</span></div><div class="diff">'+html+'</div></div>';
+    try{ el('draftOut').scrollIntoView({behavior:'smooth'}); }catch(e){}
+  }).catch(function(e){ alert(e.message); });
+}
+function loadList(){
+  api('/api/ai-code/list',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var box=el('list');
+    if(!d||!d.ok){ box.innerHTML='<div class="empty">读取失败</div>'; return; }
+    var ps=d.proposals||[];
+    el('st').textContent='共 '+ps.length+' 条修改建议';
+    if(!ps.length){ box.innerHTML='<div class="empty">还没有 AI 修改记录</div>'; return; }
+    box.innerHTML=ps.map(function(p){
+      var st=p.status==='applied'?'<span class="tag ok">已写入'+(p.commit?(' '+esc(p.commit)):'')+'</span>':p.status==='pending'?'<span class="tag w">待确认</span>':p.status==='invalid'?'<span class="tag e">门禁不过</span>':p.status==='reverted'?'<span class="tag w">已回滚</span>':'<span class="tag">已驳回</span>';
+      return '<div class="row"><div style="flex:1;min-width:240px">'+
+        '<div class="t">'+st+esc(p.path)+' <span class="m">+'+(p.added||0)+' / -'+(p.removed||0)+' 行</span></div>'+
+        '<div class="m">'+esc(p.problem||'')+'</div>'+
+        '<div class="m">'+tm(p.createdAt)+(p.checkOk?' · '+((p.ms||0)/1000).toFixed(1)+'s':' · '+esc(p.checkError||'校验失败'))+(p.revertedAt?(' · 回滚于 '+tm(p.revertedAt)):'')+'</div>'+
+        '</div>'+
+        '<button onclick="viewDiff(\''+esc(p.id)+'\')">👀 看 diff</button>'+
+        (p.status==='applied'?'<button class="dan" onclick="revert(\''+esc(p.id)+'\')">↩️ 回滚</button>':'')+
+        (p.status==='pending'?'<button class="pub" onclick="approve(\''+esc(p.id)+'\')">✅ 确认写入</button><button class="dan" onclick="reject(\''+esc(p.id)+'\')">✖ 驳回</button>':'')+
+        '</div>';
+    }).join('');
+  }).catch(function(e){ el('list').innerHTML='<div class="empty">读取失败：'+esc(e.message)+'</div>'; });
+}
+loadList();
+</script></body></html>
