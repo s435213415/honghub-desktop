@@ -1303,6 +1303,14 @@ els.video.addEventListener('playing', function(){
   }catch(e){}
   if(state.movie && state.movie.live){ try{ setSrcLabel('直播主源'); }catch(e){} }
   setDiag('state','playing');
+  /* 1.7.169：真出声了才申请后台音频长时任务（AUDIO_PLAYBACK）。
+     只在第一次 playing 时申请一次，之后 play/pause 抖动不重复发 —— 重复申请会报错码。 */
+  try{
+    if(!state.__bgAudio && window.KHHap && typeof window.KHHap.keepAlive === 'function'){
+      state.__bgAudio = 1;
+      window.KHHap.keepAlive('1');
+    }
+  }catch(e){}
   if(state.movie && state.movie.live){
     var _ps = currentSources(state.movie)[state.srcIndex];
     if(_ps && _ps.url) markSrc(_ps.url, true);
@@ -1335,6 +1343,14 @@ els.video.addEventListener('pause', function(){
     }
   }catch(e){}
   syncPlayBtn();
+  /* 1.7.169：前台主动暂停 → 立刻退掉后台音频长时任务（省电，也避免客户以为还在后台放）。
+     切后台触发的暂停不在这里退：那条路要的是「继续出声」。 */
+  try{
+    if(!document.hidden && state.__bgAudio && window.KHHap && typeof window.KHHap.keepAlive === 'function'){
+      state.__bgAudio = 0;
+      window.KHHap.keepAlive('0');
+    }
+  }catch(e){}
 });
 els.video.addEventListener('waiting', function(){ if(state.playStats) state.playStats.buffering++; khShowBuffering('缓冲中…'); });
 els.video.addEventListener('stalled', function(){ khShowBuffering('缓冲中…'); });
@@ -1639,7 +1655,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000284;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000285;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1658,7 +1674,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.168')
+  || (window.KH_VERSION_NAME || '1.7.169')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -4956,7 +4972,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.168-desktop', appCode: 1000284
+      densityDPI: 96, appVersion: '1.7.169-desktop', appCode: 1000285
     });
   } catch (e) {}
   function deskUpdate() {
@@ -6220,3 +6236,58 @@ function khPlayLogCopy(){
     if(el) el.textContent = isHarmony ? 'KaihongOS · 点击即播' : '桌面版 · 点击即播';
   }catch(e){}
 })();
+
+/* ---------------- 1.7.169 深链 honghub:// ----------------
+   场景：落地页/微信里发的链接，客户点一下直接进到那一部片或那个台，
+   不用再进应用里翻。只认三种，别的一律当无效（不猜测、不乱跳）：
+     honghub://play?id=<片库id>     打开点播
+     honghub://live?no=12          按频道号切台
+     honghub://live?id=<频道id>    按频道 id 切台
+   原生侧两条入口都会走到这：冷启动（caps 里带 deepLink / 页面主动 requestDeepLink）
+   与应用已在运行时再点链接（onNewWant 直接推 khDeepLink → 注入本函数）。 */
+window.__khDeepLink = function(uri){
+  try{
+    var s = String(uri || '').trim();
+    if(!s) return false;
+    var m = /^honghub:\/\/([a-zA-Z0-9_-]+)(?:\?(.*))?$/.exec(s);
+    if(!m) return false;
+    var host = String(m[1] || '').toLowerCase();
+    var q = {};
+    String(m[2] || '').split('&').forEach(function(kv){
+      if(!kv) return;
+      var i = kv.indexOf('=');
+      if(i < 0){ q[kv] = ''; return; }
+      var k = kv.slice(0, i), v = kv.slice(i + 1);
+      try{ q[decodeURIComponent(k)] = decodeURIComponent(v); }catch(e){ q[k] = v; }
+    });
+    if(host === 'play' && q.id){
+      var mv = (typeof findMovie === 'function') ? findMovie(q.id) : null;
+      if(!mv){ try{ toast('这条链接指向的片子本机没有'); }catch(e){} return false; }
+      openPlayer(mv, 0);
+      return true;
+    }
+    if(host === 'live' && (q.no || q.id)){
+      var list = (typeof allLiveChannels === 'function') ? allLiveChannels() : [];
+      var hit = null;
+      for(var i = 0; i < list.length; i++){
+        if(q.no && String(list[i].no) === String(q.no)){ hit = list[i]; break; }
+        if(q.id && String(list[i].id) === String(q.id)){ hit = list[i]; break; }
+      }
+      if(!hit){ try{ toast('链接里的频道本机没有'); }catch(e){} return false; }
+      openLiveChannel(hit);
+      return true;
+    }
+    return false;
+  }catch(e){ return false; }
+};
+/* 冷启动补取：页面加载晚于 onCreate，这里主动问一次原生有没有待处理的深链。
+   延迟 1.2s 是为了等 registerJavaScriptProxy 挂好（onControllerAttached）。 */
+setTimeout(function(){
+  try{
+    if(window.__KH_DEEP_PULLED) return;
+    window.__KH_DEEP_PULLED = 1;
+    if(window.KHHap && typeof window.KHHap.requestDeepLink === 'function'){
+      window.KHHap.requestDeepLink();
+    }
+  }catch(e){}
+}, 1200);

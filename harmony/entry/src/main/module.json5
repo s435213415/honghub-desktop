@@ -27,16 +27,35 @@
         "supportWindowMode": ["fullscreen", "split", "floating"],
         "minWindowWidth": 360,
         "minWindowHeight": 560,
+        /* 1.7.169：跨设备接续（手机上看到一半，平板/一体机接着看）。
+           系统不支持时该字段被忽略，不影响启动。 */
+        "continuable": true,
+        /* 1.7.169：后台音频。以前切到后台就整段停播，客户"听声音干活"用不了。
+           声明 audioPlayback 后由 EntryAbility 调 startBackgroundRunning 真正申请长时任务。 */
+        "backgroundModes": ["audioPlayback"],
+        /* 横屏应用在分屏/小窗下的缺省方向：跟随窗口宽度自动决定，避免小窗里被压成竖条 */
+        "preferMultiWindowOrientation": "landscape_auto",
         "skills": [
           {
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
+          },
+          {
+            /* 1.7.169：深链 honghub:// —— 落地页/微信里发的链接可直接拉起本机打开指定片/频道 */
+            "uris": [
+              { "scheme": "honghub" }
+            ],
+            "entities": ["entity.system.default"],
+            "actions": ["ohos.want.action.viewData"]
           }
         ]
       }
     ],
     "requestPermissions": [
-      { "name": "ohos.permission.INTERNET" }
+      { "name": "ohos.permission.INTERNET" },
+      /* 1.7.169：后台长时任务（audioPlayback）。normal 级 system_grant，声明即可，
+         不需要用户弹窗授权。 */
+      { "name": "ohos.permission.KEEP_BACKGROUND_RUNNING" }
     ]
   }
 }

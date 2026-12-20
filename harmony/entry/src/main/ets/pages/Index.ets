@@ -425,6 +425,33 @@ class HapBridge {
     this.upload = new UploadNative(ctx ? ctx.filesDir : '', (evtJson: string) => { this.pushUpload(evtJson); });
   }
 
+  /* ===== 1.7.169 后台音频开关 =====
+     网页在「真的开始出声」时调 keepAlive('1')，暂停/停止/离开播放器调 keepAlive('0')。
+     转到 EntryAbility 去申请 AUDIO_PLAYBACK 长时任务；这里不判断结果，失败由原生打日志。 */
+  keepAlive(on: string): string {
+    try {
+      if (this.ctx) {
+        this.ctx.eventHub.emit('khKeepAlive', String(on) === '1' ? '1' : '0');
+        return '1';
+      }
+    } catch (e) {
+    }
+    return '0';
+  }
+
+  /* 冷启动时页面加载晚于 onCreate，深链可能存在 pendingUri 里还没推出去。
+     页面就绪后主动问一次，原生把存下的 uri 推回来（空串=没有深链）。 */
+  requestDeepLink(): string {
+    try {
+      if (this.ctx) {
+        this.ctx.eventHub.emit('khRequestDeepLink', '');
+        return '1';
+      }
+    } catch (e) {
+    }
+    return '0';
+  }
+
   /* ===== 采集网络桥（1.7.167 · 开鸿脱中枢采集） =====
      网页侧直接 fetch 采集站会被 CORS / Referer 校验挡掉，ArkWeb 里连响应都拿不到。
      这里用原生 http 直连，只做 GET 取文本，不落盘、不缓存；结果经 __KH_NET_EVT 异步回推。 */
@@ -1092,6 +1119,20 @@ struct Index {
         this.uiCtx.eventHub.on('khPageState', (data: string) => {
           this.injectPageState(String(data));
         });
+        /* 1.7.169：深链 honghub:// 传到网页。冷启动时页面可能还没加载完，
+           这里用 runJavaScript 直接注入一个函数调用；页面侧会自己排队等 DOM 就绪。 */
+        this.uiCtx.eventHub.on('khDeepLink', (data: string) => {
+          let u: string = String(data || '');
+          if (!u) {
+            return;
+          }
+          let js: string = 'try{if(window.__khDeepLink)window.__khDeepLink(' +
+            JSON.stringify(u) + ');}catch(e){}';
+          try {
+            this.controller.runJavaScript(js);
+          } catch (e) {
+          }
+        });
       }
     } catch (e) {
     }
@@ -1209,7 +1250,8 @@ struct Index {
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
             'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
             'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet',
-            'resSaveChunk', 'resCommit', 'resMeta', 'resChunk', 'resClear']);
+            'resSaveChunk', 'resCommit', 'resMeta', 'resChunk', 'resClear',
+            'keepAlive', 'requestDeepLink']);
       }
       this.proxiesReady = true;
     } catch (e) {

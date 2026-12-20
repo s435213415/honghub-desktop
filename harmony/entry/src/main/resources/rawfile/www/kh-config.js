@@ -2724,6 +2724,56 @@ function rankSources(ch){
   for(var j=0;j<arr.length;j++) out.push(arr[j].s);
   return out;
 }
+/* ---------------- 1.7.169 直播冷启动竞速 ----------------
+   rankSources 只会用「本地播过的记录」和「中枢 6 小时内的实测」排序；
+   客户新装设备/刚换网络时两边都空，这时固定从第 0 路起，撞上死链要等看门狗
+   十几秒才换源（客户体验就是"点了没反应"）。
+   这里补一次实时竞速：3 路源同时探首字节，谁先响应谁先播；结果缓存 5 分钟。
+   只在"确实没有可用记录"时才探，避免每次切台都多发 3 个请求。 */
+var KH_LIVE_RANK_CACHE = {};
+function khLiveRank(ch, cb){
+  if(!ch || !ch.sources || ch.sources.length < 2){ cb(null); return; }
+  var hit = KH_LIVE_RANK_CACHE[ch.id];
+  if(hit && (Date.now() - hit.at) < 300000){ cb(hit.order && hit.order.length ? hit.order : null); return; }
+  var h = srcHealth(), now = Date.now(), hub = hubHealth();
+  var hubLive = hub.at && (now - hub.at) < 6 * 3600000;
+  var need = false;
+  for(var i = 0; i < ch.sources.length; i++){
+    var u0 = ch.sources[i].url;
+    var r0 = h[u0] || {};
+    var hubOk = hubLive && hub.urls[u0] && hub.urls[u0].ok;
+    if(!(r0.ok > 0) && !hubOk){ need = true; break; }
+  }
+  if(!need){ cb(null); return; }
+  var list = ch.sources.slice(0, 3).map(function(s){ return s.url; });
+  var left = list.length, done = false, score = [];
+  function finish(){
+    if(done) return;
+    done = true;
+    score.sort(function(a, b){ return (a.ok === b.ok) ? (a.ms - b.ms) : (a.ok ? -1 : 1); });
+    var order = [];
+    for(var j = 0; j < score.length; j++){ if(score[j].ok) order.push(score[j].u); }
+    KH_LIVE_RANK_CACHE[ch.id] = { at: Date.now(), order: order };
+    cb(order.length ? order : null);
+  }
+  list.forEach(function(u){
+    var ctl = null, to = null, t0 = Date.now();
+    var stop = function(ok){
+      if(done) return;
+      score.push({ u: u, ok: ok, ms: Date.now() - t0 });
+      if(--left <= 0) finish();
+    };
+    try{
+      ctl = new AbortController();
+      to = setTimeout(function(){ try{ ctl.abort(); }catch(e){} stop(false); }, 1600);
+      fetch(u, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }).then(function(){
+        clearTimeout(to); stop(true);
+      }).catch(function(){ clearTimeout(to); stop(false); });
+    }catch(e){ stop(false); }
+  });
+  setTimeout(finish, 1700);
+}
+
 function srcMeta(){
   var m = getStore(SRC_META_KEY, {});
   return (m && typeof m === 'object') ? m : {};
@@ -3630,7 +3680,31 @@ function openLiveChannel(ch, startIndex){
   var idx = -1;
   for(var i=0;i<state.liveList.length;i++){ if(state.liveList[i].id === ch.id){ idx = i; break; } }
   state.liveIndex = idx;
-  openPlayer(liveMovieObj(ch), startIndex === undefined ? startLiveIndex(ch) : startIndex);
+  var m = liveMovieObj(ch);
+  /* 显式指定线路（自检入口 / 用户手选）直接播，不插探测 */
+  if(startIndex !== undefined){ openPlayer(m, startIndex); return; }
+  /* 1.7.169：冷启动竞速。多等最多 1.7 秒，换掉"撞死链干等十几秒"。
+     seq 用于丢弃过期结果 —— 探测期间用户又切了台，旧结果不能顶掉新的。 */
+  var seq = (state.__liveSeq = (state.__liveSeq || 0) + 1);
+  if(typeof khLiveRank === 'function'){
+    khLiveRank(ch, function(order){
+      if(seq !== state.__liveSeq) return;
+      if(order && order.length){
+        var byUrl = {}, arr = [];
+        for(var a=0;a<m.sources.length;a++) byUrl[m.sources[a].url] = m.sources[a];
+        for(var b=0;b<order.length;b++){
+          if(byUrl[order[b]]){ arr.push(byUrl[order[b]]); delete byUrl[order[b]]; }
+        }
+        for(var c=0;c<m.sources.length;c++){
+          if(byUrl[m.sources[c].url]){ arr.push(m.sources[c]); delete byUrl[m.sources[c].url]; }
+        }
+        if(arr.length) m.sources = arr;
+      }
+      openPlayer(m, 0);
+    });
+    return;
+  }
+  openPlayer(m, 0);
 }
 function switchLive(delta){
   if(!state.movie || !state.movie.live) return;
@@ -3639,7 +3713,8 @@ function switchLive(delta){
   if(!n) return;
   var i = (state.liveIndex + delta + n * 2) % n;
   state.liveIndex = i;
-  openPlayer(liveMovieObj(list[i]), startLiveIndex(list[i]));
+  /* 1.7.169：改走 openLiveChannel，切台也享受冷启动竞速（结果 5 分钟内复用，不会每台都探） */
+  openLiveChannel(list[i]);
   toast('CH ' + String(list[i].no).padStart(2,'0') + ' · ' + list[i].name);
 }
 /* 1.7.153 借鉴 #44 快速切台：按频道号直接跳 / 面板输入频道号或名称 */

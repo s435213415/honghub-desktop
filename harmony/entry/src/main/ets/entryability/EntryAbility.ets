@@ -6,6 +6,10 @@ import display from '@ohos.display';
 import hilog from '@ohos.hilog';
 import deviceInfo from '@ohos.deviceInfo';
 import bundleManager from '@ohos.bundle.bundleManager';
+/* 1.7.169：后台音频长时任务。这两个模块在旧系统上可能不存在，
+   所以只做"取到就用"，取不到静默降级（不影响起播）。 */
+import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
+import wantAgent from '@ohos.app.ability.wantAgent';
 import { KhBridgeStore } from '../common/KhBridgeStore';
 import { KhDiag } from '../common/KhDiag';
 import { KhHwDec } from '../common/KhHwDec';
@@ -22,6 +26,13 @@ export default class EntryAbility extends UIAbility {
      桌面版保留系统标题栏并最大化，不能铺满全屏、更不能隐藏系统栏，
      否则窗口没有关闭/拖动入口，用户只能靠任务管理器退出。 */
   private isDesktop: boolean = EntryAbility.computeDesktop();
+  /* 1.7.169 后台音频：bgRunning 记录长时任务是否真的申请到了，
+     避免每次播放/暂停都重复申请（重复申请会返回 9800005 之类的错误码）。 */
+  private bgRunning: boolean = false;
+  /* 1.7.169 深链：应用冷启动时 want 里的 honghub:// 地址先存下，
+     等窗口起来、网页注册监听后由 khRequestDeepLink 主动取走。
+     直接 emit 会丢——那时页面还没加载完。 */
+  private pendingUri: string = '';
 
   private static computeDesktop(): boolean {
     let t: string = String(deviceInfo.deviceType || '').toLowerCase();
@@ -45,10 +56,102 @@ export default class EntryAbility extends UIAbility {
     } catch (e) {
       hilog.warn(0x0000, 'HongHub', 'diag init failed: %{public}s', JSON.stringify(e));
     }
+    /* 1.7.169：深链参数先存起来，等页面注册监听后再取（页面加载晚于 onCreate） */
+    try {
+      this.pendingUri = String((want && want.uri) ? want.uri : '');
+    } catch (e) {
+      this.pendingUri = '';
+    }
+    /* 1.7.169：后台音频长时任务开关。网页在真正起播/暂停时各发一次，
+       不是每次 play/pause 抖动都发——页面侧已做去重。 */
+    try {
+      this.context.eventHub.on('khKeepAlive', (v: string) => {
+        if (String(v) === '1') {
+          this.startKeepAlive();
+        } else {
+          this.stopKeepAlive();
+        }
+      });
+      this.context.eventHub.on('khRequestDeepLink', () => {
+        try {
+          this.context.eventHub.emit('khDeepLink', this.pendingUri);
+        } catch (e) {
+        }
+      });
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'eventHub listen failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /* 应用已在运行时用户又点了一次 honghub:// 链接（launchType=singleton 走这里，
+     不会重建 Ability）。这时页面已经在监听，直接推过去即可。 */
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    try {
+      this.pendingUri = String((want && want.uri) ? want.uri : '');
+    } catch (e) {
+      this.pendingUri = '';
+    }
+    try {
+      this.context.eventHub.emit('khDeepLink', this.pendingUri);
+    } catch (e) {
+    }
+  }
+
+  /* 申请后台长时任务（AUDIO_PLAYBACK）。申请成功后才能"切后台继续出声"，
+     否则页面一进后台就被系统挂起。失败只打日志：客户机不同系统版本行为不同，
+     不能因为申请不到就不让播。 */
+  private startKeepAlive(): void {
+    if (this.bgRunning) {
+      return;
+    }
+    this.doStartKeepAlive();
+  }
+
+  private async doStartKeepAlive(): Promise<void> {
+    try {
+      let wantInfo: Want = {
+        bundleName: 'com.honghub.harmony',
+        abilityName: 'EntryAbility'
+      };
+      let info: wantAgent.WantAgentInfo = {
+        wants: [wantInfo],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 100,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      /* 不显式标注 WantAgent 类型：本 SDK 的 wantAgent 模块没有导出这个类型名
+         （只有 getWantAgent 等函数），写上去会直接编译失败。让 TS 自行推断。 */
+      const agent = await wantAgent.getWantAgent(info);
+      await backgroundTaskManager.startBackgroundRunning(this.context,
+        backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, agent);
+      this.bgRunning = true;
+      hilog.info(0x0000, 'HongHub', '%{public}s', 'keepAlive: background audio running');
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'keepAlive start failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private stopKeepAlive(): void {
+    if (!this.bgRunning) {
+      return;
+    }
+    this.doStopKeepAlive();
+  }
+
+  private async doStopKeepAlive(): Promise<void> {
+    try {
+      await backgroundTaskManager.stopBackgroundRunning(this.context);
+      hilog.info(0x0000, 'HongHub', '%{public}s', 'keepAlive: background audio stopped');
+    } catch (e) {
+      hilog.warn(0x0000, 'HongHub', 'keepAlive stop failed: %{public}s', JSON.stringify(e));
+    }
+    this.bgRunning = false;
   }
 
   onDestroy(): void {
     hilog.info(0x0000, 'HongHub', '%{public}s', 'HongHub-Harmony onDestroy');
+    /* 进程要走了，长时任务必须主动停，否则系统会认为本应用一直在后台跑音频 */
+    this.stopKeepAlive();
     try {
       KhDiag.end();
     } catch (e) {
@@ -189,6 +292,7 @@ export default class EntryAbility extends UIAbility {
       caps['decodeWhy'] = String(hw['reason'] || '').slice(0, 60);
     } catch (e) {
     }
+    caps['deepLink'] = this.pendingUri;
     this.capsJson = JSON.stringify(caps);
     try {
       this.context.eventHub.emit('khCaps', this.capsJson);
