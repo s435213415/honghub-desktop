@@ -180,6 +180,17 @@ function tidyFlat(cur) {
   if (fs.existsSync(devHap)) {
     try { moveTo(devHap, path.join(DEV_DIR, 'HongHubMovie-dev.hap')); log('_配套 里的 HongHubMovie-dev.hap → 交付\\开发端\\v' + cur); } catch (e) {}
   }
+  /* 扫尾 3：走 --no-release 重建时 auto-release 不跑，桌面开发端夹里会缺 dev HAP；
+     从 dist 兜底补一份，保证 交付\开发端\vX\HongHubMovie-dev.hap 始终在（客户夹不放 dev HAP）。 */
+  try {
+    const devHapInDev = path.join(DEV_DIR, 'HongHubMovie-dev.hap');
+    const devHapInDist = path.join(DIST, 'HongHubMovie-dev.hap');
+    if (!fs.existsSync(devHapInDev) && fs.existsSync(devHapInDist)) {
+      ensure(DEV_DIR);
+      fs.copyFileSync(devHapInDist, devHapInDev);
+      log('开发端夹缺 dev HAP，已从 dist 补入：交付\\开发端\\v' + cur + '\\HongHubMovie-dev.hap');
+    }
+  } catch (e) {}
   log('完成：当前版本收拢 ' + curMoved + ' 项，历史版本归档 ' + hisMoved + ' 个夹');
   const spread = tidyFlat(cur) || 0;
   if (spread) log('客户夹只留 ' + cur + '，历史散件/旧夹 ' + spread + ' 项 → 交付\\历史版本');
