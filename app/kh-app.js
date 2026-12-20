@@ -1542,6 +1542,9 @@ try{
   }
 }catch(e){}
 try{ khSeedBuiltin(); }catch(e){}
+/* 1.7.167 端上采集：开鸿没有服务端，新片不能只靠开发机中枢推送。
+   启动 12 秒后跑一轮、之后每 6 小时一轮（桌面端默认关，本机 server 已在采）。 */
+try{ khCollectAuto(); }catch(e){}
 applyVolume(1, false);
 /* 1.7.90 偏好生效：动效开关挂到 html 上，历史条数写进 data 属性供调试/冒烟读 */
 try{ khPrefApply(); }catch(e){}

@@ -1,0 +1,72 @@
+/* 1.7.167 统一取网层（开鸿脱中枢采集的地基）
+   开鸿 ArkWeb 里直接 fetch 采集站会被 CORS / Referer 校验挡掉，连响应体都拿不到，
+   所以优先走原生 http 桥（KHHap.netGet，结果经 __KH_NET_EVT 异步回推）；
+   桌面端 / 浏览器没有这个桥，自动回落到 fetch。
+   只做 GET 文本：不缓存、不改写、不落盘，调用方自己决定怎么解析。 */
+(function(){
+  var pending = {}, seq = 0;
+
+  window.__KH_NET_EVT = function(d){
+    if(!d || !d.id) return;
+    var p = pending[d.id];
+    if(!p) return;
+    delete pending[d.id];
+    if(p.timer) clearTimeout(p.timer);
+    if(d.error || !(Number(d.code) >= 200 && Number(d.code) < 400)){
+      p.reject(new Error(String(d.error || ('HTTP ' + d.code))));
+      return;
+    }
+    p.resolve(String(d.body == null ? '' : d.body));
+  };
+
+  function hasNative(){
+    try{ return !!(window.KHHap && typeof window.KHHap.netGet === 'function'); }catch(e){ return false; }
+  }
+
+  function nativeGet(url, opt){
+    var b = window.KHHap;
+    var id = 'j' + (++seq);
+    return new Promise(function(resolve, reject){
+      pending[id] = { resolve: resolve, reject: reject, timer: 0 };
+      pending[id].timer = setTimeout(function(){
+        if(pending[id]){ delete pending[id]; reject(new Error('timeout')); }
+      }, (opt.timeout || 12000) + 3000);
+      try{
+        b.netGet(JSON.stringify({
+          url: url, headers: opt.headers || {}, timeout: opt.timeout || 12000, id: id
+        }));
+      }catch(e){
+        if(pending[id]){ clearTimeout(pending[id].timer); delete pending[id]; }
+        reject(e);
+      }
+    });
+  }
+
+  function fetchGet(url, opt){
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var t = setTimeout(function(){ try{ ctl && ctl.abort(); }catch(e){} }, opt.timeout || 12000);
+    var init = { headers: opt.headers || {}, redirect: 'follow', cache: 'no-store' };
+    if(ctl) init.signal = ctl.signal;
+    return fetch(url, init).then(function(r){
+      clearTimeout(t);
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).catch(function(e){ clearTimeout(t); throw e; });
+  }
+
+  function once(url, opt){
+    return hasNative() ? nativeGet(url, opt) : fetchGet(url, opt);
+  }
+
+  /* khNetGet(url, {headers, timeout}) → Promise<string>
+     一次重试：采集站偶发 502/限流很常见，客户端不该因此整轮放弃。 */
+  window.khNetGet = function(url, opt){
+    opt = opt || {};
+    return once(url, opt).catch(function(e1){
+      return new Promise(function(r){ setTimeout(r, 700); }).then(function(){
+        return once(url, opt).catch(function(e2){ throw (e2 || e1); });
+      });
+    });
+  };
+  window.khNetIsNative = hasNative;
+})();

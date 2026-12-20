@@ -228,6 +228,7 @@ function openPlayer(m, startIndex){
   state.freezeTotal = 0;
   state.rsLowAt = 0;
   state.slowSwitchTried = 0;
+  state.slowTries = 0;
   state.totalSwitch = 0;
   state.retryPos = 0; state.retryPosId = 0;
   /* 1.7.160：新开片清掉「用户主动暂停」标记，否则上一部按过暂停的会让这一部不自愈 */
@@ -1550,6 +1551,7 @@ function armWatchdog(s){
     phase: 'start',
     startedAt: Date.now(),
     lastProgressAt: Date.now(),
+    slowSince: Date.now(),
     manifestAt: 0,
     fragAt: 0,
     baseReady: v0.readyState || 0,
@@ -1599,7 +1601,14 @@ function armWatchdog(s){
          慢过 30 秒且还有别的源，就自动试一路；再慢就停住并明确告知。 */
       var _slowSrcs = [];
       try{ _slowSrcs = currentSources(state.movie) || []; }catch(e){ _slowSrcs = []; }
-      if(_slowSrcs.length > 1 && !state.slowSwitchTried && silenceMs > 30000){
+      /* 1.7.167 修复：这里原来用 silenceMs 判 30 秒，但本段末尾会把 lastProgressAt
+         重置成当前时间（为了控制每 8 秒提示一次），导致 silenceMs 永远到不了 30 秒，
+         自动换源等于死代码——客户看到的就是「一直转圈 + 一句小字让你自己点」。
+         改成独立计时 slowSince（= 最后一次有真实进展的时刻），不再被提示节流污染。 */
+      var _slowLimit = (state.movie && state.movie.live) ? 15000 : 30000;  /* 直播等不起 30 秒 */
+      var _slowMs = Date.now() - (w.slowSince || w.startedAt);
+      if(_slowSrcs.length > 1 && (state.slowTries || 0) < 2 && _slowMs > _slowLimit){
+        state.slowTries = (state.slowTries || 0) + 1;
         state.slowSwitchTried = true;
         try{ khMarkFail('slow', '清单通但分片 30 秒零进展'); }catch(e){}
         try{
@@ -1636,11 +1645,12 @@ function armWatchdog(s){
                 (ct > w.baseCt + 0.2) || (w.fragAt > w.lastProgressAt);
     if(moved){
       w.lastProgressAt = now;
+      w.slowSince = now;
       w.baseReady = ready; w.baseBuf = buf; w.baseFrames = frames; w.baseCt = ct;
       return;
     }
     /* 已经出画：起播看门狗退场，交给帧不涨的冻结自检 */
-    if(ready >= 2 && vv.videoWidth > 0){ clearWatchdog(); return; }
+    if(ready >= 2 && vv.videoWidth > 0){ clearWatchdog(); state.slowTries = 0; state.slowSwitchTried = false; return; }
     var silence = now - w.lastProgressAt;
     var hit = '';
     /* ① 解码层：分片已到手、readyState 也够，但解码帧一直不涨 */
@@ -1655,6 +1665,27 @@ function armWatchdog(s){
       if(s && s.local) limit = 6000;
       if(silence > limit) hit = (w.phase === 'frag') ? '已拉到分片但未能起播'
         : (w.manifestAt ? '清单已拉到，分片下载很慢' : '网络层未拉到清单/分片');
+    }
+    /* 1.7.167 直播短路：直播等不起网络层那条 22 秒阈值。
+       15 秒还没出画、且这路频道还有别的源，就直接换一路，不等「每 8 秒提示一次」的节流。
+       点播仍走下面原有节奏（22/30 秒），避免正片刚起播就被误判抢切。 */
+    if(!hit && state.movie && state.movie.live && (state.slowTries || 0) < 2 && ready < 2){
+      var _liveSrcs = [];
+      try{ _liveSrcs = currentSources(state.movie) || []; }catch(e){ _liveSrcs = []; }
+      if(_liveSrcs.length > 1 && (now - (w.slowSince || w.startedAt)) > 15000){
+        state.slowTries = (state.slowTries || 0) + 1;
+        state.slowSwitchTried = true;
+        try{ khMarkFail('slow', '直播 15 秒零进展，自动换一路'); }catch(e){}
+        try{
+          if(window.__khIssue) window.__khIssue('播放', '直播源站太慢，自动换一路',
+            { code: 'SLOW-LIVE', url: String(state.curUrl || '') });
+        }catch(e){}
+        khShowBuffering('这路直播太慢，正在自动换一路…');
+        toast('这路直播 15 秒没出画，已自动换下一路');
+        destroyHls();
+        nextSource();
+        return;
+      }
     }
     if(hit && now - w.cueAt > 8000){ w.cueAt = now; fire(hit, silence); }
   }, 1000);

@@ -424,6 +424,61 @@ class HapBridge {
     this.upload = new UploadNative(ctx ? ctx.filesDir : '', (evtJson: string) => { this.pushUpload(evtJson); });
   }
 
+  /* ===== 采集网络桥（1.7.167 · 开鸿脱中枢采集） =====
+     网页侧直接 fetch 采集站会被 CORS / Referer 校验挡掉，ArkWeb 里连响应都拿不到。
+     这里用原生 http 直连，只做 GET 取文本，不落盘、不缓存；结果经 __KH_NET_EVT 异步回推。 */
+  private netSeq: number = 0;
+  netGet(reqJson: string): string {
+    const id = 'n' + (++this.netSeq);
+    try {
+      let req: Record<string, string> = {};
+      try { req = JSON.parse(reqJson || '{}') as Record<string, string>; } catch (e) {}
+      const url = String(req.url || '');
+      if (!/^https?:\/\//i.test(url)) {
+        this.pushNet(id, 0, '', 'bad-url');
+        return id;
+      }
+      const header: Record<string, string> = { 'Accept': '*/*' };
+      const hh = req.headers;
+      if (hh && typeof hh === 'object') {
+        const obj = hh as Record<string, string>;
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length; i++) {
+          header[keys[i]] = String(obj[keys[i]]);
+        }
+      }
+      const to = Number(req.timeout) > 0 ? Number(req.timeout) : 12000;
+      const client = http.createHttp();
+      client.request(url, {
+        method: http.RequestMethod.GET,
+        header: header,
+        connectTimeout: to > 10000 ? 10000 : to,
+        readTimeout: to,
+        usingCache: false,
+        expectDataType: http.HttpDataType.STRING
+      }).then((data: http.HttpResponse) => {
+        const code = Number(data.responseCode) || 0;
+        const ok = code >= 200 && code < 400;
+        const body = typeof data.result === 'string' ? data.result : String(data.result);
+        this.pushNet(id, code, ok ? body.slice(0, 1000000) : '', ok ? '' : ('HTTP ' + code));
+        try { client.destroy(); } catch (e) {}
+      }).catch((e: Error) => {
+        this.pushNet(id, 0, '', String(e && e.message ? e.message : e));
+        try { client.destroy(); } catch (e2) {}
+      });
+    } catch (e) {
+      this.pushNet(id, 0, '', String(e));
+    }
+    return id;
+  }
+  private pushNet(id: string, code: number, body: string, error: string): void {
+    const payload = JSON.stringify({ id: id, code: code, body: body, error: error })
+      .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    try {
+      this.controller.runJavaScript('try{if(window.__KH_NET_EVT)window.__KH_NET_EVT(' + payload + ');}catch(e){}');
+    } catch (e) {}
+  }
+
   /* ===== F07 DLNA 投屏桥：detect / discover / cast，结果经 __KH_CAST_EVT 异步回推 ===== */
   castDetect(): string {
     return this.dlna.detect();
@@ -1122,7 +1177,7 @@ struct Index {
         this.controller.registerJavaScriptProxy(this.hapBridge, 'KHHap',
           ['getEnv', 'notify', 'dlAdd', 'dlList', 'dlRemove', 'dlClear', 'dlReveal', 'saveText', 'openText', 'pickVideo', 'pickVideos',
             'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
-            'diagAppend', 'diagRead', 'diagInfo', 'hwDec']);
+            'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet']);
       }
       this.proxiesReady = true;
     } catch (e) {
