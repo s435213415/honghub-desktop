@@ -83,6 +83,7 @@ const healthCheck = require('./health-check');      // 1.7.154 开发端一键�
 const pairCode = require('./pair-code');            // 配对码（类似 Jellyfin Quick Connect，设备免手填口令接入）
 const searchHot = require('./search-hot');          // 1.7.153 搜索热词（真实搜索计数 + 片库高分片名兜底）
 const hotpatch = require('./hotpatch');             // 1.7.153 Web 层定向热补丁（按平台/架构/版本匹配下发）
+const hotpatchAi = require('./hotpatch-ai');         // 1.7.171 热补丁「自动写补丁」：大白话描述 → 生成补丁 JS 草案（只出草案，不自动发布）
 const autoFollow = require('./auto-follow');        // 1.7.153 追剧自动补新集（订阅的剧按来源站回捞最新分集）
 const distCleanup = require('./dist-cleanup');       // dist 体积治理：归档副本清理
 const opsConfig = require('./ops-config');           // 白名单 / 推荐位 / 更新通道可配置项
@@ -3096,6 +3097,18 @@ function handleRequest(req, res) {
     });
     return;
   }
+  /* 1.7.171 清除已停用补丁记录（连带 files/<id>/；生效中的必须先停用，防误删） */
+  if (u.pathname === '/api/hotpatch/remove' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { p = {}; }
+      let r;
+      try { r = hotpatch.remove(p.id || ''); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
   /* 1.7.163 灰度调档：{id, pct:0-100}。0 = 立即止血（新设备不再命中），100 = 全量放开 */
   if (u.pathname === '/api/hotpatch/rollout' && req.method === 'POST') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
@@ -3131,6 +3144,22 @@ function handleRequest(req, res) {
       let r;
       try { r = hotpatch.revoke(p.id || '', String(p.reason || '').slice(0, 80)); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
       send(res, r.ok ? 200 : 400, r);
+    });
+    return;
+  }
+
+  /* 1.7.171 热补丁自动写补丁：自然语言描述 → AI/模板生成补丁 JS 草案；
+     只返回代码，不落盘、不发布，仍由人工「预览影响 → 确认发布」。 */
+  if (u.pathname === '/api/hotpatch/ai-draft' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let p = {};
+      try { p = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败：' + e.message }); return; }
+      Promise.resolve().then(function () { return hotpatchAi.aiDraft(p); }).then(function (r) {
+        send(res, r && r.ok ? 200 : 400, r || { ok: false, error: 'no result' });
+      }).catch(function (e) {
+        send(res, 500, { ok: false, error: String((e && e.message) || e) });
+      });
     });
     return;
   }

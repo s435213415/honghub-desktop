@@ -292,4 +292,4 @@ async function draftReleaseNotes(meta, gitText, styleSample) {
   }
 }
 
-module.exports = { diagnose, analyze, translate, translateBatch, summarizeCi, draftReleaseNotes, isConfigured, config, ping };
+module.exports = { diagnose, analyze, translate, translateBatch, summarizeCi, draftReleaseNotes, isConfigured, config, ping, chat: postChatWithFallback };

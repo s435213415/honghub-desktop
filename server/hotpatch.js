@@ -181,6 +181,20 @@ function deactivate(id) {
   return { ok: true, patch: hit };
 }
 
+/* 清除（删除）历史补丁记录：只允许清「已停用」的补丁，生效中的必须先停用，防止误删正在下发的补丁。
+   删掉 patches.json 记录 + files/<id>/ 文件目录，不可恢复（要恢复只能重新发布）。 */
+function remove(id) {
+  const o = load();
+  id = safeId(id);
+  const hit = o.patches.find((p) => p.id === id);
+  if (!hit) return { ok: false, error: '没有这个补丁：' + id };
+  if (hit.active !== false) return { ok: false, error: '补丁还在生效中，先停用再清除' };
+  o.patches = o.patches.filter((p) => p.id !== id);
+  try { fs.rmSync(path.join(DIR, 'files', id), { recursive: true, force: true }); } catch (e) {}
+  save(o);
+  return { ok: true, id: id, remaining: o.patches.length };
+}
+
 /* 1.7.164 撤回（回滚）：语义同下线，但写明原因与时间，便于事后追溯是谁撤的、几点撤的。
    客户端补丁不落盘，进程重启即恢复原样；所以「撤回」= 下次启动不再应用 + 建议客户重启一次。 */
 function revoke(id, reason) {
@@ -314,4 +328,4 @@ function rollback(id) {
   };
 }
 
-module.exports = { publish, list, deactivate, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };
+module.exports = { publish, list, deactivate, remove, revoke, setRollout, rollback, bucketOf, check, readFile, matchTarget, cmpVer, canonPayload, verifyItem, privPath, pubPath, DIR, FILE };

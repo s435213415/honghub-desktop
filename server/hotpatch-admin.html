@@ -43,6 +43,14 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
 <div id="list" class="rows"><div class="empty">加载中…</div></div>
 
 <h2>发布新补丁</h2>
+<div class="pv" style="margin:0 0 10px">
+  <b>🤖 自动写补丁（不想手写 JS 就用这个）</b>：用大白话描述要修的问题，点生成，代码会自动填进下面「文件内容」，<u>仍需你点「预览影响 → 确认发布」才会真正下发</u>；发布后可随时停用回滚。
+  <textarea id="fAsk" rows="2" style="width:100%;margin-top:8px" placeholder="例：客户点下载跳到 workbuddy 登录页，应跳到公网免登录下载页 /get"></textarea>
+  <div class="bar" style="margin:8px 0 0">
+    <button class="pub" id="btnAsk" onclick="aiDraft()">🤖 自动生成补丁</button>
+    <span class="note" id="askNote">AI 不可用时自动回落到内置模板 / 补丁骨架</span>
+  </div>
+</div>
 <div class="form">
   <label>补丁 ID<input id="fId" placeholder="fix-20261218-1"></label>
   <label>版本<input id="fVer" placeholder="1.7.160"></label>
@@ -57,6 +65,7 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
 <div class="bar">
   <button class="pub" onclick="preview()">🔍 预览影响</button>
   <button class="pub" id="btnPub" onclick="publish()" disabled>🚀 确认发布</button>
+  <button onclick="clearForm()">🧹 清空表单</button>
   <span class="note" id="pvNote">必须先预览，确认受影响设备后才能发布</span>
 </div>
 <div id="pv"></div>
@@ -75,6 +84,33 @@ function api(url, opt){
 function el(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 var pvSnapshot = '';   /* 预览时的表单快照，发布前比对，防止「预览 A 发 B」 */
+
+/* 1.7.171 自动写补丁：大白话描述 → 服务端 AI/模板生成 JS → 填进「文件内容」框 */
+function aiDraft(){
+  var p = el('fAsk').value.trim();
+  if(!p){ alert('先用大白话写一下要修什么问题'); el('fAsk').focus(); return; }
+  var btn = el('btnAsk'); btn.disabled = true;
+  el('askNote').textContent = '生成中…（AI 通道可用时可能要十几秒，请稍等）';
+  api('/api/hotpatch/ai-draft', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    problem: p,
+    id: el('fId').value.trim(),
+    platform: el('fPlat').value.trim(),
+    arch: el('fArch').value.trim(),
+    minVersion: el('fMinV').value.trim(),
+    maxVersion: el('fMaxV').value.trim()
+  }) }).then(function(r){ return r.json(); }).then(function(d){
+    btn.disabled = false;
+    if(!d || !d.ok){ el('askNote').textContent = '生成失败：' + ((d && d.error) || '未知错误'); return; }
+    el('fBody').value = d.code || '';
+    if(!el('fNote').value.trim() && d.note) el('fNote').value = d.note;
+    if(!el('fId').value.trim() && d.suggestId) el('fId').value = d.suggestId;
+    if(!el('fVer').value.trim()) el('fVer').value = '1.7.171';
+    el('btnPub').disabled = true; pvSnapshot = '';
+    var src = d.source === 'ai' ? ('AI 已生成' + (d.via ? '（通道 ' + d.via + (d.model ? ' / ' + d.model : '') + '）' : ''))
+      : (d.source === 'recipe' ? 'AI 不可用，已按内置模板生成' : 'AI 不可用且无匹配模板，已给补丁骨架（需手动补 TODO）');
+    el('askNote').textContent = src + ((d.warnings && d.warnings.length) ? ' · ' + d.warnings.join('；') : '') + ' · 下一步：预览影响 → 确认发布';
+  }).catch(function(e){ btn.disabled = false; el('askNote').textContent = '生成失败：' + e.message; });
+}
 
 function body(){
   return {
@@ -114,7 +150,7 @@ function load(){
         '<div class="m">' + sig + act + '文件 ' + (p.files||[]).length + ' 个：' + esc((p.files||[]).map(function(f){ return f.path; }).join(', ')) + '</div>' +
         '<div class="m">' + (tt.length ? esc(tt.join(' · ')) : '不限机型') + ' · ' + esc(String(p.createdAt||'').replace('T',' ').slice(0,19)) + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
         '</div>' +
-        (p.active !== false ? '<button class="dan" onclick="off(\'' + esc(p.id) + '\')">停用</button>' : '') +
+        (p.active !== false ? '<button class="dan" onclick="off(\'' + esc(p.id) + '\')">停用</button>' : '<button class="dan" onclick="delPatch(\'' + esc(p.id) + '\')">🗑 清除</button>') +
         '</div>';
     }).join('');
   }).catch(function(){ el('list').innerHTML = '<div class="empty">读取失败（中枢连不上）</div>'; });
@@ -164,6 +200,25 @@ function off(id){
     .then(function(r){ return r.json(); })
     .then(function(d){ if(!d.ok) alert('停用失败：' + (d.error||'')); load(); })
     .catch(function(e){ alert('停用失败：' + e.message); });
+}
+
+/* 1.7.171 清除已停用的补丁记录（生效中的先停用才能清） */
+function delPatch(id){
+  if(!confirm('清除补丁 ' + id + '？\n会删掉这条记录和补丁文件，不可恢复（要再发只能重新生成）。')) return;
+  api('/api/hotpatch/remove', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id }) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){ if(!d.ok) alert('清除失败：' + (d.error||'')); load(); })
+    .catch(function(e){ alert('清除失败：' + e.message); });
+}
+
+/* 1.7.171 清空表单：把自动写补丁的描述、补丁字段、文件内容、预览状态全部复位 */
+function clearForm(){
+  ['fAsk','fId','fVer','fPlat','fArch','fMinV','fMaxV','fNote','fBody'].forEach(function(k){ var e = el(k); if(e) e.value = ''; });
+  el('fPath').value = 'fix.js';
+  pvSnapshot = ''; el('btnPub').disabled = true;
+  el('pv').innerHTML = '';
+  el('pvNote').textContent = '必须先预览，确认受影响设备后才能发布';
+  el('askNote').textContent = '已清空，可重新填写';
 }
 
 load();
