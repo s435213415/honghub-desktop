@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-19T13:21:24.135Z",
+  "generatedAt": "2026-12-20T01:50:47.693Z",
   "latest": {
-    "versionName": "1.7.166",
-    "versionCode": 1000282
+    "versionName": "1.7.167",
+    "versionCode": 1000283
   },
   "versions": [
     {
-      "versionName": "1.7.166",
-      "versionCode": 1000282,
-      "publishedAt": "2026-12-19T12:45:32.464Z",
+      "versionName": "1.7.167",
+      "versionCode": 1000283,
+      "publishedAt": "2026-12-20T01:48:27.843Z",
       "features": {
-        "versionName": "1.7.166",
-        "versionCode": 1000282,
+        "versionName": "1.7.167",
+        "versionCode": 1000283,
         "count": 38,
         "hash": "78c545d7ffe9ce9c",
         "ids": [
@@ -57,53 +57,69 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.166",
+      "dir": "releases/v1.7.167",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.166/鸿汇影桌面版 Setup 1.7.166.exe",
+          "path": "releases/v1.7.167/鸿汇影桌面版 Setup 1.7.167.exe",
+          "size": 112316574,
+          "sha256": "7107ea915b00f2a52f3a12964da156f3b242794fddb58f87737be4a408d97d12"
+        },
+        "hap": {
+          "path": "releases/v1.7.167/HongHubMovie.hap",
+          "size": 2813644,
+          "sha256": "b6d4c7abf75366c780ad307be113e1c6370a8be81de112313c46659eb0e470e5"
+        }
+      },
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.167.exe",
+      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.167"
+    },
+    {
+      "versionName": "1.7.166",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.166",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.166/鸿汇影桌面版 Setup 1.7.166.exe",
           "size": 112314750,
           "sha256": "53ebb594f3b6e143b2bd7de541f12e85599e369e492caafe11237136afc25547"
         },
-        "hap": {
-          "path": "releases/v1.7.166/HongHubMovie.hap",
-          "size": 2813644,
-          "sha256": "cc99bec8135ce91da81048459709873a7da41cf01e867541950bf71d94cafa0a"
-        }
+        "hap": null
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.166.exe",
-      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "downloadUrl": "/download/archive/v1.7.166/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.166.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.166"
     },
     {
       "versionName": "1.7.165",
       "versionCode": null,
-      "dir": "dist",
+      "dir": "dist/_archive_public_versions/v1.7.165",
       "historical": true,
       "artifacts": {
         "desktop": {
-          "path": "dist/鸿汇影桌面版 Setup 1.7.165.exe",
+          "path": "dist/_archive_public_versions/v1.7.165/鸿汇影桌面版 Setup 1.7.165.exe",
           "size": 112281280,
           "sha256": "b14a3b3d8480bd68ec72b61eee721ece8ff55525b93d4c3928a246293c40372b"
         },
         "hap": null
       },
-      "downloadUrl": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.165.exe",
+      "downloadUrl": "/download/archive/v1.7.165/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.165.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.165"
     },
     {
       "versionName": "1.7.161",
       "versionCode": null,
-      "dir": "dist",
+      "dir": "dist/_archive_public_versions/v1.7.161",
       "historical": true,
       "artifacts": {
         "desktop": {
-          "path": "dist/鸿汇影桌面版 Setup 1.7.161.exe",
+          "path": "dist/_archive_public_versions/v1.7.161/鸿汇影桌面版 Setup 1.7.161.exe",
           "size": 112273986,
           "sha256": "cb821a9794ce8972c93956c6cef2ad44a9afa00abbc459a37782515d59d04cd2"
         },
         "hap": null
       },
-      "downloadUrl": "/download/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.161.exe",
+      "downloadUrl": "/download/archive/v1.7.161/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.161.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.161"
     },
     {

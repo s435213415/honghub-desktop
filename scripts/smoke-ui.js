@@ -384,11 +384,25 @@ async function runInBrowser(lib, calls, out) {
     await probe('P2 设置真点生效', async () => {
       await page.evaluate(() => { window.state.view = 'settings'; window.render(); });
       await page.waitForTimeout(200);
-      await page.selectOption('#p2NetConc', '4').catch(() => {});
-      await page.selectOption('#p2NetRetry', '1').catch(() => {});
-      await page.selectOption('#p2CardDensity', 'compact').catch(() => {});
-      try { await page.click('[data-act="p2-save"][data-grp="net"]', { timeout: 3000 }); }
-      catch (e) { return '点性能保存失败 ' + e.message; }
+      /* 设置面板有周期性重渲染：把「选下拉」和「点保存」分成两次 CDP 往返时，中间
+         这几百毫秒里一旦重渲染，下拉就被冲回旧值，保存进去的还是旧配置（历史上这条
+         随机报"并发没保存为 4"或"焦点框没保存为高对比"，看重渲染撞在哪一段）。
+         改成在同一个 DOM 任务里赋值 + 派发 change + 真点保存按钮，仍然走 kh-admin
+         的 p2-save 分支，只是不给重渲染插队的机会。 */
+      const setAndSaveP2 = (grp, vals) => page.evaluate(({ grp, vals }) => {
+        Object.keys(vals).forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.value = String(vals[id]);
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        const btn = document.querySelector('[data-act="p2-save"][data-grp="' + grp + '"]');
+        if (!btn) return 'no-save-btn:' + grp;
+        btn.click();
+        return '';
+      }, { grp, vals });
+      const netErr = await setAndSaveP2('net', { p2NetConc: 4, p2NetRetry: 1, p2CardDensity: 'compact' });
+      if (netErr) return '点性能保存失败 ' + netErr;
       /* 保存是异步写 localStorage：固定 sleep 在机器忙时会不足，读回就拿到旧值
        （历史上这条检查随机报"并发没保存为 4"）。改成轮询到条件成立或真超时。 */
       await page.waitForFunction(() => {
@@ -397,10 +411,8 @@ async function runInBrowser(lib, calls, out) {
           return !!(c && Number(c.netConc) === 4 && Number(c.netRetry) === 1 && c.cardDensity === 'compact');
         } catch (e) { return false; }
       }, { timeout: 15000 }).catch(() => {});
-      await page.selectOption('#p2Focus', 'contrast').catch(() => {});
-      await page.selectOption('#p2SubFont', 'song').catch(() => {});
-      try { await page.click('[data-act="p2-save"][data-grp="a11y"]', { timeout: 3000 }); }
-      catch (e) { return '点无障碍保存失败 ' + e.message; }
+      const a11yErr = await setAndSaveP2('a11y', { p2Focus: 'contrast', p2SubFont: 'song' });
+      if (a11yErr) return '点无障碍保存失败 ' + a11yErr;
       await page.waitForFunction(() => {
         try {
           const c = JSON.parse(localStorage.getItem('kh_p2') || 'null') || {};
