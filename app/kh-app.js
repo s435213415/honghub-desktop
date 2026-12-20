@@ -725,6 +725,14 @@ els.main.addEventListener('keydown', function(e){
     khLanToggle();
   } else if(act === 'update-check'){
     khUpdateCheck();
+  } else if(act === 'collect-now'){
+    if(typeof khCollectRun !== 'function'){ toast('采集模块未加载'); return; }
+    toast('正在本机采集（全站、翻到底，可能要几分钟）…');
+    try{
+      khCollectRun({}).then(function(r){
+        toast('采集完成：本轮 ' + (r && r.total || 0) + ' 条候选'); render();
+      }).catch(function(e){ toast('采集失败：' + (e && e.message || e)); });
+    }catch(e){ toast('采集启动失败：' + (e && e.message || e)); }
   } else if(act === 'playlog-copy'){
     khPlayLogCopy();
 } else if(act === 'selfcheck-run'){

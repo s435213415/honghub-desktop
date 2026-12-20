@@ -9,7 +9,7 @@ var MOVIES = [];
    1.7.164 起「不设上限」：服务端库与采集都不封顶，这里只留一个 20000 的落盘目标，
    真正写不下时由 khSaveResList() 按 90% 回退，绝不出现「一部都存不进去」。
    浏览、搜索、二级分类全部走 /vod-page.json 按需分页，不受本地缓存条数影响。 */
-var RES_MAX = 20000;
+var RES_MAX = 200000;
 /* 落盘：localStorage 一般 5MB，超了会被静默吞掉（setStore 内部 try/catch），
    历史上就是这个原因让设备端条数跟中枢对不上。这里改成「写不下就按 90% 回退再写」，
    并把实际存下的条数记在 window.__KH_RES_CAP，界面可以如实显示。 */
@@ -35,7 +35,18 @@ function khSaveResList(list){
     }
     var next = Math.floor(arr.length * 0.9);
     if(next >= arr.length) next = arr.length - 1;
-    arr = arr.slice(0, Math.max(0, next));
+    if(next < 0) next = 0;
+    /* 1.7.167：配额满时优先丢「最旧的采集条目」，用户自建（own）一律保住；
+       原来按数组尾部裁剪，裁掉的恰好是刚采进来的新片，等于越采越旧。 */
+    var dropN = arr.length - next;
+    var kept = [], dropped = 0;
+    for(var q = 0; q < arr.length; q++){
+      var it = arr[q];
+      if(dropped < dropN && it && !it.own){ dropped++; continue; }
+      kept.push(it);
+    }
+    if(kept.length >= arr.length) kept = arr.slice(0, Math.max(0, next));
+    arr = kept;
     try{ khLog('WARN', 'lib', '本地缓存写满，回落到 ' + arr.length + ' 条（片库总数不受影响，页面上按需分页取）'); }catch(e4){}
   }
 }

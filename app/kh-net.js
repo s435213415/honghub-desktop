@@ -63,6 +63,8 @@
   window.khNetGet = function(url, opt){
     opt = opt || {};
     return once(url, opt).catch(function(e1){
+      /* 超时不重试：死站重试一次要多等一整个超时，采集一轮会被几个死站拖住 */
+      if(e1 && /timeout|timed out|abort/i.test(String(e1.message || e1))) throw e1;
       return new Promise(function(r){ setTimeout(r, 700); }).then(function(){
         return once(url, opt).catch(function(e2){ throw (e2 || e1); });
       });

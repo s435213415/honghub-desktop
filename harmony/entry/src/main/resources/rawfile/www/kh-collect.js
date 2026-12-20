@@ -101,6 +101,7 @@
     var srcs = [];
     for(var i = 0; i < urls.length; i++) srcs.push({ label: labels[i] || ('备用线路 ' + (i + 1)), url: urls[i] });
     var cat = catOf(v);
+    var rawCat = String(v.type_name || '').slice(0, 24);
     var year = Number(String(v.vod_year || '').replace(/[^\d]/g, '')) || 0;
     var score = Number(v.vod_score) || 0;
     var out = {
@@ -110,7 +111,9 @@
       year: year || new Date().getFullYear(),
       rating: score > 0 ? Math.min(10, Math.round(score * 10) / 10) : 0,
       category: cat,
-      tags: [],
+      /* 原生分类原样保留：站上有多少种就存多少种，不再压成 6 大类（种类不设上限） */
+      catRaw: rawCat,
+      tags: rawCat ? [rawCat] : [],
       desc: '端上自动采集入库，' + (pe.eps.length > 1 ? ('共 ' + pe.eps.length + ' 集') : (urls.length + ' 路')),
       cast: String(v.vod_actor || '').slice(0, 60),
       color: '#2A3550', accent: '#5B7BC4', own: false, origin: 'local-collect',
@@ -172,11 +175,12 @@
     return f(url, { headers: siteHeaders(site), timeout: timeout || 12000 });
   }
 
+  var curTmo = 8000;
   function fetchPage(site, page){
     var api = site.api;
     var sep = api.indexOf('?') >= 0 ? '&' : '?';
     var url = api + sep + 'ac=videolist&pg=' + page;
-    return getText(url, site, 15000).then(function(txt){
+    return getText(url, site, curTmo).then(function(txt){
       var data;
       try{ data = JSON.parse(txt); }catch(e){ throw new Error('不是合法 JSON'); }
       if(!data || typeof data !== 'object') throw new Error('接口返回为空');
@@ -209,21 +213,23 @@
       added++;
     }
     if(!added) return 0;
-    /* 只把「采集来的」限制在上限内，用户自建的一律不动 */
-    var own = [], col = [];
-    for(var m = 0; m < cur.length; m++){ (cur[m].origin === 'local-collect' ? col : own).push(cur[m]); }
-    var cap = 1200;
-    if(col.length > cap) col = col.slice(col.length - cap);
-    var next = own.concat(col);
-    try{ khSaveResList(next); }catch(e){ try{ setStore('kh_vod_res', next); }catch(e2){} }
+    /* 采集条数不设上限：不再裁剪到 1200，写不下由 khSaveResList 按配额处理（只丢最旧的采集项，用户自建不动） */
+    try{ khSaveResList(cur); }catch(e){ try{ setStore('kh_vod_res', cur); }catch(e2){} }
     return added;
   }
 
   /* khCollectRun({maxSites, pages}) → Promise<{added, sites}> */
   window.khCollectRun = function(opt){
     opt = opt || {};
-    var maxSites = Number(opt.maxSites) > 0 ? Number(opt.maxSites) : 4;
-    var pages = Number(opt.pages) > 0 ? Number(opt.pages) : 2;
+    /* 站点不设上限：默认把清单里的站全采一遍。
+       快轮（默认）：每站只取第 1 页最新 20 条、8 秒超时、并发 6 —— 目标是几十秒补完新片；
+       深轮（deep）：翻到底 + 15 秒超时 + 并发 4，慢但把老片库补全，每天跑一次。 */
+    var deep = !!opt.deep;
+    var maxSites = Number(opt.maxSites) > 0 ? Number(opt.maxSites) : 999;
+    var pages = Number(opt.pages) > 0 ? Number(opt.pages) : (deep ? 0 : 1);
+    curTmo = Number(opt.timeout) > 0 ? Number(opt.timeout) : (deep ? 15000 : 8000);
+    var conc = Number(opt.concurrency) > 0 ? Number(opt.concurrency) : (deep ? 4 : 6);
+    var t0 = Date.now();
     var list = apis();
     var st = readStatus();
     st.sites = st.sites || {};
@@ -238,25 +244,27 @@
       if(Number(rec.fail || 0) >= 3 && Date.now() - Number(rec.at || 0) < 12 * 3600 * 1000) continue;
       picked.push(list[i]);
     }
-    var total = 0, done = 0;
+    var total = 0, done = 0, addedTotal = 0;
     var results = [];
 
     function runOne(site){
       var got = [], err = '';
-      var chain = Promise.resolve();
-      for(var p = 1; p <= pages; p++){
-        (function(pg){
-          chain = chain.then(function(){
-            return fetchPage(site, pg).then(function(arr){
-              for(var k = 0; k < arr.length; k++){
-                var it = itemOf(arr[k]);
-                if(it) got.push(it);
-              }
-            }).catch(function(e){ if(pg === 1) err = String(e && e.message || e); });
-          });
-        })(p);
+      var hardStop = 800;   /* 仅防死站无限翻页；正常站翻到空页就自然停 */
+      function step(pg){
+        return fetchPage(site, pg).then(function(arr){
+          var n = 0;
+          for(var k = 0; k < arr.length; k++){
+            var it = itemOf(arr[k]);
+            if(it){ got.push(it); n++; }
+          }
+          var want = pages > 0 ? pages : hardStop;
+          if(pg >= want) return;
+          if(!arr.length) return;    /* 空页：到底 */
+          if(!n) return;             /* 整页无可播条目：别继续翻 */
+          return step(pg + 1);
+        }).catch(function(e){ if(pg === 1) err = String(e && e.message || e); });
       }
-      return chain.then(function(){
+      return step(1).then(function(){
         var rec = st.sites[site.api] || {};
         if(got.length){ rec.fail = 0; rec.ok = Date.now(); }
         else { rec.fail = Number(rec.fail || 0) + 1; }
@@ -277,37 +285,70 @@
       return runOne(site).then(function(got){
         total += got.length;
         done++;
-        if(got.length) mergeIntoLib(got);
+        if(got.length){ var _ad = mergeIntoLib(got) || 0; addedTotal += _ad; }
         return worker();
       });
     }
     var workers = [];
-    for(var w = 0; w < 2; w++) workers.push(worker());
+    for(var w = 0; w < conc; w++) workers.push(worker());
 
     return Promise.all(workers).then(function(){
-      var addedNow = 0;
-      try{ addedNow = Number(st.added || 0); }catch(e){}
+      var addedNow = addedTotal;
+      st.added = addedNow;
       st.at = Date.now();
+      st.ms = Date.now() - t0;
+      st.mode = deep ? 'deep' : 'fast';
+      if(deep) st.lastDeep = Date.now();
       st.runs = Number(st.runs || 0) + 1;
       st.lastTotal = total;
+      st.lastSites = done;
       writeStatus(st);
       try{
-        if(total > 0 && typeof toast === 'function') toast('端上采集完成：本轮 ' + total + ' 条候选，站点 ' + done + ' 个');
-        if(total > 0 && typeof render === 'function') render();
+        if(typeof toast === 'function') toast((deep ? '深轮采集完成' : '本机采集完成') + '：' + total + ' 条候选 · 用时 ' + Math.round(st.ms / 1000) + ' 秒');
+        if(typeof render === 'function') render();
       }catch(e){}
-      return { ok: true, total: total, sites: results, added: addedNow };
+      return { ok: true, total: total, sites: results, added: addedNow, ms: st.ms };
     });
   };
 
   window.khCollectStatus = function(){
     var st = readStatus() || {};
-    var out = { at: st.at || 0, runs: st.runs || 0, lastTotal: st.lastTotal || 0, sites: [] };
+    var out = { at: st.at || 0, runs: st.runs || 0, lastTotal: st.lastTotal || 0, added: st.added || 0, ms: st.ms || 0, mode: st.mode || '', sites: [] };
     var sites = st.sites || {};
     var ks = Object.keys(sites);
     for(var i = 0; i < ks.length; i++){
       out.sites.push({ api: ks[i], n: sites[ks[i]].n || 0, fail: sites[ks[i]].fail || 0, err: sites[ks[i]].err || '' });
     }
     return out;
+  };
+
+  /* 设置页展示：上次跑的时间 / 轮次 / 上轮候选数 / 各站点成败 */
+  window.khCollectHtml = function(){
+    var st = window.khCollectStatus ? window.khCollectStatus() : null;
+    if(!st) return '<p class="platnote">采集模块未加载</p>';
+    var on = autoOn();
+    var when = '尚未跑过';
+    if(st.at){
+      try{
+        var d = new Date(st.at), pad = function(n){ return n < 10 ? '0' + n : '' + n; };
+        when = (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      }catch(e){ when = '未知'; }
+    }
+    var _esc = function(x){ try{ return (typeof esc === 'function') ? esc(x) : String(x); }catch(e){ return String(x); } };
+    var html = '<p>自动采集：' + (on ? '已开启（快轮 3 小时 / 深轮 1 天）' : '已关闭') + ' · 上次：' + _esc(when) +
+      ' · 累计 ' + st.runs + ' 轮 · 上轮候选 ' + st.lastTotal + ' 条 · 新入库 ' + (st.added || 0) + ' 部' +
+      (st.ms ? (' · 用时 ' + Math.round(st.ms / 1000) + ' 秒（' + (st.mode === 'deep' ? '深轮' : '快轮') + '）') : '') + '</p>';
+    if(st.sites.length){
+      var rows = [];
+      for(var i = 0; i < st.sites.length && i < 6; i++){
+        var s = st.sites[i], host = '';
+        try{ host = String(s.api || '').replace(/^https?:\/\//, '').split('/')[0]; }catch(e){ host = String(s.api || ''); }
+        rows.push('<div class="platnote">· ' + _esc(host) + '：' + s.n + ' 条' +
+          (s.fail ? (' · 连续失败 ' + s.fail + (s.err ? '（' + _esc(String(s.err).slice(0, 40)) + '）' : '')) : '') + '</div>');
+      }
+      html += rows.join('');
+    }
+    return html;
   };
 
   /* 自动跑：启动后 12 秒（避开首屏渲染高峰）跑一次，之后每 6 小时一次。
@@ -323,12 +364,23 @@
   }
   window.khCollectAuto = function(){
     if(!autoOn()) return false;
+    /* 快轮：启动 12 秒后一次，之后每 3 小时一次（每站第 1 页，几十秒补完新片） */
     setTimeout(function(){
-      try{ window.khCollectRun({ maxSites: 3, pages: 1 }); }catch(e){}
+      try{ window.khCollectRun({}); }catch(e){}
     }, 12000);
     setInterval(function(){
-      try{ window.khCollectRun({ maxSites: 3, pages: 1 }); }catch(e){}
-    }, 6 * 3600 * 1000);
+      try{ window.khCollectRun({}); }catch(e){}
+    }, 3 * 3600 * 1000);
+    /* 深轮：超过 24 小时没跑过，启动 8 分钟后补一次（翻到底，把老片库补全） */
+    try{
+      var st = readStatus() || {};
+      if(Date.now() - Number(st.lastDeep || 0) > 24 * 3600 * 1000){
+        setTimeout(function(){ try{ window.khCollectRun({ deep: true }); }catch(e){} }, 8 * 60 * 1000);
+      }
+    }catch(e){}
+    setInterval(function(){
+      try{ window.khCollectRun({ deep: true }); }catch(e){}
+    }, 24 * 3600 * 1000);
     return true;
   };
 })();

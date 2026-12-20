@@ -2564,7 +2564,7 @@ function render(){
       '<div id="whSrcOut" style="margin-top:12px"></div></div>';
   } else if(state.view === 'resources'){
     var own = getRes();
-    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0) ? RES_MAX : 300) + '</span></div>' +
+    html += '<div class="section-head"><h2>影视资源配置</h2><span>自建 ' + own.length + ' / ' + ((typeof RES_MAX === 'number' && RES_MAX > 0 && RES_MAX < 100000) ? RES_MAX : '不限') + '</span></div>' +
       '<div class="sitebox"><h3>' + (state.resEdit >= 0 ? '编辑影视资源' : '添加影视资源') + '</h3>' +
       '<p>按电影 / 动画 / 短剧等分类配置自有片源，填 1~3 路视频直链（mp4 / m3u8），保存后立即出现在首页、分类、搜索与收藏。' +
       '应用不内置任何本地视频文件，也不预置样片；片源全部由你自己添加，商用请使用已获授权的媒资。</p>' +
@@ -2664,6 +2664,13 @@ if(MOVIES.length){
       '</div>' +
       (typeof khUpdateHtml === 'function' ? khUpdateHtml() : '<p class="platnote">更新检查未加载</p>') +
       '</div>';
+    html += '<div class="section-head" id="setCol"><h2>设置 · 端上采集</h2><span>不连中枢也能自己拉新片</span></div>' +
+      '<div class="sitebox"><h3>本机自采集（不依赖开发机）</h3>' +
+      '<p class="platnote">本机直接去各采集站拉最新入库，开发机 / 中枢关机也照常工作。开鸿默认自动跑：快轮 3 小时一次（每站第 1 页，几十秒），深轮每天一次（翻到底）。桌面端默认关（本机服务已在采）。</p>' +
+      (typeof khCollectHtml === 'function' ? khCollectHtml() : '<p class="platnote">采集模块未加载</p>') +
+      '<div class="sitetools">' +
+      '<button class="qbtn" data-act="collect-now">⟳ 立即采集</button>' +
+      '</div></div>';
     html += '<div class="section-head"><h2>设置 · 本机中枢</h2><span>版本 / 更新 / 口令 / 缓存 / 诊断</span></div>' +
       '<div class="sitebox"><h3>场景预设 · 一键切换</h3>' +
       '<p>四档常用组合一键生效：只写该档列出的项，其它设置不动。手动改过其中某项后，卡片会显示「已微调」，再点同档会重新对齐。</p>' +

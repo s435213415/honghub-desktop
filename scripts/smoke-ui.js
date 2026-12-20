@@ -449,7 +449,12 @@ async function runInBrowser(lib, calls, out) {
       await page.evaluate(() => { window.state.view = 'settings'; window.render(); });
       await page.waitForTimeout(200);
       await page.fill('#p2HookHosts', 'hooks.example.com\n*.corp.example.com').catch(() => {});
-      try { await page.click('[data-act="p2-save"][data-grp="sec"]', { timeout: 3000 }); }
+      try {
+        /* 面板有入场动画，按钮一直被判「不稳定」导致 click 超时；
+           改成先等元素出现，再在页面内直接派发点击，绕开稳定性判定 */
+        await page.waitForSelector('[data-act="p2-save"][data-grp="sec"]', { timeout: 3000 });
+        await page.$eval('[data-act="p2-save"][data-grp="sec"]', el => el.click());
+      }
       catch (e) { return '点安全保存失败 ' + e.message; }
       /* 同上：等白名单真落盘再读回，不再靠固定 sleep */
       await page.waitForFunction(() => {
@@ -634,7 +639,10 @@ async function runInBrowser(lib, calls, out) {
       const has = await page.evaluate(() => !!document.getElementById('p2SubPos'));
       if (!has) return '缺控件 #p2SubPos';
       await page.selectOption('#p2SubPos', '18').catch(() => {});
-      try { await page.click('[data-act="p2-save"][data-grp="a11y"]', { timeout: 3000 }); }
+      try {
+        await page.waitForSelector('[data-act="p2-save"][data-grp="a11y"]', { timeout: 3000 });
+        await page.$eval('[data-act="p2-save"][data-grp="a11y"]', el => el.click());
+      }
       catch (e) { return '点字幕保存失败 ' + e.message; }
       await page.waitForTimeout(300);
       const n = await page.evaluate(() => {

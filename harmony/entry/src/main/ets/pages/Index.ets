@@ -429,10 +429,13 @@ class HapBridge {
      这里用原生 http 直连，只做 GET 取文本，不落盘、不缓存；结果经 __KH_NET_EVT 异步回推。 */
   private netSeq: number = 0;
   netGet(reqJson: string): string {
-    const id = 'n' + (++this.netSeq);
+    const id0 = 'n' + (++this.netSeq);
+    let id: string = id0;
     try {
       let req: Record<string, string> = {};
       try { req = JSON.parse(reqJson || '{}') as Record<string, string>; } catch (e) {}
+      /* 必须沿用网页侧传入的 id：JS 的 pending 表按它挂回调，换 id 就永远对不上（1.7.167 首版超时根因） */
+      if (req && typeof req.id === 'string' && req.id) id = String(req.id);
       const url = String(req.url || '');
       if (!/^https?:\/\//i.test(url)) {
         this.pushNet(id, 0, '', 'bad-url');
