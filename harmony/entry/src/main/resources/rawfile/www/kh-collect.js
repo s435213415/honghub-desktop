@@ -6,6 +6,19 @@
    约束：只采公开的 JSON 接口；不破解、不绕过任何付费墙；失败站点自动降权，不重试到底。 */
 (function(){
   var ST = 'kh_collect_v1';
+  var CANCEL = false;
+  /* 采集错误中文化：老版本把 HTTP 403 / timeout 原样弹给客户 */
+  function errText(e){
+    var raw = String((e && e.message) || e || '');
+    if(/HTTP\s*429|Too Many/i.test(raw)) return '站点限流，稍后再试';
+    if(/HTTP\s*40[13]|Forbidden/i.test(raw)) return '站点拒绝访问';
+    if(/HTTP\s*404/i.test(raw)) return '接口地址失效';
+    if(/HTTP\s*5\d\d/i.test(raw)) return '站点服务异常';
+    if(/timeout|timed out|abort/i.test(raw)) return '网络超时';
+    if(/Failed to fetch|NetworkError|network/i.test(raw)) return '网络不可达';
+    if(/JSON|Unexpected token/i.test(raw)) return '接口返回格式变化';
+    return raw ? raw.slice(0, 60) : '未知错误';
+  }
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
   var CAT_MAP = [
     [/纪录/, '纪录片'],
@@ -245,13 +258,20 @@
       if(Number(rec.fail || 0) >= 3 && Date.now() - Number(rec.at || 0) < 12 * 3600 * 1000) continue;
       picked.push(list[i]);
     }
-    var total = 0, done = 0, addedTotal = 0;
+    var total = 0, done = 0, addedTotal = 0, failedSites = 0;
+    CANCEL = false;
+    var cb = (typeof opt.onProgress === 'function') ? opt.onProgress : null;
+    function report(phase, site, ok){
+      try{ if(cb) cb({ phase: phase, done: done, total: picked.length, added: addedTotal, totalItems: total, site: site || '', ok: !!ok, failed: failedSites, elapsedMs: Date.now() - t0, cancelled: CANCEL }); }catch(e){}
+    }
+    report('start', '', true);
     var results = [];
 
     function runOne(site){
       var got = [], err = '';
       var hardStop = 800;   /* 仅防死站无限翻页；正常站翻到空页就自然停 */
       function step(pg){
+        if(CANCEL) return Promise.resolve();
         return fetchPage(site, pg).then(function(arr){
           var n = 0;
           for(var k = 0; k < arr.length; k++){
@@ -281,12 +301,14 @@
     /* 并发 2：客户机性能参差，一次打满 4 个站容易把弱机拖卡 */
     var queue = picked.slice();
     function worker(){
+      if(CANCEL) return Promise.resolve();
       var site = queue.shift();
       if(!site) return Promise.resolve();
       return runOne(site).then(function(got){
         total += got.length;
         done++;
-        if(got.length){ var _ad = mergeIntoLib(got) || 0; addedTotal += _ad; }
+        if(got.length){ var _ad = mergeIntoLib(got) || 0; addedTotal += _ad; } else failedSites++;
+        report('site', site.name, got.length > 0);
         return worker();
       });
     }
@@ -299,19 +321,25 @@
       st.at = Date.now();
       st.ms = Date.now() - t0;
       st.mode = deep ? 'deep' : 'fast';
+      st.cancelled = CANCEL;
+      st.failedSites = failedSites;
+      st.lastAdded = addedNow;
       if(deep) st.lastDeep = Date.now();
       st.runs = Number(st.runs || 0) + 1;
       st.lastTotal = total;
       st.lastSites = done;
       writeStatus(st);
       try{
-        if(typeof toast === 'function') toast((deep ? '深轮采集完成' : '本机采集完成') + '：' + total + ' 条候选 · 用时 ' + Math.round(st.ms / 1000) + ' 秒');
+        if(typeof toast === 'function') toast((CANCEL ? '采集已停止' : (deep ? '深轮采集完成' : '本机采集完成')) + '：候选 ' + total + ' 条 · 新入库 ' + addedNow + ' 部 · 失败 ' + failedSites + ' 站 · 用时 ' + Math.round(st.ms / 1000) + ' 秒');
         if(typeof render === 'function') render();
       }catch(e){}
-      return { ok: true, total: total, sites: results, added: addedNow, ms: st.ms };
+      report(CANCEL ? 'cancelled' : 'done', '', true);
+      return { ok: true, cancelled: CANCEL, total: total, sites: results, added: addedNow, failedSites: failedSites, ms: st.ms };
     });
   };
 
+  window.khCollectCancel = function(){ CANCEL = true; return { ok: true }; };
+  window.khCollectErrText = errText;
   window.khCollectStatus = function(){
     var st = readStatus() || {};
     var out = { at: st.at || 0, runs: st.runs || 0, lastTotal: st.lastTotal || 0, added: st.added || 0, ms: st.ms || 0, mode: st.mode || '', sites: [] };

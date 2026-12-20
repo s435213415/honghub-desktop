@@ -545,18 +545,80 @@ function loadSources(file) {
    跑没跑、也不知道卡在哪一阶段（今天 25 分钟无输出就是这个问题）。
    现在每完成一个站、每探活 200 条、每个阶段结束都追加一行，可直接 tail 看进度。 */
 const PROGRESS_FILE = path.join(__dirname, 'data', 'collect-progress.log');
-function progress(msg) {
+
+/* 1.7.173 采集体验：任务实时状态 + 可取消 + 错误中文归类。
+   以前只有 collect-progress.log 纯文本，后台/客户端看不到进度也停不下来。 */
+const LIVE = {
+  running: false, startedAt: 0, finishedAt: 0, stage: '', sitesTotal: 0, sitesDone: 0,
+  hits: 0, usable: 0, errors: [], cancelReq: false, last: null, message: ''
+};
+function zhErr(msg) {
+  const s = String(msg || '');
+  if (!s) return '';
+  if (/超时|timeout|ETIMEDOUT|aborted/i.test(s)) return '请求超时';
+  if (/429|503|限流|too many/i.test(s)) return '站点限流，稍后重试';
+  if (/403|401|Forbidden|Unauthorized/i.test(s)) return '站点拒绝访问（可能需要换源）';
+  if (/5\d\d/.test(s)) return '站点服务异常（HTTP 5xx）';
+  if (/4\d\d/.test(s)) return '站点接口异常（HTTP ' + (s.match(/4\d\d/) || ['4xx'])[0] + '）';
+  if (/证书|CERT|SSL|TLS/i.test(s)) return '证书校验失败';
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|network/i.test(s)) return '网络不可达';
+  if (/JSON|结构异常|解析/i.test(s)) return '站点接口结构变化';
+  return s.slice(0, 60);
+}
+function liveSnap() {
+  return {
+    running: LIVE.running, startedAt: LIVE.startedAt, finishedAt: LIVE.finishedAt, stage: LIVE.stage,
+    sitesTotal: LIVE.sitesTotal, sitesDone: LIVE.sitesDone, hits: LIVE.hits, usable: LIVE.usable,
+    errors: LIVE.errors.slice(-20), cancelRequested: LIVE.cancelReq, elapsedMs: LIVE.startedAt ? (Date.now() - LIVE.startedAt) : 0,
+    last: LIVE.last, message: LIVE.message
+  };
+}
+function progress(msg, patch) {
   const line = new Date().toISOString().slice(11, 19) + ' ' + msg;
   try { fs.appendFileSync(PROGRESS_FILE, line + '\n'); } catch (e) { /* 写在只读盘上也不影响采集 */ }
   try { process.stdout.write(line + '\n'); } catch (e) {}
+  if (LIVE.running) {
+    LIVE.message = String(msg || '').slice(0, 120);
+    if (patch) {
+      if (patch.stage) LIVE.stage = patch.stage;
+      if (patch.sitesTotal != null) LIVE.sitesTotal = patch.sitesTotal;
+      if (patch.sitesDone != null) LIVE.sitesDone = patch.sitesDone;
+      if (patch.hits != null) LIVE.hits = patch.hits;
+      if (patch.usable != null) LIVE.usable = patch.usable;
+      if (patch.error) {
+        const e = { at: Date.now(), site: patch.site || '', raw: String(patch.error).slice(0, 80), zh: zhErr(patch.error) };
+        LIVE.errors.push(e); if (LIVE.errors.length > 50) LIVE.errors.shift();
+      }
+    }
+  }
+}
+function status() { return liveSnap(); }
+function cancel() {
+  if (!LIVE.running) return { ok: true, running: false, note: '当前没有采集任务' };
+  LIVE.cancelReq = true;
+  progress('收到取消请求，当前站点结束后停止…');
+  return { ok: true, running: true, cancelRequested: true };
 }
 
 async function run(opt) {
+  if (LIVE.running) return { ok: false, error: '已有采集任务在运行，请稍后再试', running: true, status: liveSnap() };
   const o = Object.assign({}, DEFAULTS, opt || {});
+  Object.assign(LIVE, { running: true, startedAt: Date.now(), finishedAt: 0, stage: '准备', sitesTotal: 0, sitesDone: 0,
+    hits: 0, usable: 0, errors: [], cancelReq: false, message: '准备采集' });
+  try {
+    return await _runInner(o, LIVE);
+  } finally {
+    LIVE.running = false; LIVE.finishedAt = Date.now();
+    if (LIVE.cancelReq) LIVE.stage = '已取消';
+  }
+}
+
+async function _runInner(o, live) {
   const src = loadSources(o.sourcesFile);
   if (!src.sites.length) return { ok: false, error: '没有可用的采集站清单', sourcesFile: null, sites: 0, perSite: [], picked: 0 };
   /* 健康度排序 + 下线过滤：连续 3 轮 0 产出的站不再白等超时，好站先跑 */
   const active = siteScore.rank(siteScore.filterActive(src.sites));
+  live.stage = '拉取站点列表'; live.sitesTotal = active.length; progress('开始采集：站点 ' + active.length + ' 个', { stage: '拉取站点列表', sitesTotal: active.length });
   const skipped = src.sites.filter(function (s) { return active.indexOf(s) < 0; }).map(function (s) { return s.name || s.api; });
 
   const report = { ok: true, at: new Date().toISOString(), sourcesFile: src.file, sites: active.length, listed: src.sites.length,
@@ -643,6 +705,7 @@ async function run(opt) {
   await mapLimit(active, Math.max(1, Math.min(16, o.listConcurrency || 8)), async (site) => {
     const rec = recOf.get(site.api);
     for (let p = 1; p <= pageCap; p++) {
+      if (live.cancelReq) break;
       if (rec.usable >= perSourceCap) break;
       try {
         const page = await fetchPage(site.api, p, null, site);
@@ -660,7 +723,9 @@ async function run(opt) {
         break;
       }
     }
-    progress('站点完成 ' + (site.name || site.api) + ' 页=' + rec.pages + ' 命中=' + rec.got + ' 可用=' + rec.usable + (rec.error ? (' 错误=' + rec.error) : ''));
+    live.sitesDone++; live.hits += rec.got; live.usable += rec.usable;
+    if (rec.error) { live.errors.push({ at: Date.now(), site: rec.name || rec.api, raw: String(rec.error).slice(0, 80), zh: zhErr(rec.error) }); if (live.errors.length > 50) live.errors.shift(); }
+    progress('站点完成 ' + (site.name || site.api) + ' 页=' + rec.pages + ' 命中=' + rec.got + ' 可用=' + rec.usable + (rec.error ? (' 错误=' + rec.error) : ''), { stage: '列表采集', sitesDone: live.sitesDone, hits: live.hits, usable: live.usable });
   });
   report.perSite.forEach((rec) => { rec.ms = Date.now() - t0; });
 
@@ -750,13 +815,15 @@ async function run(opt) {
   }
 
   let final = pool;
-  progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）');
+  live.stage = '探活'; live.usable = pool.length;
+  progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）', { stage: '探活', usable: pool.length });
   if (o.probe) {
     let _pn = 0;
     const results = await mapLimit(pool, o.concurrency, async (c) => {
+      if (live.cancelReq) return { c, pr: { ok: false, why: '已取消' } };
       const r = { c, pr: await probeItem(c, o.probeTimeout) };
       _pn++;
-      if (_pn % 200 === 0) progress('探活进度 ' + _pn + '/' + pool.length + ' 可用=' + report.alive);
+      if (_pn % 200 === 0) progress('探活进度 ' + _pn + '/' + pool.length + ' 可用=' + report.alive, { stage: '探活', sitesDone: _pn });
       return r;
     });
     report.probed = results.length;
@@ -822,6 +889,7 @@ async function run(opt) {
   }
 
   if (!o.dry && picked.length) {
+    live.stage = '入库'; progress('开始入库 ' + picked.length + ' 条', { stage: '入库' });
     report.imported = vod.addMany(picked);
     const snap = vod.snapshot();
     report.snapshot = { v: snap.v, count: snap.count };
@@ -854,10 +922,12 @@ async function run(opt) {
     } catch (e) { report.healthError = String((e && e.message) || e); }
   }
 
+  live.last = { at: report.at, ok: report.ok !== false, cancelled: !!live.cancelReq, sites: report.sites, listed: report.listed, offSkipped: (report.offSkipped || []).length, probed: report.probed || 0, alive: report.alive || 0, picked: report.picked || 0, imported: report.imported || null, errors: live.errors.slice(-10) };
+  progress('采集结束：候选 ' + (report.picked || 0) + ' 入库 ' + JSON.stringify(report.imported || null) + (live.cancelReq ? '（已取消）' : ''), { stage: live.cancelReq ? '已取消' : '完成' });
   return report;
 }
 
-module.exports = { run, probeOne, probeItem, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
+module.exports = { run, status, cancel, probeOne, probeItem, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

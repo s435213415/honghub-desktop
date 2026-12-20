@@ -37,7 +37,7 @@ const MAX_LIVE_FILES = 24;
 /* 直播清单会进入服务端探活/前端卡片，和点播“不设入库上限”不同，这里必须有渲染与探活保护；
    超大仓只取前 1200 路，后续应改成全球源那样的按需搜索。 */
 const MAX_LIVE_CHANNELS = 1200;
-const SUBS_VERSION = 2;
+const SUBS_VERSION = 3;
 const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /* 2026-12-19 本机实测可展开的替代订阅。
@@ -49,7 +49,14 @@ const DEFAULT_SUBS = [
   { id: 'v2-hezimi-live', name: '盒子迷直播表', url: 'https://盒子迷.top/ZB' },
   { id: 'v2-xiaoma', name: '小马线路', url: 'http://47.96.82.41:5188/svip/svip.json' },
   { id: 'v2-wangxiaoer', name: '王小二线路', url: 'https://jijietvbox.lol/tv/wangxiaoer.json' },
-  { id: 'v2-dxawi', name: 'dxawi 线路', url: 'https://dxawi.github.io/0/0.json' }
+  { id: 'v2-dxawi', name: 'dxawi 线路', url: 'https://dxawi.github.io/0/0.json' },
+  /* 2026-12-20 实测可用新增：单仓 24~127 个站点 */
+  { id: 'v3-cttv', name: '刺桐线路', url: 'https://www.cttv.vip/ys/json/ctys.json' },
+  { id: 'v3-xiaosa', name: '潇洒线路', url: 'https://qist.wyfc.qzz.io/xiaosa/api.json' },
+  { id: 'v3-niuer', name: '牛二线路', url: 'https://jijietvbox.lol/tv/niuer.json' },
+  { id: 'v3-clun-aa', name: 'Clun 张佬', url: 'https://clun.top/aa.json' },
+  { id: 'v3-clun-jsm', name: 'Clun PG', url: 'https://clun.top/jsm.json' },
+  { id: 'v3-jundie', name: '俊于线路', url: 'http://home.jundie.top:81/top98.json' }
 ];
 
 let running = false;

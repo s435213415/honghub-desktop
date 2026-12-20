@@ -1,5 +1,18 @@
 /* HongHub 前端模块：事件委托/手势/启动/桌面适配/字幕/中英/搜索/设置/同步
    由 app/index.html 单文件版拆分（1.7.72 模块化），按 <script> 顺序加载，顶层函数/常量共享全局作用域。 */
+/* 客户端错误中文化：把 Failed to fetch / NetworkError / timeout 等转成用户能看懂的话 */
+function khErrText(e){
+  var raw = String((e && e.message) || e || '');
+  if(/HTTP\s*429|Too Many/i.test(raw)) return '操作太频繁，请稍后再试';
+  if(/HTTP\s*40[13]|Forbidden/i.test(raw)) return '没有权限或服务器拒绝访问';
+  if(/HTTP\s*404/i.test(raw)) return '接口不存在（可能需要更新版本）';
+  if(/HTTP\s*5\d\d/i.test(raw)) return '服务器暂时异常';
+  if(/timeout|timed out|abort/i.test(raw)) return '网络超时，请检查网络后重试';
+  if(/Failed to fetch|NetworkError|Load failed|network/i.test(raw)) return '连不上服务器，请检查网络或地址';
+  if(/JSON|Unexpected token/i.test(raw)) return '返回数据格式异常';
+  return raw || '未知原因';
+}
+if(typeof window !== 'undefined') window.khErrText = khErrText;
 /* ---------------- 事件绑定（统一委托） ---------------- */
 /* 仓内站点搜索：直接过滤已渲染的 .siteitem，不重绘、不丢焦点 */
 function khWhSiteFilter(q){
@@ -322,7 +335,7 @@ els.main.addEventListener('keydown', function(e){
     khFetch(hu2.replace(/\/$/, '') + '/api/manifest', { cache: 'no-store' })
       .then(function(r){ return r.json(); })
       .then(function(d){ toast('连上了：版本 ' + ((d && d.release && d.release.latest && d.release.latest.versionName) || '未知')); })
-      .catch(function(e){ toast('连不上：' + (e && e.message || e) + '（检查地址、端口与口令）'); });
+      .catch(function(e){ toast('连不上：' + khErrText(e) + '（检查地址、端口与口令）'); });
   } else if(act === 'hub-scan'){
     /* 局域网自动发现：原生侧 UDP 广播问一句，中枢答自己的地址。
        填进输入框并直接写库，省掉「去哪查 IP」这一步。 */
@@ -339,7 +352,7 @@ els.main.addEventListener('keydown', function(e){
       try{ localStorage.setItem('khHub', u); }catch(e){}
       var more = r.hubs.length > 1 ? ('（另有 ' + (r.hubs.length - 1) + ' 个）') : '';
       toast('找到「' + (h.name || '中枢') + '」v' + (h.ver || '?') + '：' + u + more + '，已填好，重启页面生效');
-    }, function(e){ toast('发现失败：' + ((e && e.message) || e)); });
+    }, function(e){ toast('发现失败：' + khErrText(e)); });
   } else if(act === 'queue-retry'){
     var qr = getStore('khQueueLog', []) || [];
     var idx = parseInt(node.getAttribute('data-index'), 10);
@@ -379,7 +392,7 @@ els.main.addEventListener('keydown', function(e){
         if(!d || !d.ok) toast('没启动：' + ((d && d.error) || '未知原因'));
         else setTimeout(khAdminOpsRefresh, 2000);
       })
-      .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
+      .catch(function(e){ toast('触发失败：' + khErrText(e)); });
   } else if(act === 'ops-sites'){
     khAdminOpsRefresh();
     toast('正在重新读取站点状态…');
@@ -392,7 +405,7 @@ els.main.addEventListener('keydown', function(e){
         if(d && d.ok){ toast((_to === 'on' ? '已恢复：' : '已停用：') + _sn); khAdminOpsRefresh(); }
         else toast('没生效：' + ((d && d.error) || '未知原因'));
       })
-      .catch(function(e){ toast('操作失败：' + (e && e.message || e)); });
+      .catch(function(e){ toast('操作失败：' + khErrText(e)); });
   } else if(act === 'src-health-reset'){
     setStore(SRC_HEALTH_KEY, {});
     toast('已重置健康记录，下次起播将重新检测线路');
@@ -498,7 +511,7 @@ els.main.addEventListener('keydown', function(e){
       whImportText(sel ? sel.value : '', txt);
       toast('已从「' + (r.name || '文件') + '」导入配置');
       render();
-    }).catch(function(e){ toast('读取失败：' + ((e && e.message) || e)); });
+    }).catch(function(e){ toast('读取失败：' + khErrText(e)); });
   } else if(act === 'wh-paste'){
     var _whTa = document.getElementById('whPaste');
     var _whSel = document.getElementById('whPasteTarget');
@@ -727,12 +740,25 @@ els.main.addEventListener('keydown', function(e){
     khUpdateCheck();
   } else if(act === 'collect-now'){
     if(typeof khCollectRun !== 'function'){ toast('采集模块未加载'); return; }
-    toast('正在本机采集（全站、翻到底，可能要几分钟）…');
+    var bar = document.getElementById('khCollectBar');
+    if(!bar){ bar = document.createElement('div'); bar.id='khCollectBar'; bar.style.cssText='position:fixed;left:12px;right:12px;bottom:18px;z-index:9999;background:#1f2937;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;'; document.body.appendChild(bar); }
+    function paint(p){
+      var pct = p.total ? Math.round(p.done * 100 / p.total) : 0;
+      bar.innerHTML = '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>正在采集 ' + p.done + '/' + p.total + ' 站 · 候选 ' + p.totalItems + ' 条 · 新入库 ' + p.added + ' 部' + (p.site ? (' · ' + esc(p.site)) : '') + '</span><button type="button" id="khCollectStop" style="background:#b91c1c;color:#fff;border:0;border-radius:8px;padding:6px 10px">停止</button></div><div style="height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:8px;overflow:hidden"><div style="height:6px;width:' + pct + '%;background:#34d399;transition:width .25s"></div></div>';
+      var sb = document.getElementById('khCollectStop');
+      if(sb) sb.onclick = function(){ try{ if(typeof khCollectCancel === 'function') khCollectCancel(); sb.disabled = true; sb.textContent = '停止中…'; }catch(e){} };
+    }
+    paint({ done: 0, total: 0, totalItems: 0, added: 0, site: '' });
     try{
-      khCollectRun({}).then(function(r){
-        toast('采集完成：本轮 ' + (r && r.total || 0) + ' 条候选'); render();
-      }).catch(function(e){ toast('采集失败：' + (e && e.message || e)); });
-    }catch(e){ toast('采集启动失败：' + (e && e.message || e)); }
+      khCollectRun({ onProgress: paint }).then(function(r){
+        try{ bar.remove(); }catch(e){}
+        toast((r && r.cancelled ? '采集已停止' : '采集完成') + '：候选 ' + (r && r.total || 0) + ' 条 · 新入库 ' + (r && r.added || 0) + ' 部' + (r && r.failedSites ? (' · 失败 ' + r.failedSites + ' 站') : ''));
+        render();
+      }).catch(function(e){
+        try{ bar.remove(); }catch(e2){}
+        toast('采集失败：' + ((typeof khCollectErrText === 'function' ? khCollectErrText(e) : (e && e.message)) || '未知错误'));
+      });
+    }catch(e){ toast('采集启动失败：' + khErrText(e)); }
   } else if(act === 'playlog-copy'){
     khPlayLogCopy();
 } else if(act === 'selfcheck-run'){
@@ -2424,7 +2450,7 @@ window.KH_NO_LANSCAN = true;
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000288;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000289;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -2443,7 +2469,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.172')
+  || (window.KH_VERSION_NAME || '1.7.173')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -2582,7 +2608,7 @@ function khShowUpdateBanner(lat) {
 /* 功能快照：发版时由 harmony/build_hap.py 注入真实功能清单，
    开发者端 / 深开鸿设备端即使中枢离线也能看到自动添加的新功能；在线清单随后覆盖。 */
 var KH_FEATURE_SNAPSHOT = [{"id": "board", "name": "远程问题看板", "desc": "查看所有用户自动上报的脱敏问题摘要与高频类别 Top", "action": "open", "url": "/"}, {"id": "report", "name": "生成诊断报告", "desc": "汇总设备 / 源清单 / 问题明细并复制到剪贴板，便于反馈", "action": "builtin:report"}, {"id": "sourcespeed", "name": "源线路排行", "desc": "按可用线路数对所有直播频道排序，快速定位弱信号频道", "action": "builtin:sourcespeed"}, {"id": "fix", "name": "一键自愈", "desc": "触发源体检重排并刷新线上清单（修复坏源 / 降级失效线路）", "action": "builtin:fix"}, {"id": "updatepublish", "name": "同步更新发布", "desc": "一键同时重排源（更新）+ 升级版本号（发布），所有桌面端实时拉取新版本", "action": "builtin:updatepublish"}, {"id": "automation", "name": "自动化运行", "desc": "查看定时更新+发布状态、运行历史，并立即触发一次自动化（与看板「⚙️ 自动化运行」一致）", "action": "builtin:automation"}, {"id": "updatecheck", "name": "检查新版本", "desc": "立即向服务查询是否有新版本，若有则弹出「下载并安装」横幅（自动更新）", "action": "builtin:updatecheck"}, {"id": "govern", "name": "智能自治", "desc": "一键运行自治循环：提取问题→修复坏源→优化清单→发布新版本→自动补装缺失的预设功能", "action": "builtin:govern"}, {"id": "preset-open-dashboard", "name": "打开在线看板", "desc": "一键打开远程问题看板（收集 / 自愈 / 自动化 / 功能管理），免记地址", "action": "open", "icon": "📊", "enabled": false, "confirm": false, "url": "/"}, {"id": "preset-dingtalk", "name": "钉钉通知", "desc": "向钉钉群机器人推送「自治完成 / 问题告警」消息。点「编辑」把机器人地址里的“在此粘贴”换成你的 Webhook 即可用。", "action": "webhook", "icon": "📨", "enabled": false, "confirm": false, "url": "https://oapi.dingtalk.com/robot/send?access_token=在此粘贴", "payload": {"msgtype": "text", "text": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-wecom", "name": "企业微信通知", "desc": "向企业微信群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 key。", "action": "webhook", "icon": "💬", "enabled": false, "confirm": false, "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=在此粘贴", "payload": {"msgtype": "text", "content": {"content": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-feishu", "name": "飞书通知", "desc": "向飞书群机器人推送通知。编辑时把地址里的“在此粘贴”换成你的 Webhook。", "action": "webhook", "icon": "📲", "enabled": false, "confirm": false, "url": "https://open.feishu.cn/open-apis/bot/v2/hook/在此粘贴", "payload": {"msg_type": "text", "content": {"text": "HongHub 自治已完成，源清单已刷新"}}}, {"id": "preset-backup", "name": "每日自动备份清单", "desc": "运行一条命令把当前 manifest 源清单备份到 server/backup/（建议配合「自动化运行」一起用）。", "action": "script", "icon": "💾", "enabled": false, "confirm": true, "cmd": "node -e \"const fs=require('fs');fs.mkdirSync('server/backup',{recursive:true});fs.copyFileSync('server/manifest.json','server/backup/manifest.'+Date.now()+'.json');console.log('已备份清单到 server/backup')\""}, {"id": "preset-broadcast", "name": "定时播报可看内容", "desc": "运行命令生成本次可播放频道数摘要（可接自动化，或改成推到你自己的通知渠道）。", "action": "script", "icon": "📣", "enabled": false, "confirm": true, "cmd": "node -e \"const m=require('./server/manifest.json');const c=m.sources.channels.length;const s=m.sources.channels.reduce((a,b)=>a+(b.sources?b.sources.length:0),0);console.log('可播放：'+c+' 频道 / '+s+' 条线路')\""}, {"id": "feature-mine", "name": "反馈建议自动提取新功能", "desc": "自动从反馈 / 建议 / 上报里提取新功能诉求，去重后自动加入功能清单并随发版同步", "action": "builtin:mine", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.574Z"}, {"id": "auto-batch", "name": "自动批量下发", "desc": "自动生成本次发版的批量分发清单（多架构安装包 / 开鸿 HAP / 校验值），两端自动按架构取包", "action": "builtin:batch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "arch-adaptive", "name": "全架构自适应", "desc": "自动识别 x64 / ia32 / arm64 并选择对应安装包；无原生包时回退通用包，弱机自动降档播放", "action": "builtin:arch", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "play-smooth", "name": "自适应流畅播放", "desc": "按 CPU / 内存 / 架构自动调整缓冲与码率上限，卡顿自动降档与切换备用源", "action": "builtin:playback", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "mem-adaptive", "name": "不限内存大小都能看", "desc": "自动下发按内存档选免安装轻量版或完整安装包；播放缓冲字节数与码率按内存设硬上限，小内存机器也能流畅看", "action": "builtin:memory", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "auto-update", "name": "成品自动更新", "desc": "两端启动自动比对版本，自动拉取最新功能 / 播放档位 / 成品校验值；低内存免安装通道永远最新，不制造假更新", "action": "builtin:update", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:04:11.576Z"}, {"id": "os-follow", "name": "跟随所有操作系统版本", "desc": "自动检测并回传 OS 版本 / API / 架构 / 内存，按系统版本自动优化兼容策略、自动修复漂移后下发同步更新", "action": "builtin:os", "enabled": true, "origin": "feedback-auto", "minedAt": "2026-11-14T12:19:13.749Z"}, {"id": "ops-audit", "name": "开发者端审计日志", "desc": "自愈 / 发布 / 功能增删 / 回滚 / 自动化全部留痕，可按条数与结果查询", "action": "builtin:audit", "enabled": true}, {"id": "ops-trend", "name": "数据趋势报表", "desc": "按天累积源可用率、更新成功率、设备回传与失败 Top，趋势面板直读", "action": "builtin:trend", "enabled": true}, {"id": "ops-rollout", "name": "灰度分批放量", "desc": "按匿名设备 ID 稳定落组（权重切片），失败率超阈值自动暂停，人工确认后恢复", "action": "builtin:rollout", "enabled": true}, {"id": "ops-publish", "name": "发布并校验闭环", "desc": "上传（配置上传命令才真传）→ 回读远端清单核对版本与 SHA256，不一致明确报「仅本地就绪」", "action": "builtin:publish", "enabled": true}, {"id": "ops-smoke", "name": "真机冒烟结果", "desc": "读取真机冒烟与热插拔巡检结果；没跑过就明确报 no-run，绝不假装通过", "action": "builtin:smoke", "enabled": true}, {"id": "ops-alerts", "name": "告警分级", "desc": "critical / warn / info 归并去重，同码同窗口合并计数，不再重复播报", "action": "builtin:alerts", "enabled": true}, {"id": "ops-catalog", "name": "全量资源目录与自动探测", "desc": "频道 + 网络平台统一成带版本号的目录，定时探测可达性；客户端按增量热更新，源修好不用发新版", "action": "builtin:catalog", "enabled": true}, {"id": "ops-play", "name": "播放回传与失败聚合", "desc": "客户端播放失败自动回传（只记资源与结果，不记内容与 IP），按资源聚合失败率与错误码", "action": "builtin:play", "enabled": true}, {"id": "ops-issues", "name": "问题自动建单与自动修复", "desc": "探测失败或失败率超阈值自动建单 → 频道自动换可用源 → 复检通过自动关单，全程无人工", "action": "builtin:issues", "enabled": true}, {"id": "kid-mode", "name": "儿童时段模式", "desc": "按时段屏蔽成人分组，带 4 位解锁码，家长可随时关闭", "action": "builtin:kidmode"}, {"id": "handoff", "name": "双端接力·推送", "desc": "把桌面端收藏打包成 6 位接力码，开鸿设备输码即可取回", "action": "builtin:handoff"}, {"id": "handoff-take", "name": "双端接力·接收", "desc": "输入接力码取回另一台设备推送的收藏，一次性 10 分钟有效", "action": "builtin:handofftake"}, {"id": "search-all", "name": "全网聚合搜索", "desc": "一个框搜遍 300+ 条目与 200+ 平台的远端全目录，可直开线路", "action": "builtin:searchall"}, {"id": "rank-sources", "name": "智能选源", "desc": "按成功率 60% + 时延 40% 给每条线路评分，首选线路自动置顶", "action": "builtin:rank"}, {"id": "upgrade-telemetry", "name": "升级状态上报", "desc": "检查/安装升级的结果自动上报，后台可看谁升成功谁卡住", "action": "builtin:updatecheck"}];
-var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.172", "versionCode": 1000288, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
+var KH_FEATURE_SNAPSHOT_VERSION = {"versionName": "1.7.173", "versionCode": 1000289, "count": 36, "hash": "78c545d7ffe9ce9c", "inSync": true};
 
 window.__khLoadFeatures = function (list, ver) {
   if (KH_UI_CLEAN) return;   /* 客户纯净版：不建扩展工具入口，功能只随发版静默下发 */
@@ -2738,11 +2764,11 @@ function khRunFeature(f) {
           if (d.stdout !== undefined) toast('✅ 完成（退出码 ' + (d.code || 0) + '）：\n' + String(d.stdout || '').slice(0, 300));
           else if (d.status !== undefined) toast('✅ 接口返回 ' + d.status + (d.body ? ('：' + String(d.body).slice(0, 200)) : ''));
           else toast('✅ 已运行');
-        }).catch(function (e) { toast('请求失败：' + (e && e.message || e)); });
+        }).catch(function (e) { toast('请求失败：' + khErrText(e)); });
       return;
     }
     toast('未识别的功能动作：' + a);
-  } catch (e) { toast('功能执行失败：' + (e && e.message || e)); }
+  } catch (e) { toast('功能执行失败：' + khErrText(e)); }
 }
 
 function khFeatureSourceSpeed() {
@@ -2757,7 +2783,7 @@ function khFeatureSourceSpeed() {
         return (i + 1) + '. [' + r.group + '] ' + r.n + '：' + r.n_src + ' 条线路';
       }).join('\n');
     alert(txt);
-  } catch (e) { toast('排行失败：' + (e && e.message || e)); }
+  } catch (e) { toast('排行失败：' + khErrText(e)); }
 }
 
 function khFeatureFix() {
@@ -2769,7 +2795,7 @@ function khFeatureFix() {
         khFetch('/api/manifest', { cache: 'no-store' }).then(function (r) { return r.json(); })
           .then(function (m) { if (m && m.sources) window.__khApplySources(JSON.stringify(m.sources)); });
       }, 1500);
-    }).catch(function (e) { toast('自愈请求失败：' + (e && e.message || e)); });
+    }).catch(function (e) { toast('自愈请求失败：' + khErrText(e)); });
 }
 
 function khFeatureUpdatePublish() {
@@ -2789,7 +2815,7 @@ function khFeatureUpdatePublish() {
       } else {
         toast('更新发布失败：' + String(d && d.error || '').slice(0, 100));
       }
-    }).catch(function (e) { toast('请求失败：' + (e && e.message || e)); });
+    }).catch(function (e) { toast('请求失败：' + khErrText(e)); });
 }
 
 function khFeatureAutomation() {
@@ -2804,8 +2830,8 @@ function khFeatureAutomation() {
       toast('正在触发自动化运行…');
       khFetch('/api/automation/run', { method: 'POST', cache: 'no-store' }).then(function (r) { return r.json(); })
         .then(function (o) { toast(o.ok ? '自动化运行完成（更新 v' + (o.result && o.result.update && o.result.update.v) + ' / 发布 ' + (o.result && o.result.publish && o.result.publish.versionName) + '）' : ('自动化失败：' + String(o.error || '').slice(0, 100))); })
-        .catch(function (e) { toast('触发失败：' + (e && e.message || e)); });
-    }).catch(function (e) { toast('读取自动化状态失败：' + (e && e.message || e)); });
+        .catch(function (e) { toast('触发失败：' + khErrText(e)); });
+    }).catch(function (e) { toast('读取自动化状态失败：' + khErrText(e)); });
 }
 
 function khFeatureGovern() {
@@ -2815,7 +2841,7 @@ function khFeatureGovern() {
     .then(function (d) {
       var res = d.result || {};
       toast(d.ok ? ('自治完成：修复 ' + (res.fixed && res.fixed.ok ? '✅' : '❌') + ' / 优化剔除 ' + (res.optimized ? res.optimized.removed : 0) + ' / 新增功能 ' + (res.featuresAdded || []).length + ' / 发布 ' + (res.published && res.published.versionName || '-')) : ('自治失败：' + String(d.error || '').slice(0, 100)));
-    }).catch(function (e) { toast('请求失败：' + (e && e.message || e)); });
+    }).catch(function (e) { toast('请求失败：' + khErrText(e)); });
 }
 
 function khFeatureUpdateCheck() {
@@ -3038,7 +3064,7 @@ function khCheckUpgradePending(){
             setStore('khQueueLog', ql.slice(0,20));
           }catch(e){}
         });
-      }).catch(function(e){ toast('读取归档列表失败：' + (e && e.message || e)); });
+      }).catch(function(e){ toast('读取归档列表失败：' + khErrText(e)); });
     };
   }catch(e){}
 }
@@ -3338,7 +3364,7 @@ function khSubtitleOn(){
           KH_SUB.timer = setInterval(khSubTick, 200);
           khSubTick();
           toast('字幕已加载：' + f.name + '（' + cues.length + ' 条，本机渲染）');
-        }catch(e){ toast('字幕加载失败：' + (e && e.message || e)); }
+        }catch(e){ toast('字幕加载失败：' + khErrText(e)); }
       };
       rd.readAsArrayBuffer(f);
     };
@@ -3509,7 +3535,7 @@ function khCycleAudioTrack(){
     var b = document.getElementById('btnAudioTrack');
     if(b) b.textContent = '🎵 ' + String(nm).slice(0, 8);
     toast('已切到音轨：' + nm + '（' + (next + 1) + '/' + tracks.length + '）');
-  }catch(e){ toast('音轨切换失败：' + (e && e.message || e)); }
+  }catch(e){ toast('音轨切换失败：' + khErrText(e)); }
 }
 /* 截图：canvas 取当前帧；跨域片源会被画布保护拒绝，如实提示不假装成功 */
 /* 截图会话记录（#123）：只在本进程内存里留痕（片名 / 播放点 / 截图时刻），不落盘、不进备份、重启即清空 */
@@ -3795,7 +3821,7 @@ function khAdminOpsRun(which){
         else toast('没启动：' + ((d && d.error) || '未知原因'));
         setTimeout(khAdminOpsRefresh, 1500);
       })
-      .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
+      .catch(function(e){ toast('触发失败：' + khErrText(e)); });
     return;
   }
   var refill = (which === 'refill');
@@ -3807,7 +3833,7 @@ function khAdminOpsRun(which){
       else toast('没启动：' + ((d && d.error) || '未知原因'));
       setTimeout(khAdminOpsRefresh, 1500);
     })
-    .catch(function(e){ toast('触发失败：' + (e && e.message || e)); });
+    .catch(function(e){ toast('触发失败：' + khErrText(e)); });
 }
 
 function khDownloadCurrent(){
@@ -4056,7 +4082,7 @@ function whSrcRun(more){
   }, function(e){
     if(seq !== whSrcSeq) return;
     s.running = false;
-    box.innerHTML = '<p class="platnote">搜索出错：' + whSrcEsc(String((e && e.message) || e)) + '</p>';
+    box.innerHTML = '<p class="platnote">搜索出错：' + whSrcEsc(StringkhErrText(e)) + '</p>';
   });
 }
 function whSrcPaint(){
@@ -4139,7 +4165,7 @@ function whSrcOpen(node){
     box.innerHTML = h;
     box.setAttribute('data-loaded', '1');
   }, function(e){
-    box.innerHTML = '<p class="platnote">线路拉取失败：' + whSrcEsc(String((e && e.message) || e)) + '</p>';
+    box.innerHTML = '<p class="platnote">线路拉取失败：' + whSrcEsc(StringkhErrText(e)) + '</p>';
   });
 }
 /* 搜片框回车直接搜 */
@@ -4172,7 +4198,7 @@ function khSaveProxy(){
     setStore('kh_proxy', { mode: mode, server: server });
     toast(mode === 'manual' ? ('已切到手动代理：' + server) : (mode === 'none' ? '已切到直连（不走系统代理）' : '已跟随系统代理'));
     setTimeout(khProxyShow, 200);
-  }).catch(function(e){ toast('保存失败：' + ((e && e.message) || e)); });
+  }).catch(function(e){ toast('保存失败：' + khErrText(e)); });
 }
 
 /* 影视仓线路 → 内置播放器（1.7.82 / 1.7.85 强化）。
@@ -4214,7 +4240,7 @@ function khPlayUrlInApp(url, title, hdr){
     };
     if(typeof openPlayer === 'function') openPlayer(m);
     else whSrcCopy(url);
-  }catch(e){ toast('打开失败：' + ((e && e.message) || e)); }
+  }catch(e){ toast('打开失败：' + khErrText(e)); }
 }
 /* ---------------- 本机视频（1.7.82）：选择文件后直接进内置播放器 ----------------
    以前只能播网络地址，客户最常见的抱怨是「我硬盘里的片子放不进来看」。
@@ -4274,7 +4300,7 @@ function khOpenLocalVideo(){
       return;
     }
     khPlayLocalFile(r);
-  }).catch(function(e){ toast('打开失败：' + ((e && e.message) || e)); });
+  }).catch(function(e){ toast('打开失败：' + khErrText(e)); });
 }
 /* 设备端文件管理器的选择结果给的是 file://docs/storage/Users/... 这种「逻辑地址」，
    它对应真实路径 /storage/media/<uid>/local/files/...。WebView 拿 file://docs/... 去加载
@@ -4301,7 +4327,7 @@ function khPlayLocalFile(f){
     };
     if(typeof openPlayer === 'function') openPlayer(m);
     toast('已打开本机文件：' + (f.name || ''));
-  }catch(e){ toast('播放失败：' + ((e && e.message) || e)); }
+  }catch(e){ toast('播放失败：' + khErrText(e)); }
 }
 /* ---------------- 本地媒体库扫描 + 海报墙（1.7.111-A） ----------------
    选文件夹递归扫视频，按相对目录分组入库（kh_vod_res），封面读本地 poster/folder/同名图。
@@ -4335,7 +4361,7 @@ function khScanLibrary(){
     try{ if(typeof posterCache!=='undefined') posterCache = {}; }catch(e){}
     toast('媒体库已入库 ' + added + ' 部（共扫到 ' + r.count + '）· ' + r.dir);
     render();
-  }).catch(function(e){ toast('扫描失败：' + ((e && e.message) || e)); });
+  }).catch(function(e){ toast('扫描失败：' + khErrText(e)); });
 }
 /* ---------------- 局域网收文件（1.7.114-F12） ----------------
    设备端起本机 HTTP 上传页；同 Wi-Fi 手机浏览器打开页面直传。
@@ -4357,7 +4383,7 @@ function khStartUpload(){
       toast('已收到：' + (ev.name || '文件') + sz + '（本轮 ' + khUploadCount + ' 个）');
     });
     toast('手机浏览器打开：' + (r.url || ('http://' + r.ip + ':' + r.port)));
-  }).catch(function(e){ toast('开启失败：' + ((e && e.message) || e)); });
+  }).catch(function(e){ toast('开启失败：' + khErrText(e)); });
 }
 /* 按文件夹/剧季分组的海报墙（媒体库视图用） */
 function khLibraryHtml(){
@@ -4447,7 +4473,7 @@ function khShareImport(){
       it.id = it.id || ('sh_' + Date.now() + '_' + j); res.push(it); have[u.url]=1; added++; }
     khSaveResList(res);
     toast('已导入 ' + added + ' 条订阅源'); render();
-  }).catch(function(e){ toast('导入失败：' + ((e && e.message) || e)); });
+  }).catch(function(e){ toast('导入失败：' + khErrText(e)); });
 }
 /* ---------------- 下载队列：设置页列表渲染 + 状态推送 ---------------- */
 function khDlFmt(n){
@@ -5002,7 +5028,7 @@ function khFeatureMine(){
     })
     .then(function(r){ return r.json(); })
     .then(function(d){ if(d && Array.isArray(d.features)) window.__khLoadFeatures(d.features, d.version); })
-    .catch(function(e){ toast('自动提取失败：' + (e && e.message || e)); });
+    .catch(function(e){ toast('自动提取失败：' + khErrText(e)); });
 }
 function khFeatureBatch(which){
   khFetch('/api/batch', { cache: 'no-store' }).then(function(r){ return r.json(); })
@@ -5015,7 +5041,7 @@ function khFeatureBatch(which){
       toast((which === 'builtin:arch' ? '🖥️ 架构自适应：' : '📦 自动批量下发：') + parts.join(' · ') +
         ' · 开鸿 HAP ' + (b.hap ? ((b.hap.size || 0) + ' B') : '待出包') + ' · 功能 ' + ((b.features || {}).count || 0) + ' 项');
     })
-    .catch(function(e){ toast('批量清单读取失败：' + (e && e.message || e)); });
+    .catch(function(e){ toast('批量清单读取失败：' + khErrText(e)); });
 }
 function khFeaturePlayback(){
   var p = khPlayerProfile(), c = khHlsConfig(p);
@@ -5095,7 +5121,7 @@ function khBindSettings(){
       if(need && typeof khShowUpdateBanner === 'function') khShowUpdateBanner(rel);
       toast(need ? ('发现新版 v' + rel.versionName + ' (#' + rel.versionCode + ')，已在页面上方提示安装')
                  : '当前已是最新版本');
-    }).catch(function(e){ toast('检查更新失败：' + (e && e.message || e)); });
+    }).catch(function(e){ toast('检查更新失败：' + khErrText(e)); });
   };
   /* 1.7.171（维护项 #4）：只复制设备 ID——客户报修发一串 ID 就够，
      不用截图、不用报型号，开发端在看板上搜这串就能定位。 */
@@ -5104,7 +5130,7 @@ function khBindSettings(){
     var id = '';
     try{ id = localStorage.getItem('khDeviceId') || ''; }catch(e){}
     if(!id){ toast('本机还没有设备 ID，重启一次后会自动生成'); return; }
-    try{ khClipText(id, '设备 ID 已复制：' + id); }catch(e){ toast('复制失败：' + (e && e.message || e)); }
+    try{ khClipText(id, '设备 ID 已复制：' + id); }catch(e){ toast('复制失败：' + khErrText(e)); }
   };
   /* 1.7.171（维护项 #27）：一键重启并修复——清渲染缓存/GPU 缓存后原地重启，
      白屏、卡住、点了没反应时客户自己就能救，不必等远程。 */
@@ -5118,11 +5144,11 @@ function khBindSettings(){
     toast('正在清缓存并重启，约 10 秒后自动回来…');
     Promise.resolve(api.restart()).then(function(r){
       if(!r || !r.ok) toast('重启失败：' + ((r && r.error) || '未知原因'));
-    }).catch(function(e){ toast('重启失败：' + (e && e.message || e)); });
+    }).catch(function(e){ toast('重启失败：' + khErrText(e)); });
   };
   var dg = byId('khSetDiag');
   if(dg) dg.onclick = function(){
-    try{ copyIssueText(issueReport(), '诊断报告'); }catch(e){ toast('诊断报告生成失败：' + (e && e.message || e)); }
+    try{ copyIssueText(issueReport(), '诊断报告'); }catch(e){ toast('诊断报告生成失败：' + khErrText(e)); }
   };
   /* 1.7.133：一键导出诊断包（日志 + 上报 + 系统信息），客户出问题时唯一取证入口。
      桌面端走主进程打包到桌面；HAP / 网页无此桥，提示用「复制诊断报告」。 */
@@ -5163,7 +5189,7 @@ function khBindSettings(){
         }else{
           toast('导出失败：' + ((r && r.error) || '未知原因'));
         }
-      }).catch(function(e){ toast('导出失败：' + (e && e.message || e)); });
+      }).catch(function(e){ toast('导出失败：' + khErrText(e)); });
     };
     if(!canReport) return fallback('');
     Promise.resolve(api.report({ reason: 'feedback', issues: issues || [], state: st }))
@@ -5173,7 +5199,7 @@ function khBindSettings(){
   /* 1.7.140：复制现场文本——客户在微信里粘贴一段话就能把现场带回来，不用传文件 */
   var cx = byId('khSetCtx');
   if(cx) cx.onclick = function(){
-    try{ khCtxCopy({}); }catch(e){ toast('生成现场文本失败：' + (e && e.message || e)); }
+    try{ khCtxCopy({}); }catch(e){ toast('生成现场文本失败：' + khErrText(e)); }
   };
   /* 1.7.141（#64/#65/#68/#78/#56/#79）：本机环境自检块。
      客户问「我这台能用吗 / 为什么一播就报错 / 双击没反应」，这里直接给原因，
@@ -5222,7 +5248,7 @@ function khBindSettings(){
       });
       list.innerHTML = html;
     }).catch(function(e){
-      line.textContent = '自检失败：' + ((e && e.message) || e);
+      line.textContent = '自检失败：' + khErrText(e);
     });
   }
   var br = byId('khBootRefresh');
@@ -5230,7 +5256,7 @@ function khBindSettings(){
   var bc = byId('khBootCopy');
   if(bc) bc.onclick = function(){
     if(!khBootState || !khBootState.text){ toast('还没有自检结果，先点「重新自检」'); return; }
-    try{ copyIssueText(khBootState.text, '自检结果'); }catch(e){ toast('复制失败：' + ((e && e.message) || e)); }
+    try{ copyIssueText(khBootState.text, '自检结果'); }catch(e){ toast('复制失败：' + khErrText(e)); }
   };
   var sg = byId('khSoftGpu');
   if(sg) sg.onclick = function(){
@@ -5245,7 +5271,7 @@ function khBindSettings(){
       }else{
         toast('切换失败：' + ((r && r.reason) || '未知原因'));
       }
-    }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
+    }).catch(function(e){ toast('切换失败：' + khErrText(e)); });
   };
   khBootRender();
   /* 1.7.150：设备端每天自动回传一次启动诊断。
@@ -5693,7 +5719,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.172-desktop', appCode: 1000288
+      densityDPI: 96, appVersion: '1.7.173-desktop', appCode: 1000289
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5751,7 +5777,7 @@ function khQueuePoller(){
           });
         }
         toast('📡 开发端下发：' + (it.label || it.action) + (it.note ? '｜' + it.note : ''));
-      } catch (e) { result = 'failed'; note = '执行出错：' + (e && e.message || e); }
+      } catch (e) { result = 'failed'; note = '执行出错：' + khErrText(e); }
       try {
         var qlog = getStore('khQueueLog', []) || [];
         qlog.unshift({ ts: new Date().toISOString(), at: it.at, action: it.action, label: it.label || it.action, version: it.version || '', result: result, note: String(note || '').slice(0, 140) });
@@ -6356,7 +6382,7 @@ setInterval(function(){
         tel(stage, {ok:true});
         return r;
       }catch(e){
-        tel(stage, {ok:false, error:String((e && e.message) || e)});
+        tel(stage, {ok:false, error:StringkhErrText(e)});
         throw e;
       }
     };
@@ -6590,7 +6616,7 @@ function khDiagRun(){
           });
           hls.loadSource(st.url);
           hls.attachMedia(v);
-        }catch(e){ fin(false, 'hls.js 初始化失败：' + ((e && e.message) || e)); }
+        }catch(e){ fin(false, 'hls.js 初始化失败：' + khErrText(e)); }
       });
       return;
     }
@@ -6804,8 +6830,8 @@ function khLanToggle(){
         toast('切换失败：' + ((r && r.msg) || '未知原因'));
       }
       render();
-    }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
-  }catch(e){ toast('切换失败：' + ((e && e.message) || e)); }
+    }).catch(function(e){ toast('切换失败：' + khErrText(e)); });
+  }catch(e){ toast('切换失败：' + khErrText(e)); }
 }
 /* 1.7.170：发布清单候选地址。旧实现只查中枢 /health，中枢一关机客户就被告知
    「检查失败：中枢不可达」——而客户真正要的是「我是不是最新版」。这里改成直接拉

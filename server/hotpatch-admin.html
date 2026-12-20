@@ -37,6 +37,17 @@ textarea{font-family:ui-monospace,Consolas,monospace;font-size:12px;resize:verti
 .hit-tbl{width:100%;border-collapse:collapse;font-size:12px}
 .hit-tbl th{color:#9AA6BD;text-align:left;padding:4px 8px}
 .hit-tbl td{padding:4px 8px;border-top:1px solid #262B3B}
+
+@media (max-width:720px){
+  .wrap{padding:14px 10px 80px}
+  h1{font-size:19px}
+  .bar{flex-direction:column;align-items:stretch}
+  .bar input,.bar select,.bar textarea,.bar button{width:100%;min-width:0!important;font-size:16px}
+  input,select,textarea,button{font-size:16px}
+  table{display:block;overflow-x:auto;white-space:nowrap}
+  .row{flex-wrap:wrap}
+  .row button{flex:1 1 40%}
+}
 </style></head><body><div class="wrap">
 <h1>鸿汇影 · 热补丁</h1>
 <div class="sub">补丁最终以 <code>new Function</code> 在客户机上执行，等于远程代码执行。发布必须签名（私钥只在开发机），客户端内置公钥验签，验不过整条丢弃。原生壳（Electron 主进程 / 开鸿 ArkTS）改不了热补丁，仍走整包。</div>

@@ -1,7 +1,7 @@
 {
-  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容：新增速播资源（subocj.com，独立片库）与 360资源站(备)、金鹰(备) 两个备用入口，当前 16 站。",
+  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容：新增速播资源（subocj.com，独立片库）与 360资源站(备)、金鹰(备) 两个备用入口，当前 16 站。 2026-12-20 实测新增 巨量·智能线路 / 非凡资源JSON。",
   "schema": 1,
-  "updatedAt": "2026-12-17T04:22:19.977Z",
+  "updatedAt": "2026-12-20T12:45:36.576Z",
   "sites": [
     {
       "name": "光速资源",
@@ -106,6 +106,14 @@
       "name": "无尽备用线",
       "api": "https://api.wujinapi.com/api.php/provide/vod/",
       "addedFrom": "public-list"
+    },
+    {
+      "name": "巨量·智能线路",
+      "api": "https://api.juliang.live/api/provide/vod/from/jlm3u8/at/json"
+    },
+    {
+      "name": "非凡资源JSON",
+      "api": "https://api.ffzyapi.com/api.php/provide/vod/at/json"
     }
   ]
 }

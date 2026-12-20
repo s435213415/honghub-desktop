@@ -31,6 +31,17 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
 .alert.warn{border-color:#8A6A1E;background:rgba(245,197,66,.08)}
 .alert .cnt{font-weight:800;font-size:16px;margin-right:4px}
 .badge{position:absolute;min-width:16px;height:16px;border-radius:8px;background:#EF4444;color:#fff;font:700 10px/16px sans-serif;text-align:center;padding:0 4px;display:none}
+
+@media (max-width:720px){
+  .wrap{padding:14px 10px 80px}
+  h1{font-size:19px}
+  .bar{flex-direction:column;align-items:stretch}
+  .bar input,.bar select,.bar textarea,.bar button{width:100%;min-width:0!important;font-size:16px}
+  input,select,textarea,button{font-size:16px}
+  table{display:block;overflow-x:auto;white-space:nowrap}
+  .row{flex-wrap:wrap}
+  .row button{flex:1 1 40%}
+}
 </style></head><body><div class="wrap">
 <h1>🧹 运维台账与告警</h1>
 <div class="sub">设备在线状态 / 异常汇总 / 设备台账清理与归档恢复 / 热补丁命中明细。清除与归档都会二次确认；归档过的设备可从「恢复归档」拉回来。</div>
@@ -49,6 +60,8 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
 <div class="bar">
   <input id="q" oninput="renderDevs()" placeholder="搜设备 ID / 客户备注 / 型号 / 版本" style="min-width:240px">
   <button onclick="renderDevs()">🔍 筛选</button>
+  <button onclick="exportDevsCsv()">⬇ 导出 CSV</button>
+  <button onclick="cleanupBak()">🧹 清理历史备份 .bak</button>
   <button onclick="devPurgeTest()">🧪 清除测试设备</button>
   <button onclick="devArchive()">📦 归档 30 天未上报</button>
   <button onclick="devRestore()" id="btnRestore">♻ 恢复归档</button>
@@ -130,6 +143,30 @@ function renderDevs(){
       '<button class="dan" onclick="devDel(\''+esc(all).replace(/&/g,'')+'\')">🗑 清除'+(aliases.length?('（含旧ID共 '+(aliases.length+1)+' 个）'):'')+'</button>'+
       '</div>';
   }).join('');
+}
+function cleanupBak(){
+  api('/api/maintenance/disk',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!d||!d.ok){ alert('读取失败：'+((d&&d.error)||'')); return; }
+    var mb=(d.totalBytes/1048576).toFixed(1);
+    if(!(d.files||[]).length){ alert('没有需要清理的历史备份'); return; }
+    if(!confirm('确认删除 server/data 下 '+d.files.length+' 个历史 .bak 备份？共 '+mb+' MB（不影响当前片库）')) return;
+    return api('/api/maintenance/cleanup',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json();}).then(function(x){
+      alert(x&&x.ok?('已清理 '+x.removed.length+' 个文件，释放 '+(x.freedBytes/1048576).toFixed(1)+' MB'):('清理失败：'+((x&&x.error)||'')));
+    });
+  }).catch(function(e){ alert('操作失败：'+(e&&e.message||e)); });
+}
+function exportDevsCsv(){
+  if(!DEV){ alert('数据还没加载完'); return; }
+  var dvs=(DEV.devices||[]).slice();
+  var q=((el('q')||{}).value||'').trim().toLowerCase();
+  if(q) dvs=dvs.filter(function(x){ var hw=x.hw||{}; return [x.deviceId,x.version,NOTES[x.deviceId],hw.model,hw.platform,x.device||''].join(' ').toLowerCase().indexOf(q)>=0; });
+  if(el('onlyOffline').checked) dvs=dvs.filter(function(x){ return !x.online || (x.offlineMin||0)>=60; });
+  if(!dvs.length){ alert('当前筛选下没有设备'); return; }
+  var head=['设备ID','客户备注','在线','最后上报','离线分钟','版本','平台','型号','CPU核数','内存GB','上报次数','别名数'];
+  var rows=dvs.map(function(x){ var hw=x.hw||{}; var note=NOTES[x.deviceId]||''; var aliases=Array.isArray(x.aliases)?x.aliases:[]; return [x.deviceId,note,x.online?'在线':'离线',tm(x.lastAt),x.offlineMin||0,x.version||'',hw.platform||'',hw.model||'',hw.cores||'',hw.memGB||'',x.n||0,aliases.length]; });
+  var csv='\ufeff'+[head].concat(rows).map(function(r){ return r.map(function(c){ return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
+  var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='鸿汇影设备台账_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },3000);
 }
 function mtNote(id){
   var cur=NOTES[id]||'';

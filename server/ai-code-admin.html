@@ -30,6 +30,17 @@ textarea{font-size:13px;resize:vertical;width:100%}
 .diff .ctx{color:#9AA6BD;display:block}
 .fitem{cursor:pointer}
 .fitem:hover{border-color:#4ADE80}
+
+@media (max-width:720px){
+  .wrap{padding:14px 10px 80px}
+  h1{font-size:19px}
+  .bar{flex-direction:column;align-items:stretch}
+  .bar input,.bar select,.bar textarea,.bar button{width:100%;min-width:0!important;font-size:16px}
+  input,select,textarea,button{font-size:16px}
+  table{display:block;overflow-x:auto;white-space:nowrap}
+  .row{flex-wrap:wrap}
+  .row button{flex:1 1 40%}
+}
 </style></head><body><div class="wrap">
 <h1>🤖 AI 改源码</h1>
 <div class="sub">选一个源码文件，用大白话描述要改什么 → AI 给出 SEARCH/REPLACE 改动 → 服务端精确套用并做语法门禁 → 你在这里看清 diff 后点「确认写入项目」才会写盘并提交 git（只提交这一个文件）；不满意可「驳回」或写入后「回滚」。AI 不会自动推送远端。</div>

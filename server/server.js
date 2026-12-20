@@ -2661,7 +2661,9 @@ function handleRequest(req, res) {
         byDev.set(k, o);
       }
       const devs = [...byDev.values()];
-      const offline1h = devs.filter((d) => d.lastAt < now - 3600000).length;
+      /* 1.7.173：离线告警只统计 7 天内活跃过的设备，历史/从未活跃设备归到 stale，避免一屏几十台老数据刷屏 */
+      const offline1h = devs.filter((d) => d.lastAt < now - 3600000 && d.lastAt >= now - 7 * 86400000).length;
+      let dismissed = {}; try { dismissed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'alert-dismiss.json'), 'utf8')) || {}; } catch (e) { dismissed = {}; }
       const stale7d = devs.filter((d) => d.lastAt < now - 7 * 86400000).length;
       const errDevs = devs.filter((d) => d.err24 > 0).sort((a, b) => b.err24 - a.err24);
       let zeroHit = 0, activePatch = 0;
@@ -2681,13 +2683,100 @@ function handleRequest(req, res) {
       if (stale7d) items.push({ level: 'warn', title: '7 天以上没上报的设备 ' + stale7d + ' 台', detail: '可在「设备台账」里归档，避免列表越堆越多', key: 'stale' });
       if (offline1h) items.push({ level: 'warn', title: '超过 1 小时没上报（离线）' + offline1h + ' 台', detail: '离线 1 小时以上：可能关机或掉线', key: 'offline' });
       if (zeroHit) items.push({ level: 'warn', title: '生效中但 30 天零命中的补丁 ' + zeroHit + ' 个', detail: '没人拉到过，考虑停用清理', key: 'zerohit' });
-      send(res, 200, { ok: true, at: now, total: devs.length, offline1h: offline1h, stale7d: stale7d, errDevices: errDevs.length, activePatch: activePatch, zeroHit30d: zeroHit, items: items });
+      /* 1.7.173：已忽略的告警仍回传（带 dismissed 标记），但不再计入活跃条数 */
+      for (const it of items) { const d = dismissed[it.key]; it.dismissed = !!(d && (now - Number(d.at || 0) < 7 * 86400000)); if (d) it.dismissedAt = d.at; }
+      const activeItems = items.filter((x) => !x.dismissed);
+      send(res, 200, { ok: true, at: now, total: devs.length, offline1h: offline1h, stale7d: stale7d, errDevices: errDevs.length, activePatch: activePatch, zeroHit30d: zeroHit, items: items, activeItems: activeItems.length });
     } catch (e) {
       send(res, 500, { ok: false, error: String((e && e.message) || e) });
     }
     return;
   }
-  /* 1.7.171 手动触发设备台账归档（days 默认 30 天）；平时服务每 6 小时自动跑 */
+  /* 1.7.173 告警忽略/恢复：按 key 忽略 7 天，或清空忽略记录 */
+  if (u.pathname === '/api/alerts/dismiss' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      const fp = path.join(DATA_DIR, 'alert-dismiss.json');
+      let cur = {}; try { cur = JSON.parse(fs.readFileSync(fp, 'utf8')) || {}; } catch (e) { cur = {}; }
+      if (b.reset) cur = {};
+      else if (b.key) { cur[String(b.key)] = { at: Date.now() }; }
+      else { send(res, 400, { ok: false, error: '缺 key' }); return; }
+      try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(fp, JSON.stringify(cur, null, 2)); } catch (e) {}
+      send(res, 200, { ok: true, dismissed: Object.keys(cur) });
+    });
+    return;
+  }
+  /* 1.7.173 CSV 导出：设备台账 / 告警 / 补丁命中明细，带 BOM 直接 Excel 打开不乱码 */
+  if (u.pathname === '/api/export/csv' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const kind = String(u.searchParams.get('kind') || 'devices');
+    const csvCell = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    let rows = [], name = kind + '.csv';
+    try {
+      if (kind === 'devices') {
+        rows.push(['deviceId', 'platform', 'version', 'lastAt', 'online', 'offlineMin', 'aliases', 'note']);
+        const now = Date.now();
+        for (const d of (devicesListCache ? devicesListCache() : [])) {
+          rows.push([d.deviceId, d.platform || '', d.version || '', new Date(Number(d.lastAt || 0) || 0).toISOString(), (now - Number(d.lastAt || 0) < 600000) ? 'yes' : 'no', Math.round((now - Number(d.lastAt || 0)) / 60000), (d.aliases || []).join('|'), d.note || '']);
+        }
+      } else if (kind === 'alerts') {
+        rows.push(['level', 'key', 'title', 'detail', 'dismissed']);
+        const byDev = new Map();
+        for (const x of reports) {
+          const k = String(x.deviceId || '?'); const at = Number(x.receivedAt || 0);
+          const o = byDev.get(k) || { deviceId: k, lastAt: 0, err24: 0, lastErr: '' };
+          if (at > o.lastAt) o.lastAt = at;
+          if (at >= Date.now() - 86400000) { const errs = (x.issues || []).filter((i) => /^(error|fatal)$/i.test(String((i && i.sev) || ''))); if (errs.length) { o.err24 += errs.length; o.lastErr = String(errs[0].msg || errs[0].kind || '').slice(0, 80); } }
+          byDev.set(k, o);
+        }
+        const devs = [...byDev.values()]; const now = Date.now();
+        rows.push(['bad', 'errors', '近 24 小时有报错的设备 ' + devs.filter((d) => d.err24 > 0).length + ' 台', devs.filter((d) => d.err24 > 0).slice(0, 20).map((d) => d.deviceId + ' ×' + d.err24).join('；'), '']);
+        rows.push(['warn', 'offline', '超过 1 小时没上报（离线）' + devs.filter((d) => d.lastAt < now - 3600000 && d.lastAt >= now - 7 * 86400000).length + ' 台', '', '']);
+        rows.push(['warn', 'stale', '7 天以上没上报的设备 ' + devs.filter((d) => d.lastAt < now - 7 * 86400000).length + ' 台', '', '']);
+      } else if (kind === 'hits') {
+        rows.push(['patchId', 'deviceId', 'version', 'platform', 'hits', 'lastAt']);
+        for (const p of (hotpatch.list().patches || [])) {
+          let d = null; try { d = hotpatch.hitDetail(p.id); } catch (e) {}
+          for (const row of ((d && d.devices) || [])) rows.push([p.id, row.deviceId, row.version || '', row.platform || '', row.hits, new Date(Number(row.lastAt || 0) || 0).toISOString()]);
+        }
+      } else { send(res, 400, { ok: false, error: '未知导出类型' }); return; }
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); return; }
+    const body = '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + name + '"' });
+    res.end(body);
+    return;
+  }
+  /* 1.7.173 数据目录体检：列出大文件与历史备份，支持清理 *.bak-*（只清 server/data 下的旧备份） */
+  if (u.pathname === '/api/data/size' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    try {
+      const files = [];
+      const walk = (dir, rel) => { for (const f of fs.readdirSync(dir, { withFileTypes: true })) { if (f.name === 'node_modules' || f.name === '.git') continue; const fp = path.join(dir, f.name); const r = rel ? rel + '/' + f.name : f.name; if (f.isDirectory()) walk(fp, r); else { const st = fs.statSync(fp); files.push({ rel: r, size: st.size, backup: /\.bak(-|$)/.test(f.name), at: st.mtimeMs }); } } };
+      walk(DATA_DIR, '');
+      files.sort((a, b) => b.size - a.size);
+      const backups = files.filter((f) => f.backup);
+      send(res, 200, { ok: true, totalBytes: files.reduce((s, f) => s + f.size, 0), top: files.slice(0, 20), backupCount: backups.length, backupBytes: backups.reduce((s, f) => s + f.size, 0) });
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/data/cleanup' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    readBody(req, function (raw) {
+      let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
+      const dry = b.dry !== false && b.dry !== 0;
+      const removed = []; let freed = 0;
+      try {
+        for (const f of fs.readdirSync(DATA_DIR)) {
+          if (!/\.bak(-|$)/.test(f)) continue;
+          const fp = path.join(DATA_DIR, f);
+          try { const st = fs.statSync(fp); if (!st.isFile()) continue; if (!dry) fs.unlinkSync(fp); freed += st.size; removed.push({ name: f, size: st.size }); } catch (e) {}
+        }
+        send(res, 200, { ok: true, dry: dry, removed: removed.length, freedBytes: freed, files: removed.slice(0, 30) });
+      } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }  /* 1.7.171 手动触发设备台账归档（days 默认 30 天）；平时服务每 6 小时自动跑 */
   if (u.pathname === '/api/devices/archive' && req.method === 'POST') {
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
     readBody(req, function (raw) {
@@ -3640,7 +3729,43 @@ function handleRequest(req, res) {
     return;
   }
 
-  if (u.pathname === '/api/vod/collect' && req.method === 'POST') {
+  /* 1.7.173 采集体验：实时状态 / 取消 / 异步启动（立即返回，前端轮询进度） */
+  if (u.pathname === '/api/vod/collect/status' && req.method === 'GET') {
+    let r = { ok: true };
+    try { r = Object.assign({ ok: true }, require('./vod-collect').status()); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    send(res, 200, r);
+    return;
+  }
+  if (u.pathname === '/api/vod/collect/cancel' && req.method === 'POST') {
+    let r = { ok: false };
+    try { r = require('./vod-collect').cancel(); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    send(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (u.pathname === '/api/vod/collect/run' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      if (!/^\/api\/vod\/collect\/run/.test(u.pathname)) return;
+      let collector;
+      try { collector = require('./vod-collect'); } catch (e) { send(res, 500, { ok: false, error: '采集器未安装：' + e.message }); return; }
+      if (collector.status && collector.status().running) { send(res, 409, { ok: false, error: '已有采集任务在运行', status: collector.status() }); return; }
+      const args = {
+        limit: o.limit != null ? Number(o.limit) || 0 : 0,
+        pages: o.pages != null ? Number(o.pages) || 0 : 0,
+        perSource: o.perSource != null ? Number(o.perSource) || 0 : 0,
+        perCategory: o.perCategory != null ? Number(o.perCategory) || 0 : 0,
+        nativeCats: o.nativeCats !== false,
+        probe: o.probe !== false,
+        dry: !!o.dry,
+        mode: o.mode || ''
+      };
+      Promise.resolve(collector.run(args)).catch(function () {});
+      send(res, 202, { ok: true, started: true });
+    });
+    return;
+  }  if (u.pathname === '/api/vod/collect' && req.method === 'POST') {
     readBody(req, function (raw) {
       let o = {};
       try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
@@ -3718,6 +3843,35 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 数据目录维护：历史 .bak 备份清理与磁盘占用（仅开发端） */
+  if (u.pathname === '/api/maintenance/disk' && req.method === 'GET') {
+    try {
+      const dd = path.join(__dirname, 'data');
+      const files = fs.readdirSync(dd).filter(function (n) { return /\.bak-/.test(n); }).map(function (n) {
+        const st = fs.statSync(path.join(dd, n));
+        return { name: n, bytes: st.size, mtime: st.mtimeMs };
+      }).sort(function (a, b) { return b.bytes - a.bytes; });
+      send(res, 200, { ok: true, files: files, totalBytes: files.reduce(function (a, b) { return a + b.bytes; }, 0) });
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/maintenance/cleanup' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      try {
+        const dd = path.join(__dirname, 'data');
+        const names = fs.readdirSync(dd).filter(function (n) { return /\.bak-/.test(n); });
+        const pick = (o && o.name && names.indexOf(o.name) >= 0) ? [o.name] : names;
+        let freed = 0, removed = [];
+        for (const n of pick) {
+          const fp = path.join(dd, n);
+          try { freed += fs.statSync(fp).size; fs.unlinkSync(fp); removed.push(n); } catch (e) {}
+        }
+        send(res, 200, { ok: true, removed: removed, freedBytes: freed });
+      } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }
   /* 1.7.166 TVBox/影视仓多仓：客户机本机直连订阅，定时同步 CMS 采集站与直播表 */
   if (u.pathname === '/api/tvbox/status' && req.method === 'GET') {
     try { send(res, 200, require('./tvbox-sync').status()); }
