@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const vod = require('./vod-library');
 const collect = require('./vod-collect');
+const netProxy = require('./net-proxy');
 
 const ROOT = path.join(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -50,7 +51,7 @@ async function getJson(url) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), TIMEOUT);
   try {
-    const r = await fetch(url, { signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 HongHub-Backfill/1.0' } });
+    const r = await netProxy.request(url, { timeout: TIMEOUT, signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 HongHub-Backfill/1.0' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally { clearTimeout(tm); }

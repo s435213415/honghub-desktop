@@ -420,6 +420,10 @@ els.main.addEventListener('keydown', function(e){
         else setTimeout(khAdminOpsRefresh, 2000);
       })
       .catch(function(e){ toast('触发失败：' + khErrText(e)); });
+  } else if(act === 'ops-proxy-save'){
+    khAdminProxySave(false);
+  } else if(act === 'ops-proxy-off'){
+    khAdminProxySave(true);
   } else if(act === 'ops-sites'){
     khAdminOpsRefresh();
     toast('正在重新读取站点状态…');
@@ -3171,13 +3175,64 @@ function khAdminOpsPanel(){
     '<div id="khOpsSites"><p class="platnote">正在读取站点状态…</p></div>' +
     '<div class="sitetools"><button class="qbtn" data-act="ops-sites">⟳ 重新读取站点</button></div>' +
     '<p class="platnote">连续 3 轮无产出或报错的站会自动置 off、采集时跳过；来源恢复后自动转回 on，也能在这里手动恢复。</p>' +
+    '</div>' +
+    '<div class="sitebox" id="khProxyBox"><h3>采集代理（可选）</h3>' +
+    '<p class="platnote">采集站 / 影视仓订阅在开发机网络上被重置或超时时，可填 HTTP 代理地址（Clash / v2ray 的 HTTP 端口，如 http://127.0.0.1:7890）。只代理采集站接口与订阅拉取，不代理视频播放和探活。</p>' +
+    '<div class="sitetools" style="align-items:center">' +
+      '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="khProxyEnabled"> 启用代理</label>' +
+      '<input id="khProxyUrl" class="u" type="text" placeholder="http://127.0.0.1:7890" style="min-width:240px">' +
+      '<button class="qbtn" data-act="ops-proxy-save">保存并测试</button>' +
+      '<button class="qbtn" data-act="ops-proxy-off">关闭代理</button>' +
+    '</div>' +
+    '<div id="khProxyMsg" class="platnote">正在读取代理状态…</div>' +
     '</div>');
   khAdminOpsRefresh();
+}
+
+function khAdminProxyRefresh(){
+  var box = document.getElementById('khProxyMsg');
+  if(!box) return;
+  khFetch('/api/net/proxy', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ box.textContent = '读取代理状态失败'; return; }
+    var chk = document.getElementById('khProxyEnabled'), inp = document.getElementById('khProxyUrl');
+    if(chk) chk.checked = !!d.enabled;
+    if(inp && document.activeElement !== inp) inp.value = d.url || '';
+    box.innerHTML = d.active
+      ? ('当前已启用：<b>' + esc(String(d.proxy || d.url || '')) + '</b> · 只代理采集站接口与订阅，不代理视频播放')
+      : '当前未启用（采集全部直连） · 只代理采集站接口与订阅，不代理视频播放';
+  }).catch(function(){ box.textContent = '读取代理状态失败（中枢连不上）'; });
+}
+
+function khAdminProxySave(off){
+  var chk = document.getElementById('khProxyEnabled'), inp = document.getElementById('khProxyUrl'), msg = document.getElementById('khProxyMsg');
+  var enabled = off ? false : !!(chk && chk.checked);
+  var url = inp ? inp.value.trim() : '';
+  if(!off && enabled && !url){ if(msg) msg.textContent = '请填写代理地址，例如 http://127.0.0.1:7890'; return; }
+  var body = off ? { enabled:false } : { enabled:enabled, url:url };
+  if(msg) msg.textContent = off ? '正在关闭采集代理…' : '正在保存代理配置…';
+  khFetch('/api/net/proxy', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d || !d.ok){ if(msg) msg.textContent = '保存失败：' + ((d && d.error) || '未知原因'); return; }
+      if(chk) chk.checked = !!d.enabled;
+      if(inp && d.url) inp.value = d.url;
+      if(!d.enabled){ if(msg) msg.textContent = '已关闭采集代理，采集恢复直连'; toast('采集代理已关闭'); return; }
+      if(msg) msg.textContent = '代理已保存，正在走代理测试采集接口…';
+      return khFetch('/api/net/proxy/test', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:'{}' })
+        .then(function(r){ return r.json(); })
+        .then(function(t){
+          if(t && t.ok){ if(msg) msg.textContent = '✅ 代理可用 · ' + (t.ms || 0) + 'ms · 采集返回 ' + (t.count || 0) + ' 条' + (t.sample ? ('（' + t.sample + '）') : ''); toast('采集代理测试通过'); }
+          else if(msg) msg.textContent = '⚠️ 代理已保存，但测试失败：' + ((t && t.error) || '未知原因');
+        })
+        .catch(function(e){ if(msg) msg.textContent = '代理已保存，测试请求失败：' + khErrText(e); });
+    })
+    .catch(function(e){ if(msg) msg.textContent = '保存失败：' + khErrText(e); });
 }
 
 function khAdminOpsRefresh(){
   var box = document.getElementById('khOpsBody');
   if(!box) return;
+  khAdminProxyRefresh();
   var J = function(u){ return khFetch(u, {cache:'no-store'}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
   Promise.all([J('/api/vod/refresh'), J('/api/vod/auto-collect'), J('/api/vod/backfill/status'), J('/api/vod/health')]).then(function(a){
     var rf = a[0] || {}, ac = a[1] || {}, bf = a[2] || {}, hl = a[3] || {};

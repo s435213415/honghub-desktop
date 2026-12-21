@@ -44,6 +44,7 @@ const cfgCenter = require('./config-center');        // 远端配置中心：#69
 const shares = require('./shares');                 // 分享短链：#65 二维码 / 短链（/api/share + /s/<code>）
 const liveSearch = require('./vod-live-search');    // 1.7.165 实时搜源：本地库没有时并发打在线采集站
 const searchMiss = require('./search-miss');        // 1.7.165 缺口报告：客户搜不到的词落盘，指导定向补源
+const netProxy = require('./net-proxy');           // 采集代理：开发端/客户机可选 HTTP(S) 代理，仅作用于采集与订阅请求
 /* 1.7.94 短链落地页要拼标题，统一转义一次，避免标题里带标签 */
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3922,6 +3923,65 @@ function handleRequest(req, res) {
     });
     return;
   }
+  /* 采集代理：GET 读状态 / POST 保存 / POST test 走代理实测一个采集站 */
+  if (u.pathname === '/api/net/proxy' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, netProxy.getConfig())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/net/proxy' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      try { send(res, 200, Object.assign({ ok: true }, netProxy.setConfig(o))); }
+      catch (e) { send(res, 400, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/net/proxy/test' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      let cfg;
+      try { cfg = netProxy.getConfig(); } catch (e) { send(res, 500, { ok: false, error: String(e.message || e) }); return; }
+      if (!cfg.active) { send(res, 400, { ok: false, error: '代理尚未启用，请先勾选启用并保存' }); return; }
+      let targets = [];
+      if (o.url) targets = [String(o.url)];
+      else {
+        try {
+          const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'vod-sources.json'), 'utf8'));
+          targets = (doc.sites || []).map(function (x) { return String(x && x.api || ''); }).filter(Boolean).slice(0, 3).map(function (x) {
+            return x + (x.indexOf('?') >= 0 ? '&' : '?') + 'ac=list';
+          });
+        } catch (e) {}
+      }
+      if (!targets.length) targets = ['https://api.ffzyapi.com/api.php/provide/vod/?ac=list'];
+      (async function () {
+        let last = { ok: false, error: '没有可测试的采集站' };
+        for (const t of targets) {
+          const t0 = Date.now();
+          try {
+            const r = await netProxy.request(t, { headers: { Accept: 'application/json,*/*' }, timeout: 10000, signal: AbortSignal.timeout(10000) });
+            if (!r.ok) { last = { ok: false, url: t, status: r.status, error: 'HTTP ' + r.status, ms: Date.now() - t0 }; continue; }
+            const txt = await r.text();
+            let j = null;
+            try { j = JSON.parse(txt); } catch (e) {}
+            if (!j || !(Array.isArray(j.class) || Array.isArray(j.list) || j.code === 1 || String(j.code) === '1')) {
+              last = { ok: false, url: t, status: r.status, error: '返回不是合法 CMS JSON', ms: Date.now() - t0 }; continue;
+            }
+            const n = Array.isArray(j.list) ? j.list.length : 0;
+            send(res, 200, { ok: true, url: t, status: r.status, ms: Date.now() - t0, sample: n ? String((j.list[0] && j.list[0].vod_name) || '').slice(0, 20) : '', count: n });
+            return;
+          } catch (e) {
+            last = { ok: false, url: t, status: 0, error: String((e && e.message) || e), ms: Date.now() - t0 };
+          }
+        }
+        send(res, 502, last);
+      })().catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+
   /* 1.7.166 TVBox/影视仓多仓：客户机本机直连订阅，定时同步 CMS 采集站与直播表 */
   if (u.pathname === '/api/tvbox/status' && req.method === 'GET') {
     try { send(res, 200, require('./tvbox-sync').status()); }

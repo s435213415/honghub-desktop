@@ -11,6 +11,7 @@
 */
 const fs = require('fs');
 const path = require('path');
+const netProxy = require('./net-proxy');
 
 const DATA = path.join(__dirname, 'data');
 const SRC_FP = path.join(DATA, 'vod-sources.json');
@@ -102,8 +103,9 @@ async function querySite(site, q, deadline) {
   const url = site.api + sep + 'ac=videolist&wd=' + encodeURIComponent(q) + '&pg=1';
   const left = Math.max(1200, deadline - Date.now());
   const timeout = Math.min(SITE_TIMEOUT, left);
-  const r = await fetch(url, {
+  const r = await netProxy.request(url, {
     headers: headersFor(site),
+    timeout: timeout,
     signal: AbortSignal.timeout(timeout),
     redirect: 'follow'
   });

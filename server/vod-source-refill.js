@@ -6,6 +6,7 @@
    报告：server/data/vod-source-refill.json */
 const fs = require('fs');
 const path = require('path');
+const netProxy = require('./net-proxy');
 
 const DATA = path.join(__dirname, 'data');
 const SRCFILE = path.join(DATA, 'vod-sources.json');
@@ -63,8 +64,9 @@ async function probeOne(c, timeout) {
   const url = api + sep + 'ac=videolist&pg=1';
   const t0 = Date.now();
   try {
-    const res = await fetch(url, {
+    const res = await netProxy.request(url, {
       headers: { 'User-Agent': UA, Accept: 'application/json,*/*' },
+      timeout: timeout || DEFAULTS.timeout,
       signal: AbortSignal.timeout(timeout || DEFAULTS.timeout),
       redirect: 'follow'
     });

@@ -20,6 +20,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
+const netProxy = require('./net-proxy');         /* 采集代理：可选出口，仅代理采集站接口 */
 
 const DEFAULTS = {
   /* 1.7.164：片库不设上限。limit / perSource / perCategory 全设 0 = 不封顶，
@@ -109,7 +110,7 @@ async function getText(url, timeout, site) {
   let lastErr = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const res = await fetch(url, { headers: headersFor(site), signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
+      const res = await netProxy.request(url, { headers: headersFor(site), timeout: timeout || 12000, signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
       if (!res.ok) {
         const err = new Error('HTTP ' + res.status);
         /* 429/503：优先听 Retry-After，限流时退避更久，避免越采越封；其它 4xx 不重试（401/403/404 重试也没用） */

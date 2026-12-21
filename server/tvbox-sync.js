@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { promisify } = require('util');
+const netProxy = require('./net-proxy');
 
 const gunzip = promisify(zlib.gunzip);
 const inflate = promisify(zlib.inflate);
@@ -131,7 +132,7 @@ async function fetchText(url, timeoutMs, referer) {
     'accept-language': 'zh-CN,zh;q=0.9'
   };
   if (referer) headers.referer = referer;
-  const r = await fetch(url, { headers, redirect: 'follow', signal: ctrl });
+  const r = await netProxy.request(url, { headers, timeout: timeoutMs || FETCH_TIMEOUT, redirect: 'follow', signal: ctrl });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return await r.text();
 }
@@ -280,7 +281,7 @@ async function probeCmsSite(site) {
   const u = new URL(site.api);
   if (!/[?&]ac=/.test(u.search)) u.searchParams.set('ac', 'list');
   const ctrl = AbortSignal.timeout(SITE_TIMEOUT);
-  const r = await fetch(u.toString(), { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, signal: ctrl, redirect: 'follow' });
+  const r = await netProxy.request(u.toString(), { headers: { 'user-agent': UA, accept: 'application/json,*/*' }, timeout: SITE_TIMEOUT, signal: ctrl, redirect: 'follow' });
   if (!r.ok) return { ok: false, reason: 'HTTP ' + r.status };
   const txt = await r.text();
   let j = null;
