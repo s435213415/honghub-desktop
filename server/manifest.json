@@ -1,8 +1,8 @@
 {
   "sources": {
-    "v": 49,
-    "updatedAt": "2026-12-21T01:25:36.010Z",
-    "count": 31,
+    "v": 50,
+    "updatedAt": "2026-12-21T12:22:15.585Z",
+    "count": 32,
     "channels": [
       {
         "id": "cn001",
@@ -428,19 +428,8 @@
         "group": "卫视频道",
         "sources": [
           {
-            "label": "湖南卫视 · 新源1",
-            "url": "http://120.76.248.139/live/bfgd/4200000086.m3u8",
-            "status": "ok"
-          },
-          {
-            "label": "直播主源",
-            "url": "https://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8",
-            "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8",
-            "status": "ok"
+            "label": "官方直播源",
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8"
           }
         ],
         "sourceCount": 3
@@ -558,14 +547,8 @@
         "group": "卫视频道",
         "sources": [
           {
-            "label": "直播主源",
-            "url": "http://218.13.170.98:9901/tsfile/live/0141_1.m3u8",
-            "status": "ok"
-          },
-          {
-            "label": "自动补源 2026-12-15",
-            "url": "https://protokolldns.xyz/ntv.l.i.v.e5547892023/index.m3u8",
-            "status": "ok"
+            "label": "官方直播源",
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8"
           }
         ],
         "sourceCount": 2
@@ -609,14 +592,8 @@
         "group": "卫视频道",
         "sources": [
           {
-            "label": "直播主源",
-            "url": "http://m3u8.channel.wsrtv.com.cn/cms/videos/nmip-media/channellive/channel7/playlist.m3u8",
-            "status": "ok"
-          },
-          {
-            "label": "自动补源 2026-12-15",
-            "url": "https://protokolldns.xyz/ntv.l.i.v.e5547892023/index.m3u8",
-            "status": "ok"
+            "label": "官方直播源",
+            "url": "http://119.39.9.8:9901/tsfile/live/0118_1.m3u8"
           }
         ],
         "sourceCount": 2
@@ -733,6 +710,17 @@
           }
         ],
         "sourceCount": 1
+      },
+      {
+        "id": "cn098",
+        "name": "江西卫视",
+        "group": "卫视频道",
+        "sources": [
+          {
+            "label": "官方直播源",
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8"
+          }
+        ]
       }
     ],
     "sites": [
@@ -1777,7 +1765,7 @@
       "zjSearch": "https://zhaoju4.com/search"
     },
     "remoteUrl": "https://nodes-jose-amanda-provide.trycloudflare.com/api/report",
-    "channelCount": 31
+    "channelCount": 32
   },
   "release": {
     "schema": 1,
