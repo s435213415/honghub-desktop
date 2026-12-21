@@ -7,6 +7,15 @@ function khErrText(e){
   if(/HTTP\s*40[13]|Forbidden/i.test(raw)) return '没有权限或服务器拒绝访问';
   if(/HTTP\s*404/i.test(raw)) return '接口不存在（可能需要更新版本）';
   if(/HTTP\s*5\d\d/i.test(raw)) return '服务器暂时异常';
+  if(/ERR_CONNECTION_REFUSED|ECONNREFUSED/i.test(raw)) return '连接被拒绝：服务未启动或端口不对';
+  if(/ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/i.test(raw)) return '找不到服务器：请检查网络或地址是否写错';
+  if(/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/i.test(raw)) return '网络已断开，请检查网络连接';
+  if(/ERR_CONNECTION_TIMED_OUT|ETIMEDOUT/i.test(raw)) return '连接超时，请检查网络后重试';
+  if(/ERR_FILE_NOT_FOUND|ENOENT/i.test(raw)) return '找不到文件或目录';
+  if(/ENOSPC/i.test(raw)) return '磁盘空间不足，请先清理磁盘';
+  if(/EACCES|EPERM/i.test(raw)) return '没有权限操作该文件或目录';
+  if(/EBUSY/i.test(raw)) return '文件正被占用，请关闭相关程序后重试';
+  if(/AbortError|aborted/i.test(raw)) return '操作已取消';
   if(/timeout|timed out|abort/i.test(raw)) return '网络超时，请检查网络后重试';
   if(/Failed to fetch|NetworkError|Load failed|network/i.test(raw)) return '连不上服务器，请检查网络或地址';
   if(/JSON|Unexpected token/i.test(raw)) return '返回数据格式异常';
@@ -1730,7 +1739,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000290;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000291;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1749,7 +1758,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.174')
+  || (window.KH_VERSION_NAME || '1.7.175')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -4427,7 +4436,86 @@ function khFeaturePlayback(){
 /* 自动下发 + 自动更新：启动与定时轮询自动比对版本、拉取最新功能 / 源清单 / 播放档位。
    任意设备 / 任意内存都拿到可用成品；低内存或未知设备自动保底免安装在线版。 */
 /* ---------------- 设置页交互 ---------------- */
+/* 1.7.175 设置页体验增强：搜索过滤（记住上次关键词）+ 本机缓存占用条。
+   不改变原有设置项结构，只在渲染后的 DOM 上增量挂载，重绘时可重复调用。 */
+function khEnhanceSettingsUi(){
+  try{
+    var main = (typeof els !== 'undefined' && els && els.main) ? els.main : document.getElementById('main');
+    if(!main) return;
+    var jump = main.querySelector('.set-jump');
+    if(jump && !document.getElementById('khSetFilter')){
+      var inp = document.createElement('input');
+      inp.id = 'khSetFilter'; inp.type = 'search';
+      inp.placeholder = '搜索设置项（如：更新 / 缓存 / 下载 / 口述）';
+      inp.setAttribute('aria-label', '搜索设置项');
+      inp.style.cssText = 'flex:1;min-width:160px;margin-left:8px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:#101728;color:#E7ECF5;font-size:13px';
+      try{ inp.value = getStore('kh_set_filter', '') || ''; }catch(e0){}
+      jump.appendChild(inp);
+      var applyFilter = function(){
+        var q = String(inp.value || '').trim().toLowerCase();
+        try{ setStore('kh_set_filter', q); }catch(e1){}
+        var groups = [], cur = null, loose = [];
+        var kids = Array.prototype.slice.call(main.children || []);
+        kids.forEach(function(n){
+          if(!n || !n.classList || n === jump) return;
+          if(n.classList.contains('section-head')){
+            cur = { nodes:[n], text:(n.textContent || '') };
+            groups.push(cur);
+          } else if(cur && cur.nodes){
+            cur.nodes.push(n); cur.text += ' ' + (n.textContent || '');
+          } else {
+            loose.push(n);
+          }
+        });
+        if(!groups.length){
+          var boxes = main.querySelectorAll('.sitebox');
+          for(var i = 0; i < boxes.length; i++){
+            boxes[i].style.display = (!q || (boxes[i].textContent || '').toLowerCase().indexOf(q) >= 0) ? '' : 'none';
+          }
+          return;
+        }
+        groups.forEach(function(g){
+          var hit = !q || g.text.toLowerCase().indexOf(q) >= 0;
+          g.nodes.forEach(function(n){ n.style.display = hit ? '' : 'none'; });
+        });
+      };
+      inp.addEventListener('input', applyFilter);
+      if(inp.value) applyFilter();
+    }
+    var clearBtn = document.getElementById('khSetClearCache');
+    if(clearBtn && !document.getElementById('khCacheUsage')){
+      var box = clearBtn.closest ? clearBtn.closest('.sitebox') : null;
+      if(box){
+        var wrapEl = document.createElement('div');
+        wrapEl.id = 'khCacheUsage'; wrapEl.style.cssText = 'margin:8px 0 2px';
+        wrapEl.innerHTML = '<div class="platnote" style="margin-bottom:4px">本机缓存占用：<span id="khCacheUsageTxt">正在估算…</span></div>' +
+          '<div style="height:8px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden">' +
+          '<div id="khCacheUsageBar" style="height:100%;width:0%;background:linear-gradient(90deg,#4ADE80,#22D3EE);transition:width .3s"></div></div>';
+        var tools = box.querySelector('.sitetools');
+        if(tools && tools.parentNode === box && tools.nextSibling) box.insertBefore(wrapEl, tools.nextSibling);
+        else box.appendChild(wrapEl);
+        var paint = function(){
+          var txt = document.getElementById('khCacheUsageTxt'), bar = document.getElementById('khCacheUsageBar');
+          if(!txt || !bar) return;
+          if(navigator.storage && navigator.storage.estimate){
+            navigator.storage.estimate().then(function(est){
+              var u = Number(est && est.usage) || 0, q = Number(est && est.quota) || 0;
+              var mb = function(n){ return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB'; };
+              var pct = q > 0 ? Math.min(100, Math.max(0, u / q * 100)) : 0;
+              txt.textContent = mb(u) + (q > 0 ? (' / 可用配额 ' + mb(q) + '（' + pct.toFixed(1) + '%）') : '');
+              bar.style.width = (pct > 0 ? Math.max(4, pct) : 0).toFixed(1) + '%';
+              bar.style.background = pct > 85 ? '#F87171' : (pct > 60 ? '#FBBF24' : 'linear-gradient(90deg,#4ADE80,#22D3EE)');
+            }).catch(function(){ txt.textContent = '当前环境不支持读取缓存占用'; });
+          } else { txt.textContent = '当前环境不支持读取缓存占用'; }
+        };
+        paint();
+        try{ window.__khPaintCacheUsage = paint; }catch(e2){}
+      }
+    }
+  }catch(e){}
+}
 function khBindSettings(){
+  try{ khEnhanceSettingsUi(); }catch(eEnh){};
   function byId(id){ return document.getElementById(id); }
   /* 2026-12-02：设置页顶部「跳到」分区导航。设置页在 1366×768 上要滑三四屏，
      用户找不到备份 / 中枢；这里按 data-to 滚到锚点，并留出粘性条的 56px 高度。
@@ -5095,7 +5183,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.174-desktop', appCode: 1000290
+      densityDPI: 96, appVersion: '1.7.175-desktop', appCode: 1000291
     });
   } catch (e) {}
   function deskUpdate() {

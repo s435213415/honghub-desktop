@@ -47,6 +47,11 @@
       <div><label>失效时间（可空）</label><input type="datetime-local" id="n_to"></div>
     </div>
     <div class="chk"><input type="checkbox" id="n_onboard" checked><label for="n_onboard" style="margin:0">首页横幅展示（不勾则只在设置页可见）</label></div>
+    <div class="row" style="margin-top:10px">
+      <div style="flex:0 0 auto"><button class="ghost" id="btnNoticeTpl" type="button">⚡ 生成发布公告模板</button></div>
+      <div style="flex:0 0 auto"><button class="ghost" id="btnNoticeCopy" type="button">📋 复制公告文本</button></div>
+    </div>
+    <div class="sub" style="margin:6px 0 0">模板会自动带上当前发行版本号，按需改一句更新说明即可；保存后客户端下次拉取生效。</div>
   </div>
 
   <div class="card">
@@ -162,6 +167,42 @@
   };
 
   $('btnReload').onclick = load;
+
+  /* 1.7.175：发布公告模板化——自动取当前发行版本并填入公告位，避免每次手写 */
+  $('btnNoticeTpl').onclick = function () {
+    fetch('/api/releases', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var l = (d && d.latest) || {};
+      var ver = String(l.versionName || '').trim() || '最新版';
+      var notes = String(l.notes || l.note || '').trim();
+      var ttl = '鸿汇影 v' + ver + ' 已发布';
+      var lines = [
+        '【版本】鸿汇影 v' + ver + '（Windows 桌面端 / 开鸿端）',
+        '【更新】' + (notes ? notes.replace(/\s+/g, ' ').slice(0, 140) : '修复已知问题并提升播放与采集稳定性'),
+        '【升级方式】打开客户端 → 设置 → 检查更新；也可以重新下载安装包覆盖安装（收藏、历史和设置不丢）。',
+        '【反馈】遇到问题请点「设置 → 复制设备 ID」，把设备 ID 和问题现象发给开发者。'
+      ];
+      $('n_title').value = ttl.slice(0, 60);
+      $('n_text').value = lines.join('\n').slice(0, 400);
+      $('n_level').value = 'info';
+      $('n_en').checked = true;
+      $('n_onboard').checked = true;
+      msg('已按当前发行版本生成公告模板，可修改正文后点「保存并 bump rev」', 'ok');
+    }).catch(function () { msg('读取发行版本失败，请检查中枢服务', 'err'); });
+  };
+  $('btnNoticeCopy').onclick = function () {
+    var txt = ($('n_title').value || '').trim() + '\n\n' + ($('n_text').value || '').trim();
+    if (!txt.trim()) { msg('公告还是空的，先点「生成发布公告模板」', 'err'); return; }
+    var done = function () { msg('公告文本已复制到剪贴板', 'ok'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(done).catch(function () { fallbackCopy(txt, done); });
+    } else fallbackCopy(txt, done);
+  };
+  function fallbackCopy(txt, done) {
+    try {
+      var ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); done();
+    } catch (e) { msg('复制失败，请手动选中文本复制', 'err'); }
+  }
 
   $('btnPreview').onclick = function () {
     var dev = $('p_dev').value.trim() || 'anon';

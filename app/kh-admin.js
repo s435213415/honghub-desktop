@@ -473,7 +473,7 @@ function resAction(act, node){
       toast('远端配置已刷新：rev ' + ((v && v.rev) || 0) + ' · 锁定 ' + (((v && v.locks) || []).length) + ' 项');
       render();
     }).catch(function(e){
-      toast('刷新失败：' + String((e && e.message) || e) + '（检查中枢是否可达）');
+      toast('刷新失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败') + '（检查中枢是否可达）');
     });
   }
   else if(act === 'r-push'){
@@ -481,7 +481,7 @@ function resAction(act, node){
       if(r && r.ok) toast('已推送 ' + (r.keys || 0) + ' 个偏好键到云端');
       else toast('推送失败：' + ((r && r.error) || '云端拒绝'));
       render();
-    }).catch(function(e){ toast('推送失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('推送失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'r-pull'){
     khSyncPull().then(function(r){
@@ -492,7 +492,7 @@ function resAction(act, node){
       try{ if(typeof khApplyDisplay === 'function') khApplyDisplay(); }catch(e){}
       try{ if(typeof khApplySubStyle === 'function') khApplySubStyle(); }catch(e){}
       render();
-    }).catch(function(e){ toast('拉取失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('拉取失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'r-notice-off'){
     var nid = String((node && node.getAttribute && node.getAttribute('data-nid')) || '');
@@ -524,7 +524,7 @@ function resAction(act, node){
       try{ if(typeof khApplySubStyle === 'function') khApplySubStyle(); }catch(e){}
       toast('已保存「' + (crow ? crow.n : ck) + '」= ' + cv);
       render();
-    }catch(e){ toast('保存失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('保存失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'cfg-one-reset'){
     var ck2 = String(node.getAttribute('data-k') || ''), cr2 = khCfgFind(ck2);
@@ -567,7 +567,7 @@ function resAction(act, node){
   else if(act === 'theme-del'){
     var tid2 = String(node.getAttribute('data-id') || '');
     try{ khThemeRemove(tid2); toast('皮肤包已删除'); render(); }
-    catch(e){ toast('删除失败：' + String((e && e.message) || e)); }
+    catch(e){ toast('删除失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'theme-clear'){
     khThemeApply('');
@@ -581,7 +581,7 @@ function resAction(act, node){
       khThemeApply(tps[0].id);
       toast('已导入 ' + tps.length + ' 个皮肤包，已应用「' + tps[0].name + '」');
       render();
-    }catch(e){ toast('导入失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('导入失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'theme-sample'){
     var tje = document.getElementById('themeJson');
@@ -603,7 +603,7 @@ function resAction(act, node){
       khThemeApply(ps[0].id);
       toast('已从远端导入 ' + ps.length + ' 个皮肤包，已应用「' + ps[0].name + '」');
       render();
-    }).catch(function(e){ toast('下载失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('下载失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'theme-dir'){
     if(!window.khB8 || typeof window.khB8.themes !== 'function'){ toast('当前环境读不了本机目录（需要桌面版）'); return; }
@@ -625,7 +625,7 @@ function resAction(act, node){
         toast('从主题目录导入 ' + got + ' 个皮肤包' + (bad ? ('，' + bad + ' 个文件格式不对') : ''));
         render();
       });
-    }).catch(function(e){ toast('主题目录导入失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('主题目录导入失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   /* ---- 1.7.94 二维码 / 短链分享（#65） ---- */
   else if(act === 'share-make'){
@@ -648,7 +648,7 @@ function resAction(act, node){
           (rec.note ? '<div class="platnote">' + esc(rec.note) + '</div>' : '') + '</div></div>';
       render();
       toast(rec.code ? ('分享码已生成（短链 /s/' + rec.code + '）') : '分享码已生成（应用内分享）');
-    }).catch(function(e){ toast('生成失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('生成失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'share-copy'){
     var sct = String(node.getAttribute('data-text') || '');
@@ -677,7 +677,7 @@ function resAction(act, node){
       try{ if(typeof khPrefApply === 'function') khPrefApply(); }catch(e){}
       try{ if(typeof khApplyDisplay === 'function') khApplyDisplay(); }catch(e){}
       render();
-    }catch(e){ toast('切换失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('切换失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'prof-add'){
     var pnm = (document.getElementById('profName') || {}).value || '';
@@ -687,7 +687,7 @@ function resAction(act, node){
       var el = document.getElementById('profName'); if(el) el.value = '';
       toast('新档案「' + np.name + '」已建好并切过去（现在是空的收藏 / 历史 / 进度）');
       render();
-    }catch(e){ toast('新建失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('新建失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'prof-rename'){
     var rid = String(node.getAttribute('data-id') || '');
@@ -696,7 +696,7 @@ function resAction(act, node){
       khProfRename(rid, rin ? rin.value : '');
       toast('档案名已更新');
       render();
-    }catch(e){ toast('改名失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('改名失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   else if(act === 'prof-del'){
     var did = String(node.getAttribute('data-id') || '');
@@ -707,7 +707,7 @@ function resAction(act, node){
       toast('已删除档案「' + dn + '」（那份收藏 / 历史随之删除，未合并到别的档案）');
       try{ if(typeof khPrefApply === 'function') khPrefApply(); }catch(e){}
       render();
-    }catch(e){ toast('删除失败：' + String((e && e.message) || e)); }
+    }catch(e){ toast('删除失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
   }
   /* ---- 1.7.94 元数据来源（#59）/ 字幕站与 AI Key（#60）/ 网络族与 DNS（#37） ---- */
   else if(act === 'meta-save'){
@@ -734,7 +734,7 @@ function resAction(act, node){
     khMetaScrape(mid, mv.title, myear).then(function(r){
       toast('已拿到元数据：' + (r.meta && r.meta.title ? r.meta.title : '') + (r.meta && r.meta.rating ? (' · ' + r.meta.rating + ' 分') : ''));
       render();
-    }).catch(function(e){ toast('刮削失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('刮削失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'meta-clear'){
     setStore('kh_meta_cache', {});
@@ -784,7 +784,7 @@ function resAction(act, node){
       if(box) box.textContent = txt;
       toast(r && r.ok ? (r.restart ? '网络族设置已保存，重启应用后生效' : '网络设置已保存') : '已保存到本机（主进程未接受）');
       render();
-    }).catch(function(e){ toast('保存失败：' + String((e && e.message) || e)); });
+    }).catch(function(e){ toast('保存失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'au-save'){
     /* 1.7.95 自动升级策略（P1-07）：四档只写主进程状态，界面读回后重绘 */
@@ -793,7 +793,7 @@ function resAction(act, node){
     window.khAutoUpdate.setMode({ mode: auMode }).then(function(r){
       toast(r && r.ok ? ('升级策略已保存：' + auMode) : ('保存失败：' + ((r && r.reason) || '未知')));
       return khAuRefresh();
-    }).then(function(){ render(); }).catch(function(e){ toast('保存失败：' + String((e && e.message) || e)); });
+    }).then(function(){ render(); }).catch(function(e){ toast('保存失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'au-run'){
     if(!window.khAutoUpdate || typeof window.khAutoUpdate.run !== 'function'){ toast('当前环境不支持自动升级'); return; }
@@ -813,7 +813,7 @@ function resAction(act, node){
       if(abox) abox.textContent = txt;
       toast(txt);
       return khAuRefresh();
-    }).then(function(){ render(); }).catch(function(e){ toast('检查失败：' + String((e && e.message) || e)); });
+    }).then(function(){ render(); }).catch(function(e){ toast('检查失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
   }
   else if(act === 'tv-save'){
     /* 1.7.95 电视形态开关（P0-03）：只写 kh_tv 并立刻 apply，不重启 */
@@ -1316,7 +1316,7 @@ function khPickBackupFile(){
       var text = String(r.text || '');
       if(text.length > 64 * 1024 * 1024){ toast('备份文件超过 64 MB，不是本软件的备份，已拒绝读取'); return; }
       khAskImportMode(text, r.name || '', text.length);
-    }).catch(function(e){ toast('读取备份失败：' + ((e && e.message) || e)); });
+    }).catch(function(e){ toast('读取备份失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); });
     return;
   }
   var inp = document.createElement('input');
@@ -1490,7 +1490,7 @@ function khExportUserData(opt){
       finish(text, khBakFileName(true, auto));
       if(!auto) toast('已导出加密备份（' + window.KHBak.fmtBytes(text.length) + '）：' + khBakSummary(data) + '\n密码不保存在文件里，请自己记住。');
     }).catch(function(e){
-      toast('加密导出失败：' + ((e && e.message) || e));
+      toast('加密导出失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败'));
     });
     return;
   }
@@ -1649,7 +1649,7 @@ function khAskImportMode(text, fname, fsize){
         toast('密码正确，已解开加密备份');
         khAskImportMode(JSON.stringify(plain), fname, fsize);
       }).catch(function(e){
-        toast('解密失败：' + ((e && e.message) || e));
+        toast('解密失败：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败'));
       });
     });
     return;

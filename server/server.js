@@ -2620,6 +2620,14 @@ function handleRequest(req, res) {
           r = purgeDevices({ days: Number(b.days) || 0, all: b.all === true, test: b.test === true, ids: Array.isArray(b.ids) ? b.ids : [] });
         }
       } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      /* 1.7.175：敏感操作留审计（谁在什么时候清了哪些设备/范围），便于误删追溯 */
+      try {
+        devops.audit(u.pathname === '/api/devices/remove' ? 'devices.remove' : 'devices.purge', {
+          target: u.pathname,
+          detail: JSON.stringify({ ids: Array.isArray(b.deviceIds) ? b.deviceIds.slice(0, 20) : (b.deviceId ? [b.deviceId] : []), days: Number(b.days) || 0, all: b.all === true, test: b.test === true, removed: (r && (r.removed || r.cleared)) || 0 }).slice(0, 360),
+          result: r && r.ok ? 'ok' : 'fail'
+        });
+      } catch (eA) {}
       send(res, r && r.ok ? 200 : 400, r);
     });
     return;
@@ -2639,6 +2647,7 @@ function handleRequest(req, res) {
     readBody(req, function (raw) {
       let b = {}; try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
       let r; try { r = restoreArchivedDevices({ ids: Array.isArray(b.ids) ? b.ids : [] }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      try { devops.audit('devices.restore-archive', { target: u.pathname, detail: '恢复归档设备 ' + ((r && r.restored) || 0) + ' 台', result: r && r.ok ? 'ok' : 'fail' }); } catch (eA) {}
       send(res, r.ok ? 200 : 400, r);
     });
     return;
@@ -2784,6 +2793,7 @@ function handleRequest(req, res) {
       try { b = raw ? JSON.parse(raw) : {}; } catch (e) { b = {}; }
       let r;
       try { r = archiveStaleDevices(Number(b.days) || 30); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      try { devops.audit('devices.archive', { target: u.pathname, detail: '归档 ' + (Number(b.days) || 30) + ' 天未上报设备 ' + ((r && r.archivedDevices) || 0) + ' 台，剩余 ' + ((r && r.remainingDevices) || 0) + ' 台', result: r && r.ok ? 'ok' : 'fail' }); } catch (eA) {}
       send(res, r && r.ok ? 200 : 400, r);
     });
     return;
@@ -3867,6 +3877,7 @@ function handleRequest(req, res) {
           const fp = path.join(dd, n);
           try { freed += fs.statSync(fp).size; fs.unlinkSync(fp); removed.push(n); } catch (e) {}
         }
+        try { devops.audit('maintenance.cleanup', { target: 'server/data', detail: '清理 .bak ' + removed.length + ' 个，释放 ' + (freed / 1048576).toFixed(1) + ' MB' }); } catch (eA) {}
         send(res, 200, { ok: true, removed: removed, freedBytes: freed });
       } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
     });

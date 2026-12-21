@@ -58,8 +58,8 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
 
 <h2>🖥️ 设备台账</h2>
 <div class="bar">
-  <input id="q" oninput="renderDevs()" placeholder="搜设备 ID / 客户备注 / 型号 / 版本" style="min-width:240px">
-  <button onclick="renderDevs()">🔍 筛选</button>
+  <input id="q" oninput="devFilterChanged()" placeholder="搜设备 ID / 客户备注 / 型号 / 版本" style="min-width:240px">
+  <button onclick="devFilterChanged()">🔍 筛选</button>
   <button onclick="exportDevsCsv()">⬇ 导出 CSV</button>
   <button onclick="cleanupBak()">🧹 清理历史备份 .bak</button>
   <button onclick="devPurgeTest()">🧪 清除测试设备</button>
@@ -70,10 +70,17 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
   <button class="dan" onclick="devClearAll()">🗑 清空全部</button>
 </div>
 <div class="bar" style="margin-top:-4px">
-  <label style="font-size:12px;color:#9AA6BD"><input type="checkbox" id="onlyOffline" onchange="renderDevs()"> 只看离线/超 1 小时没上报</label>
+  <label style="font-size:12px;color:#9AA6BD"><input type="checkbox" id="onlyOffline" onchange="devFilterChanged()"> 只看离线/超 1 小时没上报</label>
+  <button onclick="devSelAll()" id="btnSelAll">☑ 全选本页</button>
+  <button class="dan" onclick="devBatchDel()" id="btnBatchDel">🗑 清除选中（0）</button>
   <span class="note" id="devInfo"></span>
 </div>
 <div id="devList" class="rows"><div class="empty">加载中…</div></div>
+<div class="bar" id="devPager" style="justify-content:center;display:none">
+  <button onclick="devPage(-1)">← 上一页</button>
+  <span class="note" id="devPageInfo" style="margin:0 10px"></span>
+  <button onclick="devPage(1)">下一页 →</button>
+</div>
 
 <h2>🧩 热补丁命中明细</h2>
 <div class="sub">点「已下发 N 台」看具体哪些设备拉到了；生效中但 30 天零命中的会标「可停用」。</div>
@@ -115,24 +122,68 @@ function loadNotes(){
 }
 function loadDevs(){
   return api('/api/reports?limit=1',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!DEV) restoreDevFilter();
     DEV=d; renderDevs();
-  }).catch(function(e){ el('devList').innerHTML='<div class="empty">设备读取失败：'+esc(e.message)+'</div>'; });
+  }).catch(function(e){ el('devList').innerHTML='<div class="empty">设备读取失败：'+esc(khOpsErr(e))+'</div>'; });
 }
+var SEL={}, PAGE=25, PG=1, PAGE_IDS=[], CUR_PAGES=1;
+function devFilterChanged(){
+  PG=1; SEL={};
+  try{ localStorage.setItem('khOpsDevFilter', JSON.stringify({ q:(el('q')||{}).value||'', off:!!(el('onlyOffline')||{}).checked })); }catch(e){}
+  renderDevs();
+}
+function restoreDevFilter(){
+  try{ var s=JSON.parse(localStorage.getItem('khOpsDevFilter')||'null'); if(s){ el('q').value=s.q||''; el('onlyOffline').checked=!!s.off; } }catch(e){}
+}
+function devPage(d){
+  PG=Math.min(CUR_PAGES, Math.max(1, PG+d)); renderDevs();
+}
+function devSel(id, on){
+  if(on) SEL[id]=1; else delete SEL[id];
+  var n=Object.keys(SEL).length;
+  var b=el('btnBatchDel'); if(b) b.textContent='🗑 清除选中（'+n+'）';
+}
+function devSelAll(){
+  var all=PAGE_IDS.length>0 && PAGE_IDS.every(function(id){ return !!SEL[id]; });
+  if(all){ PAGE_IDS.forEach(function(id){ delete SEL[id]; }); }
+  else { PAGE_IDS.forEach(function(id){ SEL[id]=1; }); }
+  renderDevs();
+}
+function devBatchDel(){
+  var ids=Object.keys(SEL);
+  if(!ids.length){ alert('先勾选要清除的设备'); return; }
+  var byId={}; ((DEV&&DEV.devices)||[]).forEach(function(x){ byId[x.deviceId]=x; });
+  var flat=[]; ids.forEach(function(id){ var x=byId[id]; flat=flat.concat([id]).concat((x&&Array.isArray(x.aliases))?x.aliases:[]); });
+  flat=flat.filter(function(v,i,a){ return v && a.indexOf(v)===i; });
+  if(!confirm('清除选中的 '+ids.length+' 台设备（连同同机旧 ID 共 '+flat.length+' 个）？\n它们的上报记录和台账都会被删掉，之后重新上报才会再出现。')) return;
+  api('/api/devices/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceIds:flat})})
+    .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('清除失败：'+(d.error||'')); return; } SEL={}; alert('已清除 '+(d.removed||flat.length)+' 个设备记录'); refreshAll(); }).catch(function(e){ alert('清除失败：'+khOpsErr(e)); });
+}
+function khOpsErr(e){ var m=String((e&&e.message)||e||''); if(/Failed to fetch|NetworkError/i.test(m)) return '连不上中枢，请检查服务是否运行'; if(/timeout/i.test(m)) return '请求超时，请稍后重试'; return m||'未知错误'; }
 function renderDevs(){
   if(!DEV) return;
-  var dvs=(DEV.devices||[]).slice();
+  var allDvs=(DEV.devices||[]).slice();
+  var dvs=allDvs.slice();
   var q=((el('q')||{}).value||'').trim().toLowerCase();
   if(q) dvs=dvs.filter(function(x){ var hw=x.hw||{}; return [x.deviceId,x.version,NOTES[x.deviceId],hw.model,hw.platform,x.device||''].join(' ').toLowerCase().indexOf(q)>=0; });
   if(el('onlyOffline').checked) dvs=dvs.filter(function(x){ return !x.online || (x.offlineMin||0)>=60; });
-  el('devInfo').textContent='共 '+dvs.length+' 台（在线 '+(DEV.devices||[]).filter(function(x){return x.online;}).length+' / 离线 '+(DEV.devices||[]).filter(function(x){return !x.online;}).length+'）';
-  if(!dvs.length){ el('devList').innerHTML='<div class="empty">没有符合筛选条件的设备</div>'; return; }
-  el('devList').innerHTML=dvs.map(function(x){
+  var total=dvs.length, pages=Math.max(1, Math.ceil(total/PAGE));
+  CUR_PAGES=pages;
+  if(PG>pages) PG=pages;
+  var start=(PG-1)*PAGE, pageDvs=dvs.slice(start, start+PAGE);
+  PAGE_IDS=pageDvs.map(function(x){ return x.deviceId; });
+  el('devInfo').textContent='共 '+total+' 台（在线 '+allDvs.filter(function(x){return x.online;}).length+' / 离线 '+allDvs.filter(function(x){return !x.online;}).length+'）· 已选 '+Object.keys(SEL).length+' 台';
+  var pager=el('devPager'); if(pager){ pager.style.display = total>PAGE ? 'flex' : 'none'; if(total>PAGE) el('devPageInfo').textContent='第 '+PG+' / '+pages+' 页（每页 '+PAGE+' 台）'; }
+  var ub=el('btnSelAll'); if(ub) ub.textContent = (PAGE_IDS.length && PAGE_IDS.every(function(id){return SEL[id];})) ? '☐ 取消全选本页' : '☑ 全选本页';
+  var bb=el('btnBatchDel'); if(bb) bb.textContent='🗑 清除选中（'+Object.keys(SEL).length+'）';
+  if(!total){ el('devList').innerHTML='<div class="empty">没有符合筛选条件的设备</div>'; return; }
+  el('devList').innerHTML=pageDvs.map(function(x){
     var hw=x.hw||{};
     var aliases=Array.isArray(x.aliases)?x.aliases:[];
     var all=[x.deviceId].concat(aliases).join(',');
     var note=NOTES[x.deviceId]||'';
     var on=x.online?'<span class="tag ok"><span class="dot on"></span>在线</span>':'<span class="tag w"><span class="dot off"></span>离线 '+esc(offTxt(x.offlineMin||0))+'</span>';
-    return '<div class="row"><div style="flex:1;min-width:240px">'+
+    return '<div class="row"><label style="display:flex;align-items:center;padding-top:2px" title="勾选后可批量清除"><input type="checkbox" '+(SEL[x.deviceId]?'checked ':'')+'onchange="devSel(\''+esc(x.deviceId).replace(/'/g,'')+'\',this.checked)"></label><div style="flex:1;min-width:240px">'+
       '<div class="t">'+on+(note?('<span style="color:#F5C542">【'+esc(note)+'】</span> '):'')+esc(x.deviceId)+
         (aliases.length?(' <span style="color:#8A8FA3;font-weight:400">· 同机多ID ×'+aliases.length+'</span>'):'')+
         (x.safeMode?' <span class="tag e">进过安全模式</span>':'')+'</div>'+

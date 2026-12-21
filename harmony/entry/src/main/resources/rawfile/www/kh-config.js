@@ -3257,11 +3257,13 @@ function khUpdateBar(hasNew, apiOk, latest){
   }
   if(!hasNew){ bar.style.display = 'none'; return; }
   var _delta = khMatchDelta(latest, window.KH_DEVICE && window.KH_DEVICE.appCode);
+  var _dsz = (_delta && Number(_delta.size) > 0) ? ('（约 ' + (Number(_delta.size) / 1048576).toFixed(1) + ' MB）') : '';
   var txt = '🆕 发现新版本 v' + esc(latest.versionName) +
     '（当前 v' + (window.KH_DEVICE ? window.KH_DEVICE.appVersion : '?') + '）· ' +
     esc(String(latest.notes || '建议更新到最新版本')) +
     (apiOk ? ' · 当前开鸿系统兼容' : ' · 当前系统版本偏低，建议先升级系统') +
-    (_delta ? ' · 增量包优先，不可用时回退整包' : ' · 整包更新');
+    (_delta ? (' · 增量包优先' + _dsz + '，不可用时回退整包') : ' · 整包更新') +
+    ' · 安装前自动检查磁盘空间，更新失败可在「设置 → 回滚版本」恢复上一版';
   bar.innerHTML = '<span style="flex:1;min-width:220px">' + txt + '</span>' +
     '<span id="khUpgradeState" style="font-size:12px;color:#9CC5FF"></span>' +
     '<button id="khUpdateBtn" style="border:0;border-radius:16px;padding:6px 16px;background:#FF4D5E;' +

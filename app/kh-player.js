@@ -177,7 +177,7 @@ function khHandleEntryResource(m){
     }
     var w = null; try{ w = window.open(u, '_blank'); }catch(e2){}
     if(w) toast('已打开' + label); else toast('弹窗被拦截，请复制网址到浏览器打开');
-  }catch(e){ toast('打不开入口：' + String((e && e.message) || e).slice(0, 30)); }
+  }catch(e){ toast('打不开入口：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败').slice(0, 30)); }
   return true;
 }
 function openPlayer(m, startIndex){
@@ -2885,11 +2885,11 @@ function togglePip(){
     if(document.pictureInPictureElement){ document.exitPictureInPicture(); return; }
     if(v && typeof v.requestPictureInPicture === 'function'){
       v.requestPictureInPicture().then(function(){ toast('已切到画中画'); })
-        .catch(function(err){ toast('画中画不可用：' + ((err && err.message) || '当前环境不支持')); });
+        .catch(function(err){ toast('画中画不可用：' + (typeof khErrText === 'function' ? khErrText(err) : '当前环境不支持')); });
     } else {
       toast('当前环境不支持画中画');
     }
-  }catch(e){ toast('画中画不可用：' + ((e && e.message) || e)); }
+  }catch(e){ toast('画中画不可用：' + (typeof khErrText === 'function' ? khErrText(e) : '操作失败')); }
 }
 
 /* 画面比例：contain 自适应留边 / cover 铺满裁剪 / fill 拉伸铺满；记住上次选择 */
