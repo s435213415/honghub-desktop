@@ -428,13 +428,13 @@
         "group": "卫视频道",
         "sources": [
           {
-            "label": "官方直播源",
-            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8"
-          },
-          {
             "label": "自动补源 2026-12-21",
             "url": "http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8",
             "status": "ok"
+          },
+          {
+            "label": "官方直播源",
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8"
           }
         ],
         "sourceCount": 2
@@ -552,13 +552,13 @@
         "group": "卫视频道",
         "sources": [
           {
-            "label": "官方直播源",
-            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8"
-          },
-          {
             "label": "自动补源 2026-12-21",
             "url": "https://protokolldns.xyz/ntv.l.i.v.e5547892023/index.m3u8",
             "status": "ok"
+          },
+          {
+            "label": "官方直播源",
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8"
           }
         ],
         "sourceCount": 2
@@ -606,7 +606,7 @@
             "url": "http://119.39.9.8:9901/tsfile/live/0118_1.m3u8"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 1
       },
       {
         "id": "cn050",
@@ -730,7 +730,8 @@
             "label": "官方直播源",
             "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8"
           }
-        ]
+        ],
+        "sourceCount": 1
       }
     ],
     "sites": [
@@ -1779,11 +1780,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-21T12:30:34.667Z",
+    "generatedAt": "2026-12-21T12:55:55.951Z",
     "latest": {
-      "versionName": "1.7.187",
-      "versionCode": 1000303,
-      "publishedAt": "2026-12-21T12:30:34.667Z",
+      "versionName": "1.7.188",
+      "versionCode": 1000304,
+      "publishedAt": "2026-12-21T12:55:55.951Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1839,13 +1840,13 @@
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
       "generatedAt": "2026-12-21T12:30:34.667Z",
-      "contentVersion": 285
+      "contentVersion": 287
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.187",
-      "versionCode": 1000303,
+      "versionName": "1.7.188",
+      "versionCode": 1000304,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",
