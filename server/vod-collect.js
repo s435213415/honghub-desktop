@@ -30,7 +30,7 @@ const DEFAULTS = {
   perCategory: 0,
   balanced: true,    /* 1.7.141：按品类轮转 + 缺口类别定向拉（t=<分类 id>）；不设上限时自动跳过 */
   nativeCats: true,  /* 1.7.164：按站点原生分类表逐类扫一遍（长尾类目靠它才进得来） */
-  nativePerClass: 60,    /* 每个原生分类的深度（时间成本，不是条数上限） */
+  nativePerClass: 1200,  /* 每个原生分类的深度（时间成本，不是条数上限）；全部类目加深到 60 页/1200 条 */
   nativeMax: 0,          /* 0 = 原生分类扫库的总量也不设上限 */
   probe: true,
   probeTimeout: 5000,    /* 1.7.164：8s→5s。慢源本来就不该占首页，压超时等于顺带筛掉 */
@@ -107,14 +107,14 @@ function headersFor(site) {
 
 async function getText(url, timeout, site) {
   let lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch(url, { headers: headersFor(site), signal: AbortSignal.timeout(timeout || 12000), redirect: 'follow' });
       if (!res.ok) {
         const err = new Error('HTTP ' + res.status);
         /* 429/503：优先听 Retry-After，限流时退避更久，避免越采越封；其它 4xx 不重试（401/403/404 重试也没用） */
         if (res.status === 429 || res.status === 503) {
-          if (attempt < 2) {
+          if (attempt < 3) {
             const ra = Number(res.headers.get('retry-after'));
             const wait = isFinite(ra) && ra > 0 ? Math.min(5000, ra * 1000) : 1200 * (attempt + 1);
             await new Promise((r) => setTimeout(r, wait));
@@ -129,7 +129,7 @@ async function getText(url, timeout, site) {
     } catch (e) {
       lastErr = e;
       if (e && e.noRetry) break;
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 600 + attempt * 900));
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 700 * Math.pow(2, attempt)));
     }
   }
   throw lastErr;
@@ -779,7 +779,15 @@ async function _runInner(o, live) {
   if (o.nativeCats !== false) {
     const perClass = Number(o.nativePerClass) > 0 ? Number(o.nativePerClass) : Infinity;
     const nativeMax = Number(o.nativeMax) > 0 ? Number(o.nativeMax) : Infinity;
-    const stat = { sites: 0, classes: 0, added: 0, byClass: {}, truncated: false };
+    const stat = { sites: 0, classes: 0, added: 0, byClass: {}, truncated: false, continued: 0 };
+    /* 断点续采：每个「站点+原生分类」记录下一页页码，每轮最多推进 60 页/1200 条；
+       下一轮从上次停下的页继续往后翻，直到该分类 pagecount 翻完。
+       这样反复自动采集就能把站点库存全部搬进片库，而不是每轮都从第 1 页重扫。 */
+    const CUR_FILE = path.join(__dirname, 'data', 'vod-native-cursor.json');
+    let cursor = {};
+    try { cursor = JSON.parse(fs.readFileSync(CUR_FILE, 'utf8')) || {}; } catch (e) { cursor = {}; }
+    const saveCursor = () => { try { fs.writeFileSync(CUR_FILE, JSON.stringify(cursor)); } catch (e) {} };
+    const PAGES_PER_RUN = 60;
     await mapLimit(active, Math.max(1, Math.min(8, o.listConcurrency || 6)), async (site) => {
       if (stat.added >= nativeMax) return;
       const list = await classListOf(site.api, site);
@@ -788,16 +796,26 @@ async function _runInner(o, live) {
       const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
       for (const c of list) {
         if (stat.added >= nativeMax) { stat.truncated = true; break; }
-        let n = 0;
-        for (let p = 1; p <= 3 && n < perClass; p++) {
+        const ck = site.api + '|' + c.id;
+        if (cursor[ck] && cursor[ck].done) continue;
+        const classLimit = perClass;
+        const startPage = Math.max(1, Number(cursor[ck] && cursor[ck].p) || 1);
+        if (startPage > 1) stat.continued++;
+        const endPage = startPage + PAGES_PER_RUN - 1;
+        let n = 0, nextPage = startPage, finished = false;
+        for (let p = startPage; p <= endPage && n < classLimit; p++) {
           let page;
-          try { page = await fetchPage(site.api, p, c.id, site); } catch (e) { break; }
+          try { page = await fetchPage(site.api, p, c.id, site); } catch (e) { nextPage = p; break; }
           for (const v of page.list) {
-            if (n >= perClass || stat.added >= nativeMax) break;
+            if (n >= classLimit || stat.added >= nativeMax) break;
             if (take(v, rec, '', true)) { n++; stat.added++; }
           }
-          if (page.pagecount && p >= page.pagecount) break;
+          nextPage = p + 1;
+          if (page.pagecount && p >= page.pagecount) { finished = true; break; }
+          if (n >= classLimit || stat.added >= nativeMax) break;
         }
+        cursor[ck] = finished ? { done: true, p: nextPage, at: Date.now() } : { p: nextPage, at: Date.now() };
+        saveCursor();
         if (n) {
           stat.classes++;
           stat.byClass[c.name] = (stat.byClass[c.name] || 0) + n;

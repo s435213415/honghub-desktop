@@ -433,10 +433,17 @@ async function expandSubscription(sub, parseM3U) {
 function mergeVodSites(discovered) {
   const doc = readJson(VOD_SITES_FILE, { schema: 1, sites: [] });
   if (!Array.isArray(doc.sites)) doc.sites = [];
-  const existing = new Set(doc.sites.map((s) => String(s.api || '').split('#')[0]));
+  /* 同一主机只保留一个采集入口：同站的 /from/xxx、?ac=list、别名线路都会重复返回同一批片单，
+     重复导入既浪费采集时间，也会把一次网络抖动放大成多条“连续失败”。 */
+  const hostOf = (u) => { try { return new URL(String(u || '').split('#')[0]).hostname.toLowerCase(); } catch (e) { return ''; } };
+  const existing = new Set();
+  for (const s of doc.sites) { const h = hostOf(s.api); if (h) existing.add('h:' + h); else existing.add('u:' + String(s.api || '').split('#')[0]); }
   const added = [];
   for (const s of discovered) {
-    if (!s || !s.api || existing.has(s.api)) continue;
+    if (!s || !s.api) continue;
+    const h = hostOf(s.api);
+    const key = h ? ('h:' + h) : ('u:' + String(s.api).split('#')[0]);
+    if (existing.has(key)) continue;
     doc.sites.push({
       name: s.name,
       api: s.api,
@@ -445,7 +452,7 @@ function mergeVodSites(discovered) {
       searchable: s.searchable !== false,
       importedAt: new Date().toISOString()
     });
-    existing.add(s.api);
+    existing.add(key);
     added.push(s);
   }
   if (added.length) {

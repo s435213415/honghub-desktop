@@ -123,7 +123,7 @@ async function runNow(why) {
       perSource: 0,
       perCategory: 0,
       nativeCats: true,
-      nativePerClass: 60,
+      nativePerClass: 1200,   /* 与全量深采一致：每类每轮 60 页/1200 条，断点续采继续往后翻 */
       nativeMax: 0,
       balanced: true,
       probe: true
@@ -206,4 +206,28 @@ function start() {
   return timer;
 }
 
-module.exports = { start, status, update, runNow, readConfig, parseTime, computeNext };
+/* 自动追新：每 3 小时只抓各站最新 4 页（新剧/电影/动画/短剧/综艺/纪录片一视同仁），
+   不跑原生分类深采，不与全量深采抢库；已有片名自动跳过，只看真正新上架的片。 */
+let freshRunning = false;
+async function runFresh(why) {
+  if (running || freshRunning) return { ok: false, skipped: true, error: '正在采集，跳过追新' };
+  freshRunning = true;
+  try {
+    const collector = require('./vod-collect');
+    const since = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const r = await collector.run({
+      limit: 0, pages: 4, perSource: 0, perCategory: 0,
+      nativeCats: false, nativePerClass: 0, nativeMax: 0,
+      balanced: false, probe: true, since
+    });
+    const ok = !!(r && r.ok !== false);
+    const picked = r && typeof r.picked === 'number' ? r.picked : 0;
+    console.log('[自动追新] ' + (why || '定时') + ' 完成 ok=' + ok + ' picked=' + picked);
+    return { ok, picked, error: ok ? null : String((r && r.error) || '追新失败') };
+  } catch (e) {
+    console.warn('[自动追新] 失败：' + ((e && e.message) || e));
+    return { ok: false, error: String((e && e.message) || e) };
+  } finally { freshRunning = false; }
+}
+
+module.exports = { start, status, update, runNow, runFresh, readConfig, parseTime, computeNext };

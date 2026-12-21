@@ -58,9 +58,9 @@ const CCTV_OFFICIAL = [
 /* 1.7.176c：全网聚合清单（IPTV-source、mytv、Guovin 等）逐条分片吞吐实测后筛出的卫视稳定源。
    只在探活通过时进入频道列表；写进内置表保证每次冷启动都在，不依赖第三方清单当天是否更新。 */
 const SATELLITE_OFFICIAL = [
-  ['湖南卫视', 'http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8'],
+  ['湖南卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8'],
   ['东方卫视', 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8'],
-  ['江西卫视', 'http://112.27.5.218:9901/tsfile/live/faacts/0138_1.m3u8?key=txiptv&playlive=1&authid=0'],
+  ['江西卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8'],
   ['河北卫视', 'https://event.pull.hebtv.com/live/live101.m3u8'],
   ['广西卫视', 'https://hlscdn.liangtv.cn/live/0c4ef3a44b934cacb8b47121dfada66c/d7e04258157b480dae53883cc6f8123b.m3u8'],
   ['海南卫视', 'https://livelyws1.chinamcache.com/lyws/newlive_zb03.m3u8?auth_key=1767148001-0-0-0650c6542c331540df214a79a09a2356'],
@@ -69,7 +69,7 @@ const SATELLITE_OFFICIAL = [
   ['黑龙江卫视', 'https://idclive.hljtv.com:4430/live/hljws_own.m3u8'],
   ['吉林卫视', 'http://221.7.175.154:8445/tsfile/live/1014_1.m3u8?key=txiptv&playlive=1&authid=0'],
   ['内蒙古卫视', 'http://play1-qk.nmtv.cn/live/1769652018126032.m3u8'],
-  ['甘肃卫视', 'http://218.13.170.98:9901/tsfile/live/0141_1.m3u8'],
+  ['甘肃卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8'],
   ['北京卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_BEIJING-HQ/G_BEIJING-HQ.m3u8'],
   ['天津卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_TIANJIN-HQ/G_TIANJIN-HQ.m3u8'],
   ['重庆卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CHONGQING-HQ/G_CHONGQING-HQ.m3u8'],
@@ -85,6 +85,7 @@ const SATELLITE_OFFICIAL = [
   ['贵州卫视', 'https://qnhi-hls.gzstv.com/livegztv-hi/CH01_hd.m3u8'],
   ['辽宁卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_LIAONING-HQ/G_LIAONING-HQ.m3u8'],
   ['陕西卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHANXI-HQ/G_SHANXI-HQ.m3u8'],
+  ['山西卫视', 'http://119.39.9.8:9901/tsfile/live/0118_1.m3u8'],
   ['宁夏卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_NINGXIA/G_NINGXIA.m3u8'],
   ['青海卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_QINGHAI/G_QINGHAI.m3u8'],
   ['新疆卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_XINJIANG/G_XINJIANG.m3u8'],
@@ -163,6 +164,23 @@ function mapGroup(raw) {
   return '网络直播';
 }
 
+function cleanLiveUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!u) return '';
+  /* 兼容 iptv 清单里 "url$LR•IPV4•83『线路41』" 的线路后缀标记，$ 后不是 URL */
+  const h = u.indexOf('#http');
+  if (h >= 0) u = (h === 0) ? u.slice(1) : (u.slice(0, h).indexOf('.m3u8') >= 0 ? u.slice(0, h) : u.slice(h + 1));
+  const dollar = u.indexOf('$');
+  if (dollar > 0) u = u.slice(0, dollar);
+  if (u.startsWith('//')) u = 'https:' + u;
+  if (!/^https?:\/\//i.test(u)) return '';
+  try { const x = new URL(u); if (!x.hostname) return ''; } catch (e) { return ''; }
+  /* Chromium/MSE 直播只走 HLS；裸 TS/FLV/RTP 地址本机放不了，先不进入清单 */
+  return /\.m3u8(\?|$)/i.test(u) || /\.mp4(\?|$)/i.test(u) ? u : '';
+}
+function badLiveName(name) {
+  return !name || name.length > 40 || /Mozilla|AppleWebKit|Gecko|Chrome\/\d|like Gecko/i.test(name);
+}
 function parseM3U(text, opt) {
   opt = opt || {};
   const out = [];
@@ -180,7 +198,13 @@ function parseM3U(text, opt) {
         tvg: attr('tvg-id') || attr('tvg-name'),
         group: opt.group && opt.group !== 'auto' ? opt.group : mapGroup(attr('group-title'))
       };
-    } else if (/^https?:\/\//i.test(line) && cur) { out.push({ ...cur, url: line }); cur = null; }
+    } else if (line.startsWith('#')) {
+      /* #EXTVLCOPT / #KODIPROP 等选项行不能当成新频道，等待后面的 URL */
+    } else if (cur) {
+      const clean = cleanLiveUrl(line);
+      if (clean && !badLiveName(cur.name)) out.push({ ...cur, url: clean });
+      cur = null;
+    }
   }
   return out;
 }

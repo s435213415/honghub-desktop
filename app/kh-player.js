@@ -630,6 +630,11 @@ function loadSource(index, keepPos){
 function khNormalizeSrcUrl(u){
   if(!u || typeof u !== 'string') return u;
   var t = u.trim();
+  var hd = t.indexOf('#http');
+  if(hd >= 0) t = (hd === 0) ? t.slice(1) : (t.slice(0, hd).indexOf('.m3u8') >= 0 ? t.slice(0, hd) : t.slice(hd + 1));
+  var dl = t.indexOf('$');
+  if(dl > 0) t = t.slice(0, dl);
+  if(t.indexOf('//') === 0) t = 'https:' + t;
   if(!/^https?:\/\//i.test(t)) return t;
   if(/\.(m3u8|mp4|m4v|webm|ts|flv|mkv|mov)(\?|#|$)/i.test(t)) return t;
   var m = t.match(/^(https?:\/\/[^\/?#]+\/play\/[A-Za-z0-9_\-]+)\/?(?:\?[^#]*)?$/i);

@@ -145,7 +145,10 @@
     function push(name, api){
       api = String(api || '').trim();
       if(!/^https?:\/\//i.test(api)) return;
-      var k = api.replace(/\/+$/, '');
+      /* 同一主机只保留一个入口：同站 /from/xxx、别名线路不再重复采 */
+      var host = '';
+      try{ host = api.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase(); }catch(e){}
+      var k = host || api.replace(/\/+$/, '');
       if(seen[k]) return;
       seen[k] = 1;
       out.push({ name: String(name || '采集站').slice(0, 20), api: api });
@@ -190,17 +193,104 @@
   }
 
   var curTmo = 8000;
-  function fetchPage(site, page){
+  var NATIVE_ST = 'kh_collect_native_v1';
+  function fetchPage(site, page, typeId){
     var api = site.api;
     var sep = api.indexOf('?') >= 0 ? '&' : '?';
-    var url = api + sep + 'ac=videolist&pg=' + page;
+    var t = (typeId == null || typeId === '') ? '' : ('&t=' + encodeURIComponent(typeId));
+    var url = api + sep + 'ac=videolist&pg=' + page + t;
     return getText(url, site, curTmo).then(function(txt){
       var data;
       try{ data = JSON.parse(txt); }catch(e){ throw new Error('不是合法 JSON'); }
       if(!data || typeof data !== 'object') throw new Error('接口返回为空');
       var list = Array.isArray(data.list) ? data.list : (Array.isArray(data.data) ? data.data : null);
       if(!list) throw new Error('结构异常（缺 list/data）');
-      return list;
+      return { list: list, pagecount: Number(data.pagecount) || 0, total: Number(data.total) || 0 };
+    });
+  }
+  var CLS_CACHE = {};
+  function classListOf(site){
+    if(CLS_CACHE[site.api]) return Promise.resolve(CLS_CACHE[site.api]);
+    var sep = site.api.indexOf('?') >= 0 ? '&' : '?';
+    return getText(site.api + sep + 'ac=list', site, curTmo).then(function(txt){
+      var j; try{ j = JSON.parse(txt); }catch(e){ return []; }
+      var arr = Array.isArray(j.class) ? j.class : ((j.data && Array.isArray(j.data.class)) ? j.data.class : []);
+      var out = [];
+      for(var i = 0; i < arr.length; i++){
+        var id = arr[i] && arr[i].type_id != null ? String(arr[i].type_id) : '';
+        var nm = arr[i] && arr[i].type_name ? String(arr[i].type_name) : '';
+        if(id && nm) out.push({ id: id, name: nm });
+      }
+      CLS_CACHE[site.api] = out;
+      return out;
+    }).catch(function(){ return []; });
+  }
+  function readNativeCursor(){ try{ return JSON.parse(localStorage.getItem(NATIVE_ST) || '{}') || {}; }catch(e){ return {}; } }
+  function writeNativeCursor(c){ try{ localStorage.setItem(NATIVE_ST, JSON.stringify(c)); }catch(e){} }
+
+  /* 端上真实探活：与服务器 probeOne 同口径，清单必须合法、首分片/首字节必须真能取到。
+     开鸿原生 netGetB64 支持 range，不会把整部大片拉下来；无二进制桥时仅探 m3u8 首分片。 */
+  function khAbsUrl(u, base){ try{ return new URL(u, base).href; }catch(e){ return u; } }
+  function probeOneUrl(u, site, tmo){
+    if(/\.m3u8(\?|$)/i.test(u)){
+      return getText(u, site, tmo).then(function(txt){
+        if(String(txt).indexOf('#EXTM3U') < 0) throw new Error('不是合法 m3u8');
+        if(/#EXT-X-STREAM-INF/i.test(txt)){
+          var lines = String(txt).split(/\r?\n/), child = '';
+          for(var i = 0; i < lines.length; i++){ var ln = lines[i].trim(); if(ln && ln.charAt(0) !== '#' && /\.m3u8(\?|$)/i.test(ln)){ child = ln; break; } }
+          if(!child) throw new Error('master 清单没有子清单');
+          return probeOneUrl(khAbsUrl(child, u), site, tmo);
+        }
+        var seg = '', pic = false, arr = String(txt).split(/\r?\n/);
+        for(var j = 0; j < arr.length; j++){
+          var l2 = arr[j].trim();
+          if(!l2 || l2.charAt(0) === '#') continue;
+          if(/\.(jpg|jpeg|png|webp|gif|bmp)(\?|$)/i.test(l2)){ pic = true; continue; }
+          if(/\.(ts|m4s|aac|mp4)(\?|$)/i.test(l2)){ seg = l2; break; }
+        }
+        if(!seg){ if(pic) throw new Error('伪 m3u8（分片是图片）'); if(!/#EXTINF/i.test(txt)) throw new Error('空清单（没有分片）'); return true; }
+        var su = khAbsUrl(seg, u);
+        if(typeof window.khNetGetBin === 'function'){
+          return window.khNetGetBin(su, { headers: siteHeaders(site), timeout: tmo, range: 'bytes=0-32767' }).then(function(b){ if(!b || !b.byteLength) throw new Error('首分片为空'); return true; });
+        }
+        return getText(su, site, tmo).then(function(t){ if(!String(t).length) throw new Error('首分片为空'); return true; });
+      });
+    }
+    if(typeof window.khNetGetBin === 'function'){
+      return window.khNetGetBin(u, { headers: siteHeaders(site), timeout: tmo, range: 'bytes=0-2047' }).then(function(b){ if(!b || !b.byteLength) throw new Error('空响应'); return true; });
+    }
+    return Promise.resolve(true);
+  }
+  function probeItem(it, site, tmo){
+    var srcs = (it && it.sources) || [];
+    var i = 0;
+    function next(){
+      if(i >= srcs.length) return Promise.resolve(false);
+      var idx = i++;
+      return probeOneUrl(srcs[idx].url, site, tmo).then(function(){
+        if(idx > 0){
+          var okSrc = srcs[idx];
+          it.sources = [okSrc].concat(srcs.slice(0, idx), srcs.slice(idx + 1));
+          try{ if(it.eps && it.eps[0] && it.eps[0].urls && it.eps[0].urls.indexOf(okSrc.url) > 0){ var eu = it.eps[0].urls.filter(function(x){ return x !== okSrc.url; }); it.eps[0].urls = [okSrc.url].concat(eu); } }catch(e){}
+        }
+        return true;
+      }).catch(function(){ return next(); });
+    }
+    return next();
+  }
+  function probeBatch(items, site, tmo, limit){
+    var out = [], idx = 0, active = 0;
+    return new Promise(function(resolve){
+      function pump(){
+        if(idx >= items.length && active === 0){ resolve(out); return; }
+        while(active < limit && idx < items.length){
+          (function(it){
+            active++;
+            probeItem(it, site, tmo).then(function(ok){ if(ok) out.push(it); }, function(){}).then(function(){ active--; pump(); });
+          })(items[idx++]);
+        }
+      }
+      pump();
     });
   }
 
@@ -329,18 +419,20 @@
     });
   }
 
-  /* khCollectRun({maxSites, pages}) → Promise<{added, sites}> */
+  /* khCollectRun({maxSites, pages, deep}) → Promise<{added, sites}> */
   window.khCollectRun = function(opt){
     opt = opt || {};
     if(useServerCollector()) return runViaServer(opt);
-    /* 站点不设上限：默认把清单里的站全采一遍。
-       快轮（默认）：每站只取第 1 页最新 20 条、8 秒超时、并发 6 —— 目标是几十秒补完新片；
-       深轮（deep）：翻到底 + 15 秒超时 + 并发 4，慢但把老片库补全，每天跑一次。 */
+    /* 快轮/追新：每站最新 4 页，覆盖新剧/电影/动画/短剧/综艺/纪录片；
+       深轮：最新 4 页 + 每站全部原生二级分类，每类 60 页/1200 条，按游标断点续采。 */
     var deep = !!opt.deep;
     var maxSites = Number(opt.maxSites) > 0 ? Number(opt.maxSites) : 999;
-    var pages = Number(opt.pages) > 0 ? Number(opt.pages) : (deep ? 0 : 1);
+    var pages = Number(opt.pages) > 0 ? Number(opt.pages) : 4;
     curTmo = Number(opt.timeout) > 0 ? Number(opt.timeout) : (deep ? 15000 : 8000);
-    var conc = Number(opt.concurrency) > 0 ? Number(opt.concurrency) : (deep ? 4 : 6);
+    var conc = Number(opt.concurrency) > 0 ? Number(opt.concurrency) : (deep ? 3 : 4);
+    var NATIVE_PAGES_PER_RUN = 60, NATIVE_LIMIT_PER_CLASS = 1200;
+    var budget = deep ? { left: 2400 } : { left: 0 };
+    var nativeCursor = deep ? readNativeCursor() : null;
     var t0 = Date.now();
     var list = apis();
     var st = readStatus();
@@ -366,47 +458,116 @@
     var results = [];
 
     function runOne(site){
-      var got = [], err = '';
-      var hardStop = 800;   /* 仅防死站无限翻页；正常站翻到空页就自然停 */
-      function step(pg){
-        if(CANCEL) return Promise.resolve();
-        return fetchPage(site, pg).then(function(arr){
-          var n = 0;
-          for(var k = 0; k < arr.length; k++){
-            var it = itemOf(arr[k]);
-            if(it){ got.push(it); n++; }
-          }
-          var want = pages > 0 ? pages : hardStop;
-          if(pg >= want) return;
-          if(!arr.length) return;    /* 空页：到底 */
-          if(!n) return;             /* 整页无可播条目：别继续翻 */
-          return step(pg + 1);
-        }).catch(function(e){ if(pg === 1) err = String(e && e.message || e); });
+      var candidates = 0, addedSite = 0, err = '', buf = [];
+      var flushChain = Promise.resolve(), pTmo = deep ? 7000 : 5000;
+      function flushNow(batch){
+        if(!batch.length) return Promise.resolve();
+        return probeBatch(batch, site, pTmo, deep ? 5 : 6).then(function(good){
+          var a = 0;
+          try{ a = mergeIntoLib(good) || 0; }catch(e){}
+          addedSite += a; addedTotal += a;
+        });
       }
-      return step(1).then(function(){
+      function flush(){
+        if(!buf.length) return flushChain;
+        var batch = buf; buf = [];
+        flushChain = flushChain.then(function(){ return flushNow(batch); }, function(){ return flushNow(batch); });
+        return flushChain;
+      }
+      function takeList(arr){
+        if(!arr || !arr.length) return 0;
+        var n = 0;
+        for(var k = 0; k < arr.length; k++){
+          var it = itemOf(arr[k]);
+          if(!it) continue;
+          candidates++; n++; buf.push(it);
+          if(buf.length >= 400) flush();
+        }
+        return n;
+      }
+      function takeBudget(){ if(!deep) return true; if(budget.left <= 0) return false; budget.left--; return true; }
+      /* 最新列表（追新 / 深轮也先补最新页） */
+      function scanMain(){
+        var p = 1, limit = pages;
+        function step(){
+          if(CANCEL || p > limit || !takeBudget()) return Promise.resolve();
+          return fetchPage(site, p, null).then(function(res){
+            var arr = res.list || [];
+            takeList(arr);
+            if(!arr.length) return;
+            if(res.pagecount && p >= res.pagecount) return;
+            p++;
+            return step();
+          }).catch(function(e){ if(p === 1) err = String((e && e.message) || e); });
+        }
+        return step();
+      }
+      /* 深轮：按站点分类表逐类请求，游标记录下一页，直到该分类 pagecount 翻完 */
+      function scanNative(){
+        if(!deep || CANCEL) return Promise.resolve();
+        return classListOf(site).then(function(cls){
+          if(!cls.length) return;
+          var chain = Promise.resolve();
+          for(var ci = 0; ci < cls.length; ci++){
+            (function(c){
+              chain = chain.then(function(){
+                if(CANCEL || budget.left <= 0) return;
+                var ck = site.api + '|' + c.id;
+                var cur = nativeCursor[ck] || {};
+                if(cur.done) return;
+                var start = Math.max(1, Number(cur.p) || 1);
+                var end = start + NATIVE_PAGES_PER_RUN - 1;
+                var p = start, n = 0, nextPage = start, finished = false;
+                function stepClass(){
+                  if(CANCEL || n >= NATIVE_LIMIT_PER_CLASS || p > end || budget.left <= 0) return Promise.resolve();
+                  budget.left--;
+                  return fetchPage(site, p, c.id).then(function(res){
+                    var arr = res.list || [];
+                    if(!arr.length){ finished = true; nextPage = p; return; }
+                    n += takeList(arr);
+                    nextPage = p + 1;
+                    if(res.pagecount && p >= res.pagecount){ finished = true; return; }
+                    if(n >= NATIVE_LIMIT_PER_CLASS) return;
+                    p++;
+                    return stepClass();
+                  }).catch(function(){ nextPage = p; });
+                }
+                return stepClass().then(function(){
+                  nativeCursor[ck] = finished ? { done: true, p: nextPage, at: Date.now() } : { p: nextPage, at: Date.now() };
+                  writeNativeCursor(nativeCursor);
+                });
+              });
+            })(cls[ci]);
+          }
+          return chain;
+        });
+      }
+      return scanMain().then(scanNative).then(function(){
+        return flush();
+      }).then(function(){
         var rec = st.sites[site.api] || {};
-        if(got.length){ rec.fail = 0; rec.ok = Date.now(); }
+        if(candidates){ rec.fail = 0; rec.ok = Date.now(); }
         else { rec.fail = Number(rec.fail || 0) + 1; }
         rec.at = Date.now();
-        rec.n = got.length;
+        rec.n = candidates;
         rec.err = err.slice(0, 80);
         st.sites[site.api] = rec;
-        results.push({ name: site.name, n: got.length, err: rec.err });
-        return got;
+        results.push({ name: site.name, n: candidates, added: addedSite, err: rec.err });
+        return { candidates: candidates, added: addedSite };
       });
     }
 
-    /* 并发 2：客户机性能参差，一次打满 4 个站容易把弱机拖卡 */
+    /* 并发受控：客户机性能参差，一次打满容易把弱机拖卡 */
     var queue = picked.slice();
     function worker(){
       if(CANCEL) return Promise.resolve();
       var site = queue.shift();
       if(!site) return Promise.resolve();
-      return runOne(site).then(function(got){
-        total += got.length;
+      return runOne(site).then(function(r){
+        total += r.candidates;
         done++;
-        if(got.length){ var _ad = mergeIntoLib(got) || 0; addedTotal += _ad; } else failedSites++;
-        report('site', site.name, got.length > 0);
+        if(!r.candidates) failedSites++;
+        report('site', site.name, r.candidates > 0);
         return worker();
       });
     }
@@ -428,7 +589,7 @@
       st.lastSites = done;
       writeStatus(st);
       try{
-        if(typeof toast === 'function') toast((CANCEL ? '采集已停止' : (deep ? '深轮采集完成' : '本机采集完成')) + '：候选 ' + total + ' 条 · 新入库 ' + addedNow + ' 部 · 失败 ' + failedSites + ' 站 · 用时 ' + Math.round(st.ms / 1000) + ' 秒');
+        if(typeof toast === 'function') toast((CANCEL ? '采集已停止' : (deep ? '深轮采集完成' : '追新完成')) + '：候选 ' + total + ' 条 · 新入库 ' + addedNow + ' 部 · 失败 ' + failedSites + ' 站 · 用时 ' + Math.round(st.ms / 1000) + ' 秒');
         if(typeof render === 'function') render();
       }catch(e){}
       report(CANCEL ? 'cancelled' : 'done', '', true);
@@ -468,12 +629,12 @@
       }catch(e){ when = '未知'; }
     }
     var _esc = function(x){ try{ return (typeof esc === 'function') ? esc(x) : String(x); }catch(e){ return String(x); } };
-    var html = '<p>端上自动采集：' + (on ? '已开启（快轮 3 小时 / 深轮 1 天）' : '已关闭') +
+    var html = '<p>端上自动采集：' + (on ? '已开启（追新 3 小时 / 全量深采 1 天）' : '已关闭') +
       (!on && st.server ? ' · 本机服务仍在自动采集（不受此开关影响）' : '') + ' · 上次：' + _esc(when) +
       ' · 累计 ' + st.runs + ' 轮 · ' + (st.server
         ? ('上轮命中 ' + st.lastTotal + ' 条 · 可用 ' + (st.added || 0) + ' 条')
         : ('上轮候选 ' + st.lastTotal + ' 条 · 新入库 ' + (st.added || 0) + ' 部')) +
-      (st.ms ? (' · 用时 ' + Math.round(st.ms / 1000) + ' 秒（' + (st.mode === 'deep' ? '深轮' : (st.mode === 'server' ? '本机服务' : '快轮')) + '）') : '') + '</p>';
+      (st.ms ? (' · 用时 ' + Math.round(st.ms / 1000) + ' 秒（' + (st.mode === 'deep' ? '全量深采' : (st.mode === 'server' ? '本机服务' : '追新')) + '）') : '') + '</p>';
     if(st.sites.length){
       var rows = [];
       for(var i = 0; i < st.sites.length && i < 6; i++){
@@ -512,14 +673,14 @@
   window.khCollectAuto = function(){
     if(!autoOn()) return false;
     if(AUTO_TIMERS.length) return true;   /* 已排过定时，避免重复定时 */
-    /* 快轮：启动 12 秒后一次，之后每 3 小时一次（每站第 1 页，几十秒补完新片） */
+    /* 追新：启动 12 秒后一次，之后每 3 小时一次（每站最新 4 页，覆盖全部品类新上架片） */
     AUTO_TIMERS.push(setTimeout(function(){
       try{ window.khCollectRun({}); }catch(e){}
     }, 12000));
     AUTO_TIMERS.push(setInterval(function(){
       try{ window.khCollectRun({}); }catch(e){}
     }, 3 * 3600 * 1000));
-    /* 深轮：超过 24 小时没跑过，启动 8 分钟后补一次（翻到底，把老片库补全） */
+    /* 全量深采：超过 24 小时没跑过，启动 8 分钟后补一次（全部分类断点续采，每类 60 页/1200 条） */
     try{
       var st = readStatus() || {};
       if(Date.now() - Number(st.lastDeep || 0) > 24 * 3600 * 1000){

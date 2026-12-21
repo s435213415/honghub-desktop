@@ -6874,6 +6874,22 @@ server.listen(PORT, HOST, () => {
       console.log('[HongHub-Desktop] 国内源候选池已排期：启动 60s 后首轮，之后每 ' + Math.round((feedMs || 6 * 60 * 60 * 1000) / 3600000) + ' 小时');
     } else { console.log('[HongHub-Desktop] 国内源候选池周期刷新已关闭（KH_FEED_INTERVAL_MS=0）'); }
   } catch (e) { console.warn('[HongHub-Desktop] 国内源候选池启动跳过：' + (e && e.message || e)); }
+  /* 自动追新：启动 6 分钟后首轮，之后每 3 小时抓各站最新 4 页（新剧/电影/动画/短剧/综艺/纪录片），
+     与每日 03:30 全量深采互补；KH_VOD_FRESH_MS=0 关闭，环境变量可改周期。 */
+  try {
+    const freshMod = require('./vod-auto-collect');
+    const runFreshTick = function () {
+      Promise.resolve(freshMod.runFresh('定时')).then(function (r) {
+        if (r && !r.skipped) console.log('[自动追新] 新片 ' + (r.picked || 0) + ' 部' + (r.ok ? '' : (' · ' + (r.error || '失败'))));
+      }).catch(function (e) { console.warn('[自动追新] 本轮失败：' + ((e && e.message) || e)); });
+    };
+    const frFirst = setTimeout(runFreshTick, 6 * 60 * 1000); if (frFirst.unref) frFirst.unref();
+    const frMs = Number(process.env.KH_VOD_FRESH_MS);
+    if (frMs !== 0) {
+      const frIv = setInterval(runFreshTick, frMs || 3 * 60 * 60 * 1000); if (frIv.unref) frIv.unref();
+      console.log('[自动追新] 已排期：启动 6 分钟后首轮，之后每 ' + Math.round((frMs || 3 * 60 * 60 * 1000) / 3600000) + ' 小时');
+    }
+  } catch (e) { console.warn('[自动追新] 启动跳过：' + ((e && e.message) || e)); }
   /* 1.7.153 追剧自动补新集：启动 3 分钟后首轮，之后每 6 小时（KH_AUTOFOLLOW_MS=0 关闭周期） */
   try {
     const afMs = Number(process.env.KH_AUTOFOLLOW_MS);

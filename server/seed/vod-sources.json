@@ -1,8 +1,12 @@
 {
-  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-17 扩容：新增速播资源（subocj.com，独立片库）与 360资源站(备)、金鹰(备) 两个备用入口，当前 16 站。 2026-12-20 实测新增 巨量·智能线路 / 非凡资源JSON。",
+  "note": "只保留实测能返回片单且出流体检通过的采集站。2026-12-21 去重：同一主机多路径/多别名合并为 1 条，避免同站重复请求与重复失败提示。",
   "schema": 1,
-  "updatedAt": "2026-12-20T12:45:36.576Z",
+  "updatedAt": "2026-12-21T11:03:05.956Z",
   "sites": [
+    {
+      "name": "巨量资源",
+      "api": "https://api.juliang.live/api/provide/vod"
+    },
     {
       "name": "光速资源",
       "api": "https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8"
@@ -18,10 +22,6 @@
     {
       "name": "火狐采集",
       "api": "https://hhzyapi.com/api.php/provide/vod/"
-    },
-    {
-      "name": "百度·采集",
-      "api": "https://api.apibdzy.com/api.php/provide/vod/?ac=list"
     },
     {
       "name": "金鹰采集",
@@ -44,10 +44,6 @@
       "api": "https://api.zuidapi.com/api.php/provide/vod/"
     },
     {
-      "name": "光速资源(切)",
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/"
-    },
-    {
       "name": "非凡直连",
       "api": "http://ffzy.tv/api.php/provide/vod/"
     },
@@ -56,16 +52,8 @@
       "api": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
     },
     {
-      "name": "速播资源",
-      "api": "https://subocj.com/api.php/provide/vod"
-    },
-    {
       "name": "360资源站(备)",
       "api": "https://360zyzz.com/api.php/provide/vod"
-    },
-    {
-      "name": "金鹰(备)",
-      "api": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/at/json"
     },
     {
       "name": "好看资源采集官网",
@@ -108,12 +96,86 @@
       "addedFrom": "public-list"
     },
     {
-      "name": "巨量·智能线路",
-      "api": "https://api.juliang.live/api/provide/vod/from/jlm3u8/at/json"
+      "api": "https://apiyutu.com/api.php/provide/vod/",
+      "addedFrom": "probe-1219",
+      "name": "玉兔资源"
     },
     {
-      "name": "非凡资源JSON",
-      "api": "https://api.ffzyapi.com/api.php/provide/vod/at/json"
+      "api": "https://www.heiliaozyapi.com/api.php/provide/vod/",
+      "addedFrom": "probe-1219",
+      "name": "黑料资源"
+    },
+    {
+      "name": "量子 | 采集",
+      "api": "https://lzzyapi.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-19T12:22:01.068Z"
+    },
+    {
+      "name": "速播 | 采集",
+      "api": "https://subocj.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-19T12:22:01.069Z"
+    },
+    {
+      "name": "暴风 | 采集",
+      "api": "https://apibfzy.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-19T12:22:01.069Z"
+    },
+    {
+      "name": "极速 | 采集",
+      "api": "https://jszyapicj.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-19T12:22:01.069Z"
+    },
+    {
+      "name": "鸭鸭 | 采集",
+      "api": "https://cj.yayazy.net/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-19T12:22:01.069Z"
+    },
+    {
+      "name": "百度 | 采集",
+      "api": "https://api.apibdzy.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "Clun 多线",
+      "searchable": true,
+      "importedAt": "2026-12-20T01:16:48.596Z"
+    },
+    {
+      "name": "OK资源┃刺桐",
+      "api": "https://api.okzyw.net/api.php/provide/vod/?ac=list",
+      "tvbox": true,
+      "from": "刺桐线路",
+      "searchable": true,
+      "importedAt": "2026-12-20T12:47:52.522Z"
+    },
+    {
+      "name": "U酷资源┃刺桐",
+      "api": "https://api.ukuapi88.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "刺桐线路",
+      "searchable": true,
+      "importedAt": "2026-12-20T12:47:52.522Z"
+    },
+    {
+      "name": "天涯资源┃刺桐",
+      "api": "https://tyyszyapi.com/api.php/provide/vod/",
+      "tvbox": true,
+      "from": "刺桐线路",
+      "searchable": true,
+      "importedAt": "2026-12-20T12:47:52.522Z"
     }
   ]
 }

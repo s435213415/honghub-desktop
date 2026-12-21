@@ -112,130 +112,130 @@ var PLAT_MODE = {
   project:{label:'只读项目页',hint:'第三方桌面端项目介绍，不能安装到开鸿',direct:false}
 };
 var BUILTIN_SITES = [
-{name:"哔哩哔哩",url:"https://www.bilibili.com",color:"#FB7299",tag:"B",cat:"综合视频",mobile:"https://m.bilibili.com/",mode:"wap"},
-{name:"腾讯视频",url:"https://v.qq.com",color:"#FF6A00",tag:"腾",cat:"综合视频",mobile:"https://m.v.qq.com/",mode:"wap"},
-{name:"爱奇艺",url:"https://www.iqiyi.com",color:"#00BE06",tag:"爱",cat:"综合视频",mobile:"https://m.iqiyi.com/",mode:"wap"},
-{name:"优酷",url:"https://www.youku.com",color:"#1E8FFF",tag:"优",cat:"综合视频",mobile:"https://m.youku.com/",mode:"wap"},
-{name:"芒果TV",url:"https://www.mgtv.com",color:"#FF7A2F",tag:"芒",cat:"综合视频",mobile:"https://m.mgtv.com/",mode:"wap"},
-{name:"西瓜视频",url:"https://www.ixigua.com",color:"#F04142",tag:"西",cat:"综合视频",mobile:"https://m.ixigua.com/",mode:"wap"},
-{name:"咪咕视频",url:"https://www.miguvideo.com",color:"#E60012",tag:"咪",cat:"综合视频",mobile:"https://m.miguvideo.com/",mode:"wap"},
-{name:"AcFun",url:"https://www.acfun.cn",color:"#FD4C5B",tag:"A",cat:"综合视频",mobile:"https://m.acfun.cn/",mode:"wap"},
-{name:"搜狐视频",url:"https://tv.sohu.com",color:"#FF6600",tag:"搜",cat:"综合视频",mode:"pc"},
-{name:"乐视视频",url:"https://www.le.com",color:"#D4237A",tag:"乐",cat:"综合视频",mobile:"https://m.le.com/",mode:"wap"},
-{name:"PPTV 聚力",url:"https://www.pptv.com",color:"#1E8FFF",tag:"P",cat:"综合视频",mobile:"https://m.pptv.com/",mode:"wap"},
-{name:"央视频",url:"https://www.yangshipin.cn",color:"#D2232A",tag:"央",cat:"综合视频",mode:"pc"},
-{name:"风行网",url:"https://www.fun.tv",color:"#FF5000",tag:"风",cat:"综合视频",mode:"pc"},
-{name:"好看视频",url:"https://haokan.baidu.com",color:"#2932E1",tag:"好",cat:"综合视频",mode:"pc"},
-{name:"央视网",url:"https://tv.cctv.com",color:"#B01F24",tag:"视",cat:"综合视频",mode:"pc"},
-{name:"中国蓝TV",url:"https://www.cztv.com",color:"#0057B8",tag:"蓝",cat:"广电官网",mode:"pc"},
-{name:"荔枝网",url:"https://www.jstv.com",color:"#E8442E",tag:"荔",cat:"广电官网",mode:"pc"},
-{name:"SMG上海台",url:"https://www.smg.cn",color:"#1E8FFF",tag:"上",cat:"广电官网",mode:"pc"},
-{name:"抖音",url:"https://www.douyin.com",color:"#161823",tag:"抖",cat:"短视频/社区",mode:"pc"},
-{name:"快手",url:"https://www.kuaishou.com",color:"#FF4906",tag:"快",cat:"短视频/社区",mode:"wap"},
-{name:"梨视频",url:"https://www.pearvideo.com",color:"#FF6633",tag:"梨",cat:"短视频/社区",mode:"pc"},
-{name:"腾讯微视",url:"https://weishi.qq.com",color:"#FF6A00",tag:"微",cat:"短视频/社区",mode:"wap"},
-{name:"豆瓣电影",url:"https://movie.douban.com",color:"#2E963D",tag:"豆",cat:"影视资讯/数据库",mobile:"https://m.douban.com/movie/",mode:"wap"},
-{name:"1905电影网",url:"https://www.1905.com",color:"#C8102E",tag:"19",cat:"影视资讯/数据库",mobile:"https://m.1905.com/",mode:"wap"},
-{name:"猫眼电影",url:"https://www.maoyan.com",color:"#EE4D2D",tag:"猫",cat:"影视资讯/数据库",mobile:"https://m.maoyan.com/",mode:"wap"},
-{name:"淘票票",url:"https://dianying.taobao.com",color:"#FF5000",tag:"淘",cat:"影视资讯/数据库",mobile:"https://m.taopiaopiao.com/",mode:"wap"},
-{name:"斗鱼",url:"https://www.douyu.com",color:"#FF5C00",tag:"鱼",cat:"直播平台",mobile:"https://m.douyu.com/",mode:"pc"},
-{name:"虎牙直播",url:"https://www.huya.com",color:"#FF8000",tag:"虎",cat:"直播平台",mobile:"https://m.huya.com/",mode:"wap"},
-{name:"YY直播",url:"https://www.yy.com",color:"#FF6A00",tag:"Y",cat:"直播平台",mobile:"https://m.yy.com/",mode:"wap"},
-{name:"IMDb",url:"https://www.imdb.com",color:"#F5C518",tag:"IM",cat:"海外官方",mode:"oversea"},
-{name:"烂番茄",url:"https://www.rottentomatoes.com",color:"#FA320A",tag:"RT",cat:"海外官方",mode:"oversea"},
-{name:"YouTube",url:"https://www.youtube.com",color:"#FF0000",tag:"YT",cat:"海外官方",mode:"oversea"},
-{name:"Vimeo",url:"https://vimeo.com",color:"#1AB7EA",tag:"VM",cat:"海外官方",mode:"oversea"},
-{name:"找剧AI",url:"https://zhaoju4.com/",color:"#7C5CFF",tag:"找",cat:"AI 搜剧",mode:"pc"},
-{name:"红果短剧",url:"https://hongguoduanju.com/",color:"#FF4D4F",tag:"红",cat:"短剧平台",mode:"wap"},
-{name:"hongguo-player",url:"https://git.hiwiki.org/zh-CN/repo/yangbin1322/hongguo-player",color:"#3B456B",tag:"H",cat:"第三方桌面端",mode:"project"},
-{name:"华数TV",url:"https://www.wasu.com.cn",color:"#1E8FFF",tag:"华",cat:"综合视频",mode:"pc"},
-{name:"网易视频",url:"https://v.163.com",color:"#E60012",tag:"易",cat:"综合视频",mode:"pc"},
-{name:"凤凰视频",url:"https://v.ifeng.com",color:"#F5A623",tag:"凤",cat:"综合视频",mode:"pc"},
-{name:"时光网",url:"https://www.mtime.com",color:"#2B6CB0",tag:"光",cat:"影视资讯/数据库",mode:"pc"},
-{name:"网易CC直播",url:"https://live.163.com",color:"#E60012",tag:"C",cat:"直播平台",mode:"pc"},
-{name:"龙珠直播",url:"https://www.longzhu.com",color:"#1E8FFF",tag:"珠",cat:"直播平台",mobile:"https://m.longzhu.com/",mode:"wap"},
-{name:"六间房",url:"https://www.6.cn",color:"#FF4D4F",tag:"六",cat:"直播平台",mode:"pc"},
-{name:"小红书",url:"https://www.xiaohongshu.com",color:"#FF2442",tag:"书",cat:"短视频/社区",mode:"pc"},
-{name:"齐鲁网",url:"https://www.iqilu.com",color:"#0057B8",tag:"鲁",cat:"广电官网",mode:"pc"},
-{name:"北京时间",url:"https://www.btime.com",color:"#D2232A",tag:"京",cat:"广电官网",mode:"pc"},
-{name:"四川广电",url:"https://www.sctv.com",color:"#2E963D",tag:"川",cat:"广电官网",mode:"pc"},
-{name:"河北广电",url:"https://www.hebtv.com",color:"#1E8FFF",tag:"冀",cat:"广电官网",mode:"pc"},
-{name:"黑龙江广电",url:"https://www.hljtv.com",color:"#7C5CFF",tag:"黑",cat:"广电官网",mode:"pc"},
-{name:"云南广电",url:"https://www.yntv.cn",color:"#1AB7EA",tag:"滇",cat:"广电官网",mode:"pc"},
-{name:"广西广电",url:"https://www.gxtv.cn",color:"#FF7A2F",tag:"桂",cat:"广电官网",mode:"pc"},
-{name:"内蒙古广电",url:"https://www.nmtv.cn",color:"#8B5E3C",tag:"蒙",cat:"广电官网",mode:"pc"},
-{name:"山西广电",url:"https://www.sxrtv.com",color:"#C8102E",tag:"晋",cat:"广电官网",mode:"pc"},
-{name:"河南广电",url:"https://www.hntv.tv",color:"#E8442E",tag:"豫",cat:"广电官网",mode:"pc"},
-{name:"贵州广电",url:"https://www.gzstv.com",color:"#00BE06",tag:"黔",cat:"广电官网",mode:"pc"},
-{name:"甘肃广电",url:"https://www.gstv.com.cn",color:"#B8860B",tag:"陇",cat:"广电官网",mode:"pc"},
-{name:"吉林广电",url:"https://www.jlntv.cn",color:"#2932E1",tag:"吉",cat:"广电官网",mode:"pc"},
-{name:"江西广电",url:"https://www.jxntv.cn",color:"#D4237A",tag:"赣",cat:"广电官网",mode:"pc"},
-{name:"湖北广电",url:"https://www.hbtv.com.cn",color:"#00665A",tag:"鄂",cat:"广电官网",mode:"pc"},
-{name:"天津北方网",url:"https://www.enorth.com.cn",color:"#D2232A",tag:"津",cat:"广电官网",mode:"pc"},
-{name:"南方网",url:"https://www.southcn.com",color:"#0057B8",tag:"粤",cat:"广电官网",mode:"pc"},
-{name:"安徽广电",url:"https://www.ahtv.cn",color:"#2E963D",tag:"皖",cat:"广电官网",mode:"pc"},
-{name:"重庆广电",url:"https://www.cbg.cn",color:"#FF6A00",tag:"渝",cat:"广电官网",mode:"pc"},
-{name:"南海网",url:"https://www.hinews.cn",color:"#1AB7EA",tag:"琼",cat:"广电官网",mode:"pc"},
-{name:"新疆广电",url:"https://www.xjtvs.com.cn",color:"#7C5CFF",tag:"新",cat:"广电官网",mode:"pc"},
-{name:"宁夏广电",url:"https://www.nxtv.cn",color:"#E60012",tag:"宁",cat:"广电官网",mode:"pc"},
-{name:"陕西广电",url:"http://www.snrtv.com/",color:"#C8102E",tag:"陕",cat:"广电官网",mode:"pc"},
-{name:"香港TVB",url:"https://www.tvb.com",color:"#3B456B",tag:"港",cat:"广电官网",mode:"pc"},
-{name:"VEVO",url:"https://www.vevo.com",color:"#FF0000",tag:"VE",cat:"海外官方",mode:"oversea"},
-{name:"腾讯动漫",url:"https://ac.qq.com",color:"#FF6A00",tag:"腾",cat:"动漫漫画",mode:"pc"},
-{name:"B站漫画",url:"https://manga.bilibili.com",color:"#FB7299",tag:"漫",cat:"动漫漫画",mode:"pc"},
-{name:"快看漫画",url:"https://www.kuaikanmanhua.com",color:"#FF5C8A",tag:"快",cat:"动漫漫画",mode:"pc"},
-{name:"直播吧",url:"https://www.zhibo8.com",color:"#1E8FFF",tag:"直",cat:"体育视频",mode:"pc"},
-{name:"懂球帝",url:"https://www.dongqiudi.com",color:"#00BE06",tag:"懂",cat:"体育视频",mode:"pc"},
-{name:"虎扑",url:"https://www.hupu.com",color:"#FF8000",tag:"扑",cat:"体育视频",mode:"pc"},
-{name:"腾讯体育",url:"https://sports.qq.com",color:"#FF6A00",tag:"体",cat:"体育视频",mode:"pc"},
-{name:"央视体育",url:"https://sports.cctv.com",color:"#B01F24",tag:"视",cat:"体育视频",mode:"pc"},
-{name:"微博",url:"https://weibo.com",color:"#E6162D",tag:"微",cat:"短视频/社区",mode:"pc"},
-{name:"皮皮虾",url:"https://www.pipix.com",color:"#FF6633",tag:"皮",cat:"短视频/社区",mode:"pc"},
-{name:"福建海博TV",url:"https://www.fjtv.net",color:"#0057B8",tag:"闽",cat:"广电官网",mode:"pc"},
-{name:"青海长云网",url:"https://www.qhbtv.com.cn",color:"#2E963D",tag:"青",cat:"广电官网",mode:"pc"},
-{name:"西藏之声",url:"http://www.vtibet.com",color:"#7C5CFF",tag:"藏",cat:"广电官网",mode:"pc"},
-{name:"百视通BesTV",url:"https://www.bestv.com.cn",color:"#1E8FFF",tag:"百",cat:"综合视频",mode:"pc"},
-{name:"网易云音乐",url:"https://music.163.com",color:"#C20C0C",tag:"云",cat:"音乐",mode:"pc"},
-{name:"QQ音乐",url:"https://y.qq.com",color:"#31C27C",tag:"Q",cat:"音乐",mode:"pc"},
-{name:"酷狗音乐",url:"https://www.kugou.com",color:"#2C9CF0",tag:"狗",cat:"音乐",mode:"pc"},
-{name:"酷我音乐",url:"https://www.kuwo.cn",color:"#FFB800",tag:"酷",cat:"音乐",mode:"pc"},
-{name:"咪咕音乐",url:"https://music.migu.cn",color:"#E60012",tag:"咪",cat:"音乐",mode:"pc"},
-{name:"全民K歌",url:"https://kg.qq.com",color:"#FF4D4F",tag:"唱",cat:"音乐",mode:"pc"},
-{name:"汽水音乐",url:"https://music.douyin.com",color:"#FE2C55",tag:"汽",cat:"音乐",mode:"pc"},
-{name:"Apple Music",url:"https://music.apple.com/cn",color:"#FA2D48",tag:"A",cat:"音乐",mode:"pc"},
-{name:"千千音乐",url:"https://music.taihe.com",color:"#1E90FF",tag:"千",cat:"音乐",mode:"pc"},
-{name:"荔枝FM",url:"https://www.lizhi.fm",color:"#FF4D4F",tag:"荔",cat:"有声/播客",mode:"pc"},
-{name:"Spotify",url:"https://open.spotify.com",color:"#1DB954",tag:"S",cat:"音乐（海外）",mode:"oversea"},
-{name:"YouTube Music",url:"https://music.youtube.com",color:"#FF0000",tag:"YM",cat:"音乐（海外）",mode:"oversea"},
-{name:"SoundCloud",url:"https://soundcloud.com",color:"#FF5500",tag:"SC",cat:"音乐（海外）",mode:"oversea"},
-{name:"澎湃新闻",url:"https://www.thepaper.cn",color:"#1A1A1A",tag:"澎",cat:"资讯/门户",mode:"pc"},
-{name:"观察者网",url:"https://www.guancha.cn",color:"#C8102E",tag:"观",cat:"资讯/门户",mode:"pc"},
-{name:"36氪",url:"https://36kr.com",color:"#121212",tag:"36",cat:"资讯/门户",mode:"pc"},
-{name:"人民网视频",url:"https://tv.people.com.cn",color:"#D2232A",tag:"人",cat:"资讯/门户",mode:"pc"},
-{name:"新华网",url:"https://www.news.cn",color:"#E60012",tag:"新",cat:"资讯/门户",mode:"pc"},
-{name:"中新网",url:"https://www.chinanews.com",color:"#0057B8",tag:"中",cat:"资讯/门户",mode:"pc"},
-{name:"新浪体育",url:"https://sports.sina.com.cn",color:"#FF8200",tag:"浪",cat:"资讯/门户",mode:"pc"},
-{name:"搜狐体育",url:"https://sports.sohu.com",color:"#FF6600",tag:"狐",cat:"资讯/门户",mode:"pc"},
-{name:"懂车帝",url:"https://www.dongchedi.com",color:"#0066FF",tag:"车",cat:"汽车",mode:"pc"},
-{name:"汽车之家",url:"https://www.autohome.com.cn",color:"#F47B2A",tag:"家",cat:"汽车",mode:"pc"},
-{name:"游民星空",url:"https://www.gamersky.com",color:"#2E963D",tag:"游",cat:"游戏",mode:"pc"},
-{name:"17173",url:"https://www.17173.com",color:"#E8442E",tag:"17",cat:"游戏",mode:"pc"},
-{name:"4399",url:"https://www.4399.com",color:"#FF6600",tag:"43",cat:"游戏",mode:"pc"},
-{name:"下厨房",url:"https://www.xiachufang.com",color:"#E23B3B",tag:"厨",cat:"生活/图文",mode:"pc"},
-{name:"图虫",url:"https://tuchong.com",color:"#2932E1",tag:"图",cat:"生活/图文",mode:"pc"},
-{name:"站酷",url:"https://www.zcool.com.cn",color:"#0099FF",tag:"站",cat:"生活/图文",mode:"pc"},
-{name:"知乎",url:"https://www.zhihu.com",color:"#0066FF",tag:"知",cat:"生活/图文",mode:"pc"},
-{name:"大众点评",url:"https://www.dianping.com",color:"#FF6633",tag:"评",cat:"生活/图文",mode:"pc"},
-{name:"网易公开课",url:"https://open.163.com",color:"#E60012",tag:"课",cat:"教育",mode:"pc"},
-{name:"腾讯课堂",url:"https://ke.qq.com",color:"#FF6A00",tag:"堂",cat:"教育",mode:"pc"},
-{name:"喜马拉雅",url:"https://www.ximalaya.com",color:"#FF8200",tag:"喜",cat:"有声/播客",mode:"pc"},
-{name:"小宇宙播客",url:"https://www.xiaoyuzhoufm.com",color:"#5B8DEF",tag:"宙",cat:"有声/播客",mode:"pc"},
-{name:"蜻蜓FM",url:"https://www.qingting.fm",color:"#2E7D32",tag:"蜻",cat:"有声/播客",mode:"pc"},
-{name:"花椒直播",url:"https://www.huajiao.com",color:"#FF5C00",tag:"椒",cat:"直播平台",mode:"pc"},
-{name:"映客直播",url:"https://www.inke.cn",color:"#FF2442",tag:"映",cat:"直播平台",mode:"pc"},
-{name:"酷狗直播",url:"https://fanxing.kugou.com",color:"#2C9CF0",tag:"星",cat:"直播平台",mode:"pc"},
-{name:"淘宝直播",url:"https://live.taobao.com",color:"#FF5000",tag:"淘",cat:"电商直播",mode:"pc"},
-{name:"京东直播",url:"https://zhibo.jd.com",color:"#E1251B",tag:"京",cat:"电商直播",mode:"pc"}
+  {name:"哔哩哔哩",url:"https://www.bilibili.com",color:"#FB7299",tag:"B",cat:"综合视频",mode:"wap",mobile:"https://m.bilibili.com/"},
+  {name:"腾讯视频",url:"https://v.qq.com",color:"#FF6A00",tag:"腾",cat:"综合视频",mode:"wap",mobile:"https://m.v.qq.com/"},
+  {name:"爱奇艺",url:"https://www.iqiyi.com",color:"#00BE06",tag:"爱",cat:"综合视频",mode:"wap",mobile:"https://m.iqiyi.com/"},
+  {name:"优酷",url:"https://www.youku.com",color:"#1E8FFF",tag:"优",cat:"综合视频",mode:"wap",mobile:"https://m.youku.com/"},
+  {name:"芒果TV",url:"https://www.mgtv.com",color:"#FF7A2F",tag:"芒",cat:"综合视频",mode:"wap",mobile:"https://m.mgtv.com/"},
+  {name:"西瓜视频",url:"https://www.ixigua.com",color:"#F04142",tag:"西",cat:"综合视频",mode:"wap",mobile:"https://m.ixigua.com/"},
+  {name:"咪咕视频",url:"https://www.miguvideo.com",color:"#E60012",tag:"咪",cat:"综合视频",mode:"wap",mobile:"https://m.miguvideo.com/"},
+  {name:"AcFun",url:"https://www.acfun.cn",color:"#FD4C5B",tag:"A",cat:"综合视频",mode:"wap",mobile:"https://m.acfun.cn/"},
+  {name:"搜狐视频",url:"https://tv.sohu.com",color:"#FF6600",tag:"搜",cat:"综合视频",mode:"pc"},
+  {name:"乐视视频",url:"https://www.le.com",color:"#D4237A",tag:"乐",cat:"综合视频",mode:"wap",mobile:"https://m.le.com/"},
+  {name:"PPTV 聚力",url:"https://www.pptv.com",color:"#1E8FFF",tag:"P",cat:"综合视频",mode:"wap",mobile:"https://m.pptv.com/"},
+  {name:"央视频",url:"https://www.yangshipin.cn",color:"#D2232A",tag:"央",cat:"综合视频",mode:"pc"},
+  {name:"风行网",url:"https://www.fun.tv",color:"#FF5000",tag:"风",cat:"综合视频",mode:"pc"},
+  {name:"好看视频",url:"https://haokan.baidu.com",color:"#2932E1",tag:"好",cat:"综合视频",mode:"pc"},
+  {name:"央视网",url:"https://tv.cctv.com",color:"#B01F24",tag:"视",cat:"综合视频",mode:"pc"},
+  {name:"中国蓝TV",url:"https://www.cztv.com",color:"#0057B8",tag:"蓝",cat:"广电官网",mode:"pc"},
+  {name:"荔枝网",url:"https://www.jstv.com",color:"#E8442E",tag:"荔",cat:"广电官网",mode:"pc"},
+  {name:"SMG上海台",url:"https://www.smg.cn",color:"#1E8FFF",tag:"上",cat:"广电官网",mode:"pc"},
+  {name:"抖音",url:"https://www.douyin.com",color:"#161823",tag:"抖",cat:"短视频/社区",mode:"pc"},
+  {name:"快手",url:"https://www.kuaishou.com",color:"#FF4906",tag:"快",cat:"短视频/社区",mode:"wap"},
+  {name:"梨视频",url:"https://www.pearvideo.com",color:"#FF6633",tag:"梨",cat:"短视频/社区",mode:"pc"},
+  {name:"腾讯微视",url:"https://weishi.qq.com",color:"#FF6A00",tag:"微",cat:"短视频/社区",mode:"wap"},
+  {name:"豆瓣电影",url:"https://movie.douban.com",color:"#2E963D",tag:"豆",cat:"影视资讯/数据库",mode:"wap",mobile:"https://m.douban.com/movie/"},
+  {name:"1905电影网",url:"https://www.1905.com",color:"#C8102E",tag:"19",cat:"影视资讯/数据库",mode:"wap",mobile:"https://m.1905.com/"},
+  {name:"猫眼电影",url:"https://www.maoyan.com",color:"#EE4D2D",tag:"猫",cat:"影视资讯/数据库",mode:"wap",mobile:"https://m.maoyan.com/"},
+  {name:"淘票票",url:"https://dianying.taobao.com",color:"#FF5000",tag:"淘",cat:"影视资讯/数据库",mode:"wap",mobile:"https://m.taopiaopiao.com/"},
+  {name:"斗鱼",url:"https://www.douyu.com",color:"#FF5C00",tag:"鱼",cat:"直播平台",mode:"pc",mobile:"https://m.douyu.com/"},
+  {name:"虎牙直播",url:"https://www.huya.com",color:"#FF8000",tag:"虎",cat:"直播平台",mode:"wap",mobile:"https://m.huya.com/"},
+  {name:"YY直播",url:"https://www.yy.com",color:"#FF6A00",tag:"Y",cat:"直播平台",mode:"wap",mobile:"https://m.yy.com/"},
+  {name:"IMDb",url:"https://www.imdb.com",color:"#F5C518",tag:"IM",cat:"海外官方",mode:"oversea"},
+  {name:"烂番茄",url:"https://www.rottentomatoes.com",color:"#FA320A",tag:"RT",cat:"海外官方",mode:"oversea"},
+  {name:"YouTube",url:"https://www.youtube.com",color:"#FF0000",tag:"YT",cat:"海外官方",mode:"oversea"},
+  {name:"Vimeo",url:"https://vimeo.com",color:"#1AB7EA",tag:"VM",cat:"海外官方",mode:"oversea"},
+  {name:"找剧AI",url:"https://zhaoju4.com/",color:"#7C5CFF",tag:"找",cat:"AI 搜剧",mode:"pc"},
+  {name:"红果短剧",url:"https://hongguoduanju.com/",color:"#FF4D4F",tag:"红",cat:"短剧平台",mode:"wap"},
+  {name:"hongguo-player",url:"https://git.hiwiki.org/zh-CN/repo/yangbin1322/hongguo-player",color:"#3B456B",tag:"H",cat:"第三方桌面端",mode:"project"},
+  {name:"华数TV",url:"https://www.wasu.com.cn",color:"#1E8FFF",tag:"华",cat:"综合视频",mode:"pc"},
+  {name:"网易视频",url:"https://v.163.com",color:"#E60012",tag:"易",cat:"综合视频",mode:"pc"},
+  {name:"凤凰视频",url:"https://v.ifeng.com",color:"#F5A623",tag:"凤",cat:"综合视频",mode:"pc"},
+  {name:"时光网",url:"https://www.mtime.com",color:"#2B6CB0",tag:"光",cat:"影视资讯/数据库",mode:"pc"},
+  {name:"网易CC直播",url:"https://live.163.com",color:"#E60012",tag:"C",cat:"直播平台",mode:"pc"},
+  {name:"龙珠直播",url:"https://www.longzhu.com",color:"#1E8FFF",tag:"珠",cat:"直播平台",mode:"wap",mobile:"https://m.longzhu.com/"},
+  {name:"六间房",url:"https://www.6.cn",color:"#FF4D4F",tag:"六",cat:"直播平台",mode:"pc"},
+  {name:"小红书",url:"https://www.xiaohongshu.com",color:"#FF2442",tag:"书",cat:"短视频/社区",mode:"pc"},
+  {name:"齐鲁网",url:"https://www.iqilu.com",color:"#0057B8",tag:"鲁",cat:"广电官网",mode:"pc"},
+  {name:"北京时间",url:"https://www.btime.com",color:"#D2232A",tag:"京",cat:"广电官网",mode:"pc"},
+  {name:"四川广电",url:"https://www.sctv.com",color:"#2E963D",tag:"川",cat:"广电官网",mode:"pc"},
+  {name:"河北广电",url:"https://www.hebtv.com",color:"#1E8FFF",tag:"冀",cat:"广电官网",mode:"pc"},
+  {name:"黑龙江广电",url:"https://www.hljtv.com",color:"#7C5CFF",tag:"黑",cat:"广电官网",mode:"pc"},
+  {name:"云南广电",url:"https://www.yntv.cn",color:"#1AB7EA",tag:"滇",cat:"广电官网",mode:"pc"},
+  {name:"广西广电",url:"https://www.gxtv.cn",color:"#FF7A2F",tag:"桂",cat:"广电官网",mode:"pc"},
+  {name:"内蒙古广电",url:"https://www.nmtv.cn",color:"#8B5E3C",tag:"蒙",cat:"广电官网",mode:"pc"},
+  {name:"山西广电",url:"https://www.sxrtv.com",color:"#C8102E",tag:"晋",cat:"广电官网",mode:"pc"},
+  {name:"河南广电",url:"https://www.hntv.tv",color:"#E8442E",tag:"豫",cat:"广电官网",mode:"pc"},
+  {name:"贵州广电",url:"https://www.gzstv.com",color:"#00BE06",tag:"黔",cat:"广电官网",mode:"pc"},
+  {name:"甘肃广电",url:"https://www.gstv.com.cn",color:"#B8860B",tag:"陇",cat:"广电官网",mode:"pc"},
+  {name:"吉林广电",url:"https://www.jlntv.cn",color:"#2932E1",tag:"吉",cat:"广电官网",mode:"pc"},
+  {name:"江西广电",url:"https://www.jxntv.cn",color:"#D4237A",tag:"赣",cat:"广电官网",mode:"pc"},
+  {name:"湖北广电",url:"https://www.hbtv.com.cn",color:"#00665A",tag:"鄂",cat:"广电官网",mode:"pc"},
+  {name:"天津北方网",url:"https://www.enorth.com.cn",color:"#D2232A",tag:"津",cat:"广电官网",mode:"pc"},
+  {name:"南方网",url:"https://www.southcn.com",color:"#0057B8",tag:"粤",cat:"广电官网",mode:"pc"},
+  {name:"安徽广电",url:"https://www.ahtv.cn",color:"#2E963D",tag:"皖",cat:"广电官网",mode:"pc"},
+  {name:"重庆广电",url:"https://www.cbg.cn",color:"#FF6A00",tag:"渝",cat:"广电官网",mode:"pc"},
+  {name:"南海网",url:"https://www.hinews.cn",color:"#1AB7EA",tag:"琼",cat:"广电官网",mode:"pc"},
+  {name:"新疆广电",url:"https://www.xjtvs.com.cn",color:"#7C5CFF",tag:"新",cat:"广电官网",mode:"pc"},
+  {name:"宁夏广电",url:"https://www.nxtv.cn",color:"#E60012",tag:"宁",cat:"广电官网",mode:"pc"},
+  {name:"陕西广电",url:"http://www.snrtv.com/",color:"#C8102E",tag:"陕",cat:"广电官网",mode:"pc"},
+  {name:"香港TVB",url:"https://www.tvb.com",color:"#3B456B",tag:"港",cat:"广电官网",mode:"pc"},
+  {name:"VEVO",url:"https://www.vevo.com",color:"#FF0000",tag:"VE",cat:"海外官方",mode:"oversea"},
+  {name:"腾讯动漫",url:"https://ac.qq.com",color:"#FF6A00",tag:"腾",cat:"动漫漫画",mode:"pc"},
+  {name:"B站漫画",url:"https://manga.bilibili.com",color:"#FB7299",tag:"漫",cat:"动漫漫画",mode:"pc"},
+  {name:"快看漫画",url:"https://www.kuaikanmanhua.com",color:"#FF5C8A",tag:"快",cat:"动漫漫画",mode:"pc"},
+  {name:"直播吧",url:"https://www.zhibo8.com",color:"#1E8FFF",tag:"直",cat:"体育视频",mode:"pc"},
+  {name:"懂球帝",url:"https://www.dongqiudi.com",color:"#00BE06",tag:"懂",cat:"体育视频",mode:"pc"},
+  {name:"虎扑",url:"https://www.hupu.com",color:"#FF8000",tag:"扑",cat:"体育视频",mode:"pc"},
+  {name:"腾讯体育",url:"https://sports.qq.com",color:"#FF6A00",tag:"体",cat:"体育视频",mode:"pc"},
+  {name:"央视体育",url:"https://sports.cctv.com",color:"#B01F24",tag:"视",cat:"体育视频",mode:"pc"},
+  {name:"微博",url:"https://weibo.com",color:"#E6162D",tag:"微",cat:"短视频/社区",mode:"pc"},
+  {name:"皮皮虾",url:"https://www.pipix.com",color:"#FF6633",tag:"皮",cat:"短视频/社区",mode:"pc"},
+  {name:"福建海博TV",url:"https://www.fjtv.net",color:"#0057B8",tag:"闽",cat:"广电官网",mode:"pc"},
+  {name:"青海长云网",url:"https://www.qhbtv.com.cn",color:"#2E963D",tag:"青",cat:"广电官网",mode:"pc"},
+  {name:"西藏之声",url:"http://www.vtibet.com",color:"#7C5CFF",tag:"藏",cat:"广电官网",mode:"pc"},
+  {name:"百视通BesTV",url:"https://www.bestv.com.cn",color:"#1E8FFF",tag:"百",cat:"综合视频",mode:"pc"},
+  {name:"网易云音乐",url:"https://music.163.com",color:"#C20C0C",tag:"云",cat:"音乐",mode:"pc"},
+  {name:"QQ音乐",url:"https://y.qq.com",color:"#31C27C",tag:"Q",cat:"音乐",mode:"pc"},
+  {name:"酷狗音乐",url:"https://www.kugou.com",color:"#2C9CF0",tag:"狗",cat:"音乐",mode:"pc"},
+  {name:"酷我音乐",url:"https://www.kuwo.cn",color:"#FFB800",tag:"酷",cat:"音乐",mode:"pc"},
+  {name:"咪咕音乐",url:"https://music.migu.cn",color:"#E60012",tag:"咪",cat:"音乐",mode:"pc"},
+  {name:"全民K歌",url:"https://kg.qq.com",color:"#FF4D4F",tag:"唱",cat:"音乐",mode:"pc"},
+  {name:"汽水音乐",url:"https://music.douyin.com",color:"#FE2C55",tag:"汽",cat:"音乐",mode:"pc"},
+  {name:"Apple Music",url:"https://music.apple.com/cn",color:"#FA2D48",tag:"A",cat:"音乐",mode:"pc"},
+  {name:"千千音乐",url:"https://music.taihe.com",color:"#1E90FF",tag:"千",cat:"音乐",mode:"pc"},
+  {name:"荔枝FM",url:"https://www.lizhi.fm",color:"#FF4D4F",tag:"荔",cat:"有声/播客",mode:"pc"},
+  {name:"Spotify",url:"https://open.spotify.com",color:"#1DB954",tag:"S",cat:"音乐（海外）",mode:"oversea"},
+  {name:"YouTube Music",url:"https://music.youtube.com",color:"#FF0000",tag:"YM",cat:"音乐（海外）",mode:"oversea"},
+  {name:"SoundCloud",url:"https://soundcloud.com",color:"#FF5500",tag:"SC",cat:"音乐（海外）",mode:"oversea"},
+  {name:"澎湃新闻",url:"https://www.thepaper.cn",color:"#1A1A1A",tag:"澎",cat:"资讯/门户",mode:"pc"},
+  {name:"观察者网",url:"https://www.guancha.cn",color:"#C8102E",tag:"观",cat:"资讯/门户",mode:"pc"},
+  {name:"36氪",url:"https://36kr.com",color:"#121212",tag:"36",cat:"资讯/门户",mode:"pc"},
+  {name:"人民网视频",url:"https://tv.people.com.cn",color:"#D2232A",tag:"人",cat:"资讯/门户",mode:"pc"},
+  {name:"新华网",url:"https://www.news.cn",color:"#E60012",tag:"新",cat:"资讯/门户",mode:"pc"},
+  {name:"中新网",url:"https://www.chinanews.com",color:"#0057B8",tag:"中",cat:"资讯/门户",mode:"pc"},
+  {name:"新浪体育",url:"https://sports.sina.com.cn",color:"#FF8200",tag:"浪",cat:"资讯/门户",mode:"pc"},
+  {name:"搜狐体育",url:"https://sports.sohu.com",color:"#FF6600",tag:"狐",cat:"资讯/门户",mode:"pc"},
+  {name:"懂车帝",url:"https://www.dongchedi.com",color:"#0066FF",tag:"车",cat:"汽车",mode:"pc"},
+  {name:"汽车之家",url:"https://www.autohome.com.cn",color:"#F47B2A",tag:"家",cat:"汽车",mode:"pc"},
+  {name:"游民星空",url:"https://www.gamersky.com",color:"#2E963D",tag:"游",cat:"游戏",mode:"pc"},
+  {name:"17173",url:"https://www.17173.com",color:"#E8442E",tag:"17",cat:"游戏",mode:"pc"},
+  {name:"4399",url:"https://www.4399.com",color:"#FF6600",tag:"43",cat:"游戏",mode:"pc"},
+  {name:"下厨房",url:"https://www.xiachufang.com",color:"#E23B3B",tag:"厨",cat:"生活/图文",mode:"pc"},
+  {name:"图虫",url:"https://tuchong.com",color:"#2932E1",tag:"图",cat:"生活/图文",mode:"pc"},
+  {name:"站酷",url:"https://www.zcool.com.cn",color:"#0099FF",tag:"站",cat:"生活/图文",mode:"pc"},
+  {name:"知乎",url:"https://www.zhihu.com",color:"#0066FF",tag:"知",cat:"生活/图文",mode:"pc"},
+  {name:"大众点评",url:"https://www.dianping.com",color:"#FF6633",tag:"评",cat:"生活/图文",mode:"pc"},
+  {name:"网易公开课",url:"https://open.163.com",color:"#E60012",tag:"课",cat:"教育",mode:"pc"},
+  {name:"腾讯课堂",url:"https://ke.qq.com",color:"#FF6A00",tag:"堂",cat:"教育",mode:"pc"},
+  {name:"喜马拉雅",url:"https://www.ximalaya.com",color:"#FF8200",tag:"喜",cat:"有声/播客",mode:"pc"},
+  {name:"小宇宙播客",url:"https://www.xiaoyuzhoufm.com",color:"#5B8DEF",tag:"宙",cat:"有声/播客",mode:"pc"},
+  {name:"蜻蜓FM",url:"https://www.qingting.fm",color:"#2E7D32",tag:"蜻",cat:"有声/播客",mode:"pc"},
+  {name:"花椒直播",url:"https://www.huajiao.com",color:"#FF5C00",tag:"椒",cat:"直播平台",mode:"pc"},
+  {name:"映客直播",url:"https://www.inke.cn",color:"#FF2442",tag:"映",cat:"直播平台",mode:"pc"},
+  {name:"酷狗直播",url:"https://fanxing.kugou.com",color:"#2C9CF0",tag:"星",cat:"直播平台",mode:"pc"},
+  {name:"淘宝直播",url:"https://live.taobao.com",color:"#FF5000",tag:"淘",cat:"电商直播",mode:"pc"},
+  {name:"京东直播",url:"https://zhibo.jd.com",color:"#E1251B",tag:"京",cat:"电商直播",mode:"pc"}
 ];
 /* 平台 × 影视资源分类：与站内 RES_CATEGORIES / MOVIES 的分类口径保持一致 */
 var PLATFORM_CATS = [
@@ -700,8 +700,8 @@ function issueFileName(ext){
    默认端点由发版流水线写入 ISSUE_REMOTE_DEFAULT；用户可在问题中心改成自己的接口。
    只上报脱敏摘要 + 匿名设备 ID，本地完整记录始终保留，可随时暂停。 */
 var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
-var ISSUE_REMOTE_DEFAULT = (function(){ try { var h = localStorage.getItem('khHub') || ''; if(/trycloudflare\.com/i.test(h)) h = ''; if(!h) h = ''; return h ? (h.replace(/\/+$/,'') + '/api/report') : ''; } catch(e){ return ''; } })();
-window.KH_HARMONY = true;
+var ISSUE_REMOTE_DEFAULT = '/api/report';
+window.KH_DESKTOP = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
 /* 1.7.160：上报地址可用性判断。trycloudflare 是临时隧道，cloudflared 一重启就换域名，
    写进客户端等于永久失效。
@@ -2331,6 +2331,7 @@ var LIVE_STATUS = {"v017":false,"v035":false,"v041":false,"v043":false,"cn001":t
 /* 1.7.176d：内置直播源全部收敛为「官方域名/编号核对过身份且实测可播」的频道；
    旧内置表里 CCTV-4 测试卡、广东卫视抖音视频、五星体育=土耳其 aspor、MTV 中文=旁遮普台等串台源全部清除。 */
 var LIVE_CHANNELS = [
+ {id:"v1099",no:99,name:"山西卫视",group:"卫视频道",logo:"山",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://119.39.9.8:9901/tsfile/live/0118_1.m3u8"}]},
   {id:"v001",no:1,name:"CCTV-1 综合",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-1-HQ/G_CCTV-1-HQ.m3u8"}],},
   {id:"v002",no:2,name:"CCTV-2 财经",group:"央视频道",logo:"财",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-2-HQ/G_CCTV-2-HQ.m3u8"}],},
   {id:"v003",no:3,name:"CCTV-3 综艺",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-3-HQ/G_CCTV-3-HQ.m3u8"}],},
@@ -2349,16 +2350,16 @@ var LIVE_CHANNELS = [
   {id:"v016",no:16,name:"CCTV-15 音乐",group:"央视频道",logo:"音",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-15-HQ/G_CCTV-15-HQ.m3u8"}],},
   {id:"v017",no:17,name:"CCTV-16 奥林匹克",group:"央视频道",logo:"奥",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://hlslive1-txy-w4.live.cntv.cn/live/hls_cdrm/enc1/av1/cctv16/main.m3u8?b=200-2100"}]},
   {id:"v018",no:18,name:"CCTV-17 农业农村",group:"央视频道",logo:"农",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-17-HQ/G_CCTV-17-HQ.m3u8"}],},
-  {id:"v019",no:19,name:"湖南卫视",group:"卫视频道",logo:"湖",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8"}]},
+  {id:"v019",no:19,name:"湖南卫视",group:"卫视频道",logo:"湖",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8"}]},
   {id:"v020",no:20,name:"东方卫视",group:"卫视频道",logo:"东",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://bp-resource-dfl.bestv.cn/148/3/video.m3u8"},{label:"备用线路 1",url:"http://bp-resource-dfl.bestv.cn/155/3/video.m3u8"}]},
   {id:"v021",no:21,name:"浙江卫视",group:"卫视频道",logo:"浙",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"}]},
   {id:"v022",no:22,name:"黑龙江卫视",group:"卫视频道",logo:"黑",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://idclive.hljtv.com:4430/live/hljws_own.m3u8"}]},
   {id:"v023",no:23,name:"河北卫视",group:"卫视频道",logo:"河",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://event.pull.hebtv.com/live/live101.m3u8"}]},
   {id:"v024",no:24,name:"吉林卫视",group:"卫视频道",logo:"吉",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://221.7.175.154:8445/tsfile/live/1014_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
   {id:"v025",no:25,name:"内蒙古卫视",group:"卫视频道",logo:"内",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://play1-qk.nmtv.cn/live/1769652018126032.m3u8"}]},
-  {id:"v026",no:26,name:"甘肃卫视",group:"卫视频道",logo:"甘",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://218.13.170.98:9901/tsfile/live/0141_1.m3u8"}]},
+  {id:"v026",no:26,name:"甘肃卫视",group:"卫视频道",logo:"甘",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8"}]},
   {id:"v027",no:27,name:"广西卫视",group:"卫视频道",logo:"广",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://hlscdn.liangtv.cn/live/0c4ef3a44b934cacb8b47121dfada66c/d7e04258157b480dae53883cc6f8123b.m3u8"}]},
-  {id:"v028",no:28,name:"江西卫视",group:"卫视频道",logo:"江",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://112.27.5.218:9901/tsfile/live/faacts/0138_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
+  {id:"v028",no:28,name:"江西卫视",group:"卫视频道",logo:"江",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8"}]},
   {id:"v029",no:29,name:"西藏卫视",group:"卫视频道",logo:"西",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8"}]},
   {id:"v030",no:30,name:"海南卫视",group:"卫视频道",logo:"海",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://livelyws1.chinamcache.com/lyws/newlive_zb03.m3u8?auth_key=1767148001-0-0-0650c6542c331540df214a79a09a2356"}]},
   {id:"v033",no:31,name:"赤峰综合新闻",group:"新闻资讯",logo:"赤",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://play1-qk.nmtv.cn/live/1735546697341033.m3u8"}]},
@@ -2484,6 +2485,24 @@ function khClbugFind(map, key) {
   }
   return null;
 }
+function khCleanLiveUrl(u) {
+  var t = String(u || '').trim();
+  if (!t) return '';
+  var h = t.indexOf('#http');
+  if (h >= 0) t = (h === 0) ? t.slice(1) : (t.slice(0, h).indexOf('.m3u8') >= 0 ? t.slice(0, h) : t.slice(h + 1));
+  var d = t.indexOf('$');
+  if (d > 0) t = t.slice(0, d);
+  if (t.indexOf('//') === 0) t = 'https:' + t;
+  if (!/^https?:\/\//i.test(t)) return '';
+  if (!/\.m3u8(\?|$)/i.test(t) && !/\.mp4(\?|$)/i.test(t)) return '';
+  return t;
+}
+function khLiveCctvNum(s) { var m = String(s || '').match(/CCTV[-_ ]?(\d{1,2})/i); return m ? m[1] : ''; }
+function khLiveUrlMatches(name, url) {
+  var want = khLiveCctvNum(name); if (!want) return true;
+  var got = khLiveCctvNum(String(url || '').replace(/cctv[_-]?(\d{1,2})/ig, 'cctv-$1'));
+  return !got || got === want;
+}
 function khClbugMerge(list) {
   var i, n = 0;
   for (i = LIVE_CHANNELS.length - 1; i >= 0; i--) {
@@ -2499,17 +2518,26 @@ function khClbugMerge(list) {
   for (var j = 0; j < list.length; j++) {
     var c = list[j];
     if (!c || !Array.isArray(c.urls) || !c.urls.length) continue;
+    if (/Mozilla|AppleWebKit|Gecko|Chrome\/\d|like Gecko/i.test(String(c.name || ''))) continue;
+    var cu = [];
+    for (var cq = 0; cq < c.urls.length; cq++) {
+      var cu1 = khCleanLiveUrl(c.urls[cq]);
+      if (cu1 && !khLiveUrlMatches(c.name, cu1)) continue;
+      if (cu1 && cu.indexOf(cu1) < 0) cu.push(cu1);
+    }
+    if (!cu.length) continue;
     var hit = khClbugFind(map, khClbugKey(c.name));
     if (hit) {
       hit.sources = hit.sources || [];
       /* 1.7.176b：内置源是写死的旧地址，多数已死/极慢；中枢探活后的源必须排在前面试播，
          旧逻辑追加在后面，客户端会先在死源上逐个等超时，表现就是「所有直播都打不开」。 */
       var lead = [];
-      for (var u = 0; u < c.urls.length && lead.length < 5; u++) {
+      for (var u = 0; u < cu.length && lead.length < 5; u++) {
+        if (!khLiveUrlMatches(hit.name, cu[u])) continue;
         var dup0 = false;
-        for (var s0 = 0; s0 < hit.sources.length; s0++) if (hit.sources[s0].url === c.urls[u]) { dup0 = true; break; }
-        for (var l0 = 0; l0 < lead.length; l0++) if (lead[l0].url === c.urls[u]) { dup0 = true; break; }
-        if (!dup0) lead.push({ label: '实时源 ' + (lead.length + 1), url: c.urls[u], live: 1 });
+        for (var s0 = 0; s0 < hit.sources.length; s0++) if (hit.sources[s0].url === cu[u]) { dup0 = true; break; }
+        for (var l0 = 0; l0 < lead.length; l0++) if (lead[l0].url === cu[u]) { dup0 = true; break; }
+        if (!dup0) lead.push({ label: '实时源 ' + (lead.length + 1), url: cu[u], live: 1, third: 1 });
       }
       /* 1.7.176d：内置表已逐台核对过身份的频道（id 以 v 开头），保留官方源排第一；
          第三方清单只做兜底追加，避免旧清单的串台地址盖掉正确官方源。 */
@@ -2523,7 +2551,7 @@ function khClbugMerge(list) {
       name: String(c.name).slice(0, 24), group: grp,
       logo: String(c.name).slice(0, 1), color: '#B45309',
       epg: 'CLBUG', net: true, clbug: 1,
-      sources: c.urls.slice(0, 3).map(function (x, k) { return { label: 'CLBUG 源' + (k + 1), url: x }; })
+      sources: cu.slice(0, 3).map(function (x, k) { return { label: 'CLBUG 源' + (k + 1), url: x, third: 1 }; })
     });
     map[khClbugKey(c.name)] = LIVE_CHANNELS[LIVE_CHANNELS.length - 1];
     n++;
@@ -2750,6 +2778,7 @@ function rankSources(ch){
     var r = h[srcs[i].url] || {};
     var banned = r.ban && (now - r.ban) < 1800000;
     var sc = banned ? -1000 : (r.ok || 0) * 10 - (r.fail || 0) * 3;
+    if (srcs[i].third) sc -= 200;  /* 第三方聚合源只做兜底，不能压过内置官方源，避免串台/4:2:2 */
     if(iqFresh && srcs[i].url === iqFresh) sc += 500;
     /* 中枢刚测过的结果参与排序：能播 +8，播不了 -60（不足以压过"本地多次成功"，
        但足以把冷启动时的死链排到最后，避免从 0 路开始一条条试）。 */
@@ -3772,6 +3801,8 @@ function startLiveIndex(ch){
 }
 function openLiveChannel(ch, startIndex){
   if(!ch) return;
+  /* 换台先作废上一台尚未返回的竞速/取源回调，避免旧频道回调把新频道顶掉（快速换台串台）。 */
+  var seq = (state.__liveSeq = (state.__liveSeq || 0) + 1);
   state.liveList = filteredLive();
   var idx = -1;
   for(var i=0;i<state.liveList.length;i++){ if(state.liveList[i].id === ch.id){ idx = i; break; } }
@@ -3779,7 +3810,6 @@ function openLiveChannel(ch, startIndex){
   var m = liveMovieObj(ch);
   /* 显式指定线路（自检入口 / 用户手选）直接播，不插探测 */
   if(startIndex !== undefined){ openPlayer(m, startIndex); return; }
-  var seq = (state.__liveSeq = (state.__liveSeq || 0) + 1);
   function proceed(){
     if(seq !== state.__liveSeq) return;
     if(typeof khLiveRank === 'function'){
