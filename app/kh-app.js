@@ -6432,12 +6432,14 @@ function khUpdateCheck(){
       return;
     }
     var base = bases[i++];
-    khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
+    /* 1.7.189：本地中枢的 /remote-manifest.json 是随包占位清单（versionName 可能为 null），
+       只认它会误报「连不上发布服务器」；占位无效时回退同一地址的 /api/manifest（带 release.latest）。 */
+    function acceptManifest(m){
       var latest = m && (m.latest || (m.release && m.release.latest));
       /* 1.7.170：中枢/公网直发的 /remote-manifest.json 是「扁平」清单（顶层 versionName/versionCode），
          原来只认 latest / release.latest，真机点检查更新永远是「连不上发布服务器」。 */
       if(!latest && m && m.versionName) latest = { versionName: m.versionName, versionCode: m.versionCode };
-      if(!latest || !latest.versionName){ nextBase(); return; }
+      if(!latest || !latest.versionName) return false;
       var lv = String(latest.versionName);
       var lc = Number(latest.versionCode) || 0;
       /* 优先比 versionCode（能识别 1.7.169 → 1.7.170 这种纯数字递增）；
@@ -6447,6 +6449,14 @@ function khUpdateCheck(){
       finish('ok', newer
         ? ('发现新版：v' + lv + '（本机 v' + (cur || '?') + '）· 来源' + from)
         : ('已是最新：本机 v' + (cur || lv) + ' · 云端 v' + lv + ' · 来源' + from), lv, base);
+      return true;
+    }
+    khFetchJsonWithTimeout(base + '/remote-manifest.json', 6000).then(function(m){
+      if(acceptManifest(m)) return;
+      return khFetchJsonWithTimeout(base + '/api/manifest', 5000).then(function(m2){
+        if(acceptManifest(m2)) return;
+        nextBase();
+      });
     });
   }
   try{ nextBase(); }catch(e){ finish('fail', '检查失败：' + ((e && e.message) || '异常'), ''); }
