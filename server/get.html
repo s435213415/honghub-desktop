@@ -37,12 +37,20 @@
   .wx{margin:0 0 26px;padding:13px 16px;border-radius:10px;background:#1c1710;border:1px solid #4a3a1d;
       color:#f0d9a8;font-size:13.5px;line-height:1.65}
   .wx span{color:#a8946e;font-size:12.5px}
+  .exp{margin:0 0 24px;padding:13px 16px;border-radius:10px;background:#1b130d;border:1px solid #6b3d22;
+       color:#ffd7b5;font-size:13.5px;line-height:1.65}
+  .exp b{color:#ffb37a}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="brand"><div class="logo">鸿</div><h1>鸿汇影</h1></div>
   <p class="sub">桌面端自带完整片库，装好即用；开鸿设备端联网后自动同步。</p>
+
+  <div class="exp" id="exp-tip" style="display:none">
+    <b>对外体验版</b>：本页当前为 <span id="exp-version"></span> 小范围体验版，反馈窗口至 <span id="exp-until"></span>。<br>
+    如遇启动失败或播放异常，请在「设置 → 回滚版本」恢复上一版，并导出诊断包反馈；正式稳定版将在体验反馈收口后发布。
+  </div>
 
   <div class="wx" id="wx-tip">
     在微信里点下载没反应？点右上角「···」→「在浏览器打开」，再点下面的按钮。<br>
@@ -121,8 +129,18 @@
   fill('b-zip','m-zip', d.zip, '下载压缩包');
   fill('b-hap','m-hap', d.hap, '下载 HAP');
   var v = document.getElementById('verline');
-  if(v) v.textContent = d.version ? ('当前版本 ' + d.version + '，可直接下载安装；有问题请联系提供给你这个链接的人。')
-                                  : '可直接下载安装；有问题请联系提供给你这个链接的人。';
+  var verText = d.version ? ('当前版本 ' + d.version + (d.experience ? '（对外体验版）' : '') + '，可直接下载安装；有问题请联系提供给你这个链接的人。')
+                          : '可直接下载安装；有问题请联系提供给你这个链接的人。';
+  if(d.experience){
+    var et = document.getElementById('exp-tip');
+    var ev = document.getElementById('exp-version');
+    var eu = document.getElementById('exp-until');
+    if(ev) ev.textContent = d.version || '';
+    if(eu) eu.textContent = d.feedbackUntil || '体验反馈期';
+    if(et) et.style.display = '';
+    document.title = '鸿汇影 · 下载（对外体验版）';
+  }
+  if(v) v.textContent = verText;
   var n = Number(d.libCount || 0);
   if(n > 0){
     var a = document.getElementById('cnt-a');
