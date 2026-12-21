@@ -2768,7 +2768,7 @@ if(MOVIES.length){
       '</div>';
     html += '<div class="section-head" id="setCol"><h2>设置 · 端上采集</h2><span>不连中枢也能自己拉新片</span></div>' +
       '<div class="sitebox"><h3>本机自采集（不依赖开发机）</h3>' +
-      '<p class="platnote">本机直接去各采集站拉最新入库，开发机 / 中枢关机也照常工作。开鸿默认自动跑：快轮 3 小时一次（每站第 1 页，几十秒），深轮每天一次（翻到底）。桌面端默认关（本机服务已在采）。</p>' +
+      '<p class="platnote">本机直接去各采集站拉最新入库，开发机 / 中枢关机也照常工作。开鸿默认自动跑：快轮 3 小时一次（每站第 1 页，几十秒），深轮每天一次（翻到底）。桌面端默认关闭端上独立采集（本机服务已在采），需要时可在下方一键开启/关闭。</p>' +
       (typeof khCollectHtml === 'function' ? khCollectHtml() : '<p class="platnote">采集模块未加载</p>') +
       '<div class="sitetools">' +
       '<button class="qbtn" data-act="collect-now">⟳ 立即采集</button>' +
@@ -2946,8 +2946,27 @@ if(MOVIES.length){
           return '<option value="' + n + '"' + (cur === n ? ' selected' : '') + '>' + (n === 100 ? '标准（100%）' : '放大 ' + n + '%') + '</option>';
         }).join('') +
       '</select><button class="btn-primary" data-act="font-save">保存</button></div></div>' +
+    (function(){
+      if(!window.khDecode || typeof window.khDecode.get !== 'function') return '';
+      var di = window.__khDecodeInfo || {};
+      var saved = String(di.saved || getStore('kh_decode_mode', 'auto') || 'auto');
+      if(['auto','hard','soft'].indexOf(saved) < 0) saved = 'auto';
+      var labelOf = function(m){ return m === 'soft' ? '软解优先（CPU）' : (m === 'hard' ? '硬解优先（GPU）' : '自动（优先硬解）'); };
+      var eff = String(di.effective || '');
+      var nowTxt = !eff ? '正在读取当前解码状态…' :
+        ('当前运行：' + (eff === 'soft' ? '软件解码（CPU）' : (eff === 'hard' ? '硬件解码（GPU 优先）' : '自动（优先硬解）')) +
+         (saved !== eff ? ' · 已保存为「' + labelOf(saved) + '」，重启软件后生效' : ' · 已与设置一致'));
+      return '<div class="sitebox" id="setDecode"><h3>视频解码方式</h3>' +
+        '<p>硬解用显卡解码、省 CPU；软解用 CPU 解码、兼容性更好。老显卡 / 集显出现花屏、绿屏、卡住或黑屏时选「软解优先」；电脑较新、想省 CPU 选「自动」或「硬解优先」。</p>' +
+        '<div class="siteform"><select id="khDecodeSel" aria-label="视频解码方式">' +
+          [['auto','自动（默认，优先硬解）'],['hard','硬解优先（GPU，省 CPU）'],['soft','软解优先（CPU，兼容性最好）']].map(function(p){
+            return '<option value="' + p[0] + '"' + (saved === p[0] ? ' selected' : '') + '>' + p[1] + '</option>';
+          }).join('') +
+        '</select><button class="btn-primary" data-act="decode-save">保存</button></div>' +
+        '<p class="platnote" id="khDecodeNow">' + esc(nowTxt) + '</p></div>';
+    })() +
     '<div class="sitebox"><h3>兼容播放模式</h3>' +
-      '<p>弱机 / 老显卡 / 集显出现花屏、卡顿、解码崩溃时开启：关闭解码 Worker、从最低码率起步并收紧缓冲。<b>说明：</b>网页端无法强制切换系统硬解 / 软解后端；若仍崩溃，桌面端可在程序目录放 <code>soft-gpu.flag</code> 重启走软渲染。</p>' +
+      '<p>弱机 / 老显卡 / 集显出现花屏、卡顿、解码崩溃时开启：关闭解码 Worker、从最低码率起步并收紧缓冲。<b>说明：</b>桌面版切硬解 / 软解请用上方「视频解码方式」；网页 / 开鸿端无法强制切换系统解码后端。</p>' +
       '<div class="siteform"><select id="khCompatSel" aria-label="兼容播放模式">' +
         [0, 1].map(function(n){
           var cur = Number(getStore('kh_compat_mode', 0)) || 0;

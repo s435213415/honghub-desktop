@@ -7,9 +7,10 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const { findSeven } = require('./lib/seven');
 const ROOT = path.join(__dirname, '..');
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const SEVEN = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+const SEVEN = findSeven();
 const zip = process.argv[2] || path.join(ROOT, 'dist', 'client', '鸿汇影免安装 ' + VER + '-store.zip');
 if (!fs.existsSync(zip)) { console.error('[store-purity] 包不存在：' + zip); process.exit(1); }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'khpure-'));

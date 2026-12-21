@@ -249,6 +249,12 @@ contextBridge.exposeInMainWorld('khBoot', {
   setSoftGpu: function (on) { return ipcRenderer.invoke('kh:soft-gpu-set', { on: !!on }); }
 });
 
+/* 视频解码方式（1.7.180）：自动 / 硬解优先 / 软解优先，重启后生效 */
+contextBridge.exposeInMainWorld('khDecode', {
+  get: function () { return ipcRenderer.invoke('kh:decode-get'); },
+  set: function (arg) { return ipcRenderer.invoke('kh:decode-set', (typeof arg === 'string') ? { mode: arg } : (arg || {})); }
+});
+
 contextBridge.exposeInMainWorld('khDiag', {
   /** @param {{issues?:any, state?:any, sys?:any}} extra @returns Promise<{ok:boolean,file?:string,bytes?:number,error?:string}> */
   exportPack: (extra) => ipcRenderer.invoke('kh:diag-export', extra || {}),

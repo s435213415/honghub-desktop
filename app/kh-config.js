@@ -2327,105 +2327,105 @@ var EPG_NEWS = ['晨间新闻','午间快报','时事观察','焦点访谈','晚
 var EPG_FILM = ['经典影院','佳片有约','黄金剧场','午夜场','动画乐园','周末影院','首映时刻','片场纪实'];
 var EPG_DOC  = ['自然密码','寰宇地理','人文地图','科学探秘','赛事直播','赛场瞬间','音乐现场','幕后故事'];
 /* 每个频道 3 路网络直播源：主源 → 备源 → 备用源 3，全部为浏览器实测可播的公开直播流 */
-var LIVE_STATUS = {"cn001":true,"cn002":true,"cn003":true,"cn004":true,"cn005":true,"cn006":true,"cn008":true,"cn009":true,"cn010":true,"cn011":true,"cn012":true,"cn013":true,"cn014":true,"cn015":true,"cn016":true,"cn017":true,"cn019":true,"cn020":true,"cn021":true,"cn028":true,"cn037":true,"cn040":true,"cn044":true,"cn045":true,"cn046":true,"cn050":true,"cn051":true,"x003":true,"x013":true,"x019":true,"x020":true,"x022":true,"x023":true,"cn064":true,"x006":true,"x007":true,"x008":false,"x010":true,"x012":true,"x029":false,"x030":true,"x004":true,"x031":true,"x015":true,"x021":true,"x025":true,"x027":true,"x011":true,"x032":true,"x017":true,"x001":true,"x033":true,"cn091":false,"cn096":true,"x034":true,"x002":true,"x016":true,"x028":true,"net003":true,"x009":false,"x014":true,"x035":true,"x036":true,"x037":true,"x038":true,"x039":true,"x040":true,"x041":true,"x018":true,"x042":true,"x043":true,"x044":true,"x045":true,"x024":true,"cn101":true,"cn102":true,"cn103":false,"cn104":false,"cn105":true,"cn106":true,"cn107":true,"cn108":false,"cn109":true,"cn110":true,"cn111":false,"cn112":true,"cn113":true,"cn114":true,"cn115":false,"cn116":true,"cn117":true,"cn118":true,"cn119":true,"cn120":true,"cn121":true};
+var LIVE_STATUS = {"v017":false,"v035":false,"v041":false,"v043":false,"cn001":true,"cn002":true,"cn003":true,"cn004":true,"cn005":true,"cn006":true,"cn008":true,"cn009":true,"cn010":true,"cn011":true,"cn012":true,"cn013":true,"cn014":true,"cn015":true,"cn016":true,"cn017":true,"cn019":true,"cn020":true,"cn021":true,"cn028":true,"cn037":true,"cn040":true,"cn044":true,"cn045":true,"cn046":true,"cn050":true,"cn051":true,"x003":true,"x013":true,"x019":true,"x020":true,"x022":true,"x023":true,"cn064":true,"x006":true,"x007":true,"x008":false,"x010":true,"x012":true,"x029":false,"x030":true,"x004":true,"x031":true,"x015":true,"x021":true,"x025":true,"x027":true,"x011":true,"x032":true,"x017":true,"x001":true,"x033":true,"cn091":false,"cn096":true,"x034":true,"x002":true,"x016":true,"x028":true,"net003":true,"x009":false,"x014":true,"x035":true,"x036":true,"x037":true,"x038":true,"x039":true,"x040":true,"x041":true,"x018":true,"x042":true,"x043":true,"x044":true,"x045":true,"x024":true,"cn101":true,"cn102":true,"cn103":false,"cn104":false,"cn105":true,"cn106":true,"cn107":true,"cn108":false,"cn109":true,"cn110":true,"cn111":false,"cn112":true,"cn113":true,"cn114":true,"cn115":false,"cn116":true,"cn117":true,"cn118":true,"cn119":true,"cn120":true,"cn121":true};
+/* 1.7.176d：内置直播源全部收敛为「官方域名/编号核对过身份且实测可播」的频道；
+   旧内置表里 CCTV-4 测试卡、广东卫视抖音视频、五星体育=土耳其 aspor、MTV 中文=旁遮普台等串台源全部清除。 */
 var LIVE_CHANNELS = [
-  {id:"cn001",no:1,name:"CCTV-1 综合",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0001_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 1",url:"https://liveplay-srs.voc.com.cn/hls/tv/134_180adf.m3u8"}]},
-  {id:"cn002",no:2,name:"CCTV-2 财经",group:"央视频道",logo:"财",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0002_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn003",no:3,name:"CCTV-3 综艺",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0003_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn004",no:4,name:"CCTV-4 中文国际",group:"央视频道",logo:"中",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0004_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 1",url:"https://dash2.antik.sk/live/test_cctv_tizen/playlist.m3u8"}]},
-  {id:"cn005",no:5,name:"CCTV-5 体育",group:"央视频道",logo:"体",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0005_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn006",no:6,name:"CCTV-5+ 体育赛事",group:"央视频道",logo:"体",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0006_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn008",no:7,name:"CCTV-7 国防军事",group:"央视频道",logo:"国",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0007_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn009",no:8,name:"CCTV-8 电视剧",group:"央视频道",logo:"电",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0008_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn010",no:9,name:"CCTV-9 纪录",group:"央视频道",logo:"纪",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0009_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 1",url:"https://xykt-fix.github.io/Y77.m3u8"},{label:"备用线路 2",url:"http://74.91.26.218:82/live/cctv9hd.m3u8"}]},
-  {id:"cn011",no:10,name:"CCTV-10 科教",group:"央视频道",logo:"科",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0010_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 1",url:"https://cdn4.skygo.mn/live/disk1/CCTV-10/HLSv3-FTA/CCTV-10.m3u8"}]},
-  {id:"cn012",no:11,name:"CCTV-11 戏曲",group:"央视频道",logo:"戏",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0011_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn013",no:12,name:"CCTV-12 社会与法",group:"央视频道",logo:"社",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0012_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 1",url:"http://74.91.26.218:82/live/cctv12hd.m3u8"}]},
-  {id:"cn014",no:13,name:"CCTV-13 新闻",group:"央视频道",logo:"新",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0013_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn015",no:14,name:"CCTV-14 少儿",group:"央视频道",logo:"少",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0014_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn016",no:15,name:"CCTV-15 音乐",group:"央视频道",logo:"音",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://124.165.251.82:85/tsfile/live/0015_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn017",no:16,name:"CCTV-16 奥林匹克",group:"央视频道",logo:"奥",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://gmxw.7766.org:808/hls/169/index.m3u8"}]},
-  {id:"cn019",no:17,name:"CGTN 英语新闻",group:"央视频道",logo:"英",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://0472.org/hls/cgtn.m3u8"}]},
-  {id:"cn020",no:18,name:"湖南卫视",group:"卫视频道",logo:"湖",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8"},{label:"备用线路 1",url:"https://p8.vzan.com/slowlive/415983998730568937/live.m3u8"},{label:"备用线路 2",url:"http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8"}]},
-  {id:"cn021",no:19,name:"浙江卫视",group:"卫视频道",logo:"浙",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel10/1080p.m3u8"}]},
-  {id:"cn028",no:20,name:"安徽卫视",group:"卫视频道",logo:"安",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://restream.pdtvhd.com/memfs/c1cd2ed0-3b2b-4c25-af98-a7fb0b1eb130.m3u8"}]},
-  {id:"cn037",no:21,name:"河北卫视",group:"卫视频道",logo:"河",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://event.pull.hebtv.com/live/live101.m3u8"}]},
-  {id:"cn040",no:22,name:"广西卫视",group:"卫视频道",logo:"广",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://111.59.24.227:8181/tsfile/live/1001_1.m3u8?authid=0&key=txiptv&playlive=1"}]},
-  {id:"cn044",no:23,name:"甘肃卫视",group:"卫视频道",logo:"甘",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://218.13.170.98:9901/tsfile/live/0141_1.m3u8"}]},
-  {id:"cn045",no:24,name:"内蒙古卫视",group:"卫视频道",logo:"内",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://play1-qk.nmtv.cn/live/1769652018126032.m3u8"}]},
-  {id:"cn046",no:25,name:"山西卫视",group:"卫视频道",logo:"山",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://m3u8.channel.wsrtv.com.cn/cms/videos/nmip-media/channellive/channel7/playlist.m3u8"}]},
-  {id:"cn050",no:26,name:"西藏卫视",group:"卫视频道",logo:"西",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8"}]},
-  {id:"cn051",no:27,name:"新疆卫视",group:"卫视频道",logo:"新",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://110.153.180.106:55555/out_3/index.m3u8"},{label:"备用线路 1",url:"http://110.153.180.106:55555/out_2/index.m3u8"},{label:"备用线路 2",url:"http://120.70.60.179:9901/tsfile/live/1002_1.m3u8?authid=0&key=txiptv&playlive=1"}]},
-  {id:"x003",no:28,name:"安多卫视",group:"卫视频道",logo:"安",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://play.kankanlive.com/live/1711956137852982.m3u8"}]},
-  {id:"x013",no:29,name:"康巴卫视",group:"卫视频道",logo:"康",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://110.185.237.164:8888/hls/30/index.m3u8"}]},
-  {id:"x019",no:30,name:"CGN 中文台",group:"中国港澳台地区",logo:"C",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://d3e05csss9c272.cloudfront.net/out/v1/f0bf71c57581470fb9379f603e8f5d83/CGNWebLiveCN.m3u8"}]},
-  {id:"x020",no:31,name:"台湾原民台",group:"中国港澳台地区",logo:"台",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://streamipcfapp.akamaized.net/live/_definst_/live_720/key_b1500.m3u8"}]},
-  {id:"x022",no:32,name:"TVBS 亚洲台",group:"中国港澳台地区",logo:"T",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://38.64.72.148/hls/modn/list/4005/playlist.m3u8"}]},
-  {id:"x023",no:33,name:"台视新闻",group:"中国港澳台地区",logo:"台",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://live.wcetv.com/hls/master-ttvnews.m3u8"}]},
-  {id:"cn064",no:34,name:"五星体育",group:"体育竞技",logo:"五",color:"#239B56",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8"}]},
-  {id:"x006",no:35,name:"赤峰综合新闻",group:"新闻资讯",logo:"赤",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://play1-qk.nmtv.cn/live/1735546697341033.m3u8"}]},
-  {id:"x007",no:36,name:"楚雄新闻",group:"新闻资讯",logo:"楚",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://hwapi.yntv.net/ew265l/848y54.m3u8"}]},
-  {id:"x008",no:37,name:"东莞综合新闻",group:"新闻资讯",logo:"东",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://stream.sun0769.com/dgrtv1/mp4tv1_1500.flv"}]},
-  {id:"x010",no:38,name:"哈尔滨综合新闻",group:"新闻资讯",logo:"哈",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"}]},
-  {id:"x012",no:39,name:"荆门综合新闻",group:"新闻资讯",logo:"荆",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036"}]},
-  {id:"x029",no:40,name:"新闻世界",group:"新闻资讯",logo:"新",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://amg01076-lightning-amg01076c5-rakuten-us-1788.playouts.now.amagi.tv/playlist/amg01076-lightning-newsworld-rakutenus/playlist.m3u8"}]},
-  {id:"x030",no:41,name:"福州新闻综合",group:"新闻资讯",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-1/index.m3u8"}]},
-  {id:"x004",no:42,name:"上虞新闻综合",group:"新闻资讯",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu1/720p.m3u8"}]},
-  {id:"x031",no:43,name:"余姚新闻综合",group:"新闻资讯",logo:"余",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao1/720p.m3u8"}]},
-  {id:"x015",no:44,name:"江津新闻综合",group:"新闻资讯",logo:"江",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://222.179.155.21:1935/ch1.m3u8"}]},
-  {id:"x021",no:45,name:"浙江新闻",group:"新闻资讯",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel007/1080p.m3u8"}]},
-  {id:"x025",no:46,name:"湘潭新闻综合",group:"新闻资讯",logo:"湘",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.hnxttv.com:9601/live/xwzh/800K/tzwj_video.m3u8"}]},
-  {id:"x027",no:47,name:"萧山新闻综合",group:"新闻资讯",logo:"萧",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8"}]},
-  {id:"x011",no:48,name:"哈尔滨影视",group:"影视剧场",logo:"哈",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.hrbtv.net/yspd/playlist.m3u8"}]},
-  {id:"x032",no:49,name:"新昌休闲影视",group:"影视剧场",logo:"新",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxinchang2/720p.m3u8"}]},
-  {id:"x017",no:50,name:"绍兴影视",group:"影视剧场",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.shaoxing.com.cn/video/s10001-sxtv3/index.m3u8"}]},
-  {id:"x001",no:51,name:"福州少儿",group:"少儿动画",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-4/index.m3u8"}]},
-  {id:"x033",no:52,name:"之江纪录",group:"纪录科教",logo:"之",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel012/1080p.m3u8"}]},
-  {id:"cn091",no:53,name:"MTV 中文",group:"音乐娱乐",logo:"M",color:"#8E44AD",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://7xshreeshyam.akamaized.net/7XPunjabi/index.m3u8"}]},
-  {id:"cn096",no:54,name:"第一财经",group:"财经生活",logo:"第",color:"#16A085",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://30a-tv.com/feeds/xodglobal/30atv.m3u8"}]},
-  {id:"x034",no:57,name:"宜昌三峡旅游生活",group:"财经生活",logo:"宜",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://liveplay.ycrmt.cn/sxgd/lysh.m3u8"}]},
-  {id:"x002",no:58,name:"福州生活",group:"财经生活",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-3/index.m3u8"}]},
-  {id:"x016",no:59,name:"江津经济生活",group:"财经生活",logo:"江",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://222.179.155.21:1935/ch0.m3u8"}]},
-  {id:"x028",no:60,name:"萧山生活",group:"财经生活",logo:"蕭",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxiaoshan2/720p.m3u8"}]},
-  {id:"net003",no:61,name:"Bread TV",group:"网络直播",logo:"中",color:"#E67E22",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://video.bread-tv.com:8091/hls-live24/online/index.m3u8"}]},
-  {id:"x009",no:62,name:"广州广播电视台",group:"网络直播",logo:"广",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://tencentplaybusiness.gztv.com/live/zonghes.m3u8"}]},
-  {id:"x014",no:63,name:"青岛二套",group:"网络直播",logo:"青",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://video10.qtv.com.cn/drm/qtv2at/manifest.m3u8"}]},
-  {id:"x035",no:64,name:"青岛五套",group:"网络直播",logo:"青",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://video10.qtv.com.cn/drm/qtv5at/manifest.m3u8"}]},
-  {id:"x036",no:65,name:"宜昌三峡综合",group:"网络直播",logo:"宜",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://liveplay.ycrmt.cn/sxgd/zhpd.m3u8"}]},
-  {id:"x037",no:66,name:"上虞新商都",group:"网络直播",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu3/720p.m3u8"}]},
-  {id:"x038",no:67,name:"上虞经济文化",group:"网络直播",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu2/720p.m3u8"}]},
-  {id:"x039",no:68,name:"余姚姚江文化",group:"网络直播",logo:"余",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao3/720p.m3u8"},{label:"备用线路 1",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao2/720p.m3u8"}]},
-  {id:"x040",no:69,name:"嵊州综合",group:"网络直播",logo:"嵊",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshengzhou1/720p.m3u8"}]},
-  {id:"x041",no:70,name:"新昌新闻综合",group:"网络直播",logo:"新",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxinchang1/720p.m3u8"}]},
-  {id:"x018",no:71,name:"绍兴综合",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.shaoxing.com.cn/video/s10001-sxtv1/index.m3u8"}]},
-  {id:"x042",no:72,name:"浙江国际",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel010/1080p.m3u8"}]},
-  {id:"x043",no:73,name:"浙江教科",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel004/1080p.m3u8"}]},
-  {id:"x044",no:74,name:"浙江民生",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel006/1080p.m3u8"}]},
-  {id:"x045",no:75,name:"浙江经济",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8"}]},
-  {id:"x024",no:76,name:"浙江钱江",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel002/1080p.m3u8"}]},
-  {id:"cn101",no:1000,name:"北京卫视",group:"卫视频道",logo:"北",color:"#0F766E",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000083.m3u8"}]},
-  {id:"cn102",no:1001,name:"东方卫视",group:"卫视频道",logo:"东",color:"#1D4ED8",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://bp-resource-dfl.bestv.cn/148/3/video.m3u8"},{label:"备用线路 1",url:"http://bp-resource-dfl.bestv.cn/148/3/video.m3u8"},{label:"备用线路 2",url:"https://bp-resource-dfl.bestv.cn/148/3/video.m3u8"}]},
-  {id:"cn103",no:1002,name:"广东卫视",group:"卫视频道",logo:"广",color:"#7C3AED",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://txmov2.a.kwimgs.com/upic/2023/01/26/09/BMjAyMzAxMjYwOTE3NDVfNzM5MzQzNzIyXzk0NjI1OTUwNTA3XzBfMw==_b_B81ddda927d33445d544befd008e60109.mp4"}]},
-  {id:"cn104",no:1003,name:"贵州卫视",group:"卫视频道",logo:"贵",color:"#B91C1C",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://live.264788.xyz/channel/guizhouweishi?streamid=091bd59ea031989839c23459bb8cc9d4&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk"}]},
-  {id:"cn105",no:1004,name:"海南卫视",group:"卫视频道",logo:"海",color:"#0369A1",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000473.m3u8"}]},
-  {id:"cn106",no:1005,name:"湖北卫视",group:"卫视频道",logo:"湖",color:"#A16207",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000102.m3u8"}]},
-  {id:"cn107",no:1006,name:"吉林卫视",group:"卫视频道",logo:"吉",color:"#15803D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://221.7.175.154:8445/tsfile/live/1014_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn108",no:1007,name:"江苏卫视",group:"卫视频道",logo:"江",color:"#9D174D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://125.43.249.76:9901/tsfile/live/1030_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn109",no:1008,name:"江西卫视",group:"卫视频道",logo:"江",color:"#0F766E",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://112.27.5.218:9901/tsfile/live/faacts/0138_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn110",no:1009,name:"辽宁卫视",group:"卫视频道",logo:"辽",color:"#1D4ED8",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://61.136.172.236:9901/tsfile/live/0121_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn111",no:1010,name:"宁夏卫视",group:"卫视频道",logo:"宁",color:"#7C3AED",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://live.264788.xyz/channel/ningxiaweishi?streamid=e1236348f815c36a0429357e5b5c5f10&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk"}]},
-  {id:"cn112",no:1011,name:"青海卫视",group:"卫视频道",logo:"青",color:"#B91C1C",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000111.m3u8"}]},
-  {id:"cn113",no:1012,name:"山东卫视",group:"卫视频道",logo:"山",color:"#0369A1",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000099.m3u8"}]},
-  {id:"cn114",no:1013,name:"深圳卫视",group:"卫视频道",logo:"深",color:"#A16207",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000100.m3u8"}]},
-  {id:"cn115",no:1014,name:"四川卫视",group:"卫视频道",logo:"四",color:"#15803D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"https://live.264788.xyz/channel/sichuanweishi4k?streamid=401bf692a1a8b91298f26077d53316d6&livekey=01WgOR41rriMmMkzNsd0UoaxJRwetZdxIvtVk"}]},
-  {id:"cn116",no:1015,name:"天津卫视",group:"卫视频道",logo:"天",color:"#9D174D",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://222.169.85.8:9901/tsfile/live/0135_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn117",no:1016,name:"云南卫视",group:"卫视频道",logo:"云",color:"#0F766E",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000482.m3u8"}]},
-  {id:"cn118",no:1017,name:"黑龙江卫视",group:"卫视频道",logo:"黑",color:"#1D4ED8",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000095.m3u8"}]},
-  {id:"cn119",no:1018,name:"河南卫视",group:"卫视频道",logo:"豫",color:"#B45309",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://119.39.9.8:9901/tsfile/live/0139_1.m3u8?key=txiptv&playlive=0&authid=0"},{label:"备用线路 1",url:"http://36.136.38.87:9901/tsfile/live/0139_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 2",url:"http://221.7.175.154:8445/tsfile/live/0139_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn120",no:1019,name:"重庆卫视",group:"卫视频道",logo:"渝",color:"#0E7490",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://112.123.243.37:50085/tsfile/live/0131_1.m3u8?key=txiptv&playlive=0&authid=0"},{label:"备用线路 1",url:"http://221.7.175.154:8445/tsfile/live/0142_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 2",url:"http://60.187.246.34:85/tsfile/live/0142_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-  {id:"cn121",no:1020,name:"福建卫视",group:"卫视频道",logo:"闽",color:"#1E40AF",epg:EPG_NEWS,net:true,sources:[{label:"直播主源",url:"http://120.76.248.139/live/bfgd/4200000483.m3u8"},{label:"备用线路 1",url:"http://124.90.45.52:9901/tsfile/live/0137_1.m3u8?key=txiptv&playlive=1&authid=0"},{label:"备用线路 2",url:"http://60.187.246.34:85/tsfile/live/0137_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
-];
-var LIVE_MISSING = ["ABN 中国", "CCTV+ 1", "CGTN Spanish", "CGTN 商业", "CGTN 法语", "CGTN 纪录", "CGTN 阿语", "KIX 频道", "中国旅游", "兴隆综合", "发现中国", "天使卫视", "宠物俱乐部", "港台电视 31", "潮州公共频道", "美善人生台", "荣昌综合", "靖江新闻綜合"];
+  {id:"v001",no:1,name:"CCTV-1 综合",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-1-HQ/G_CCTV-1-HQ.m3u8"}],},
+  {id:"v002",no:2,name:"CCTV-2 财经",group:"央视频道",logo:"财",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-2-HQ/G_CCTV-2-HQ.m3u8"}],},
+  {id:"v003",no:3,name:"CCTV-3 综艺",group:"央视频道",logo:"综",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-3-HQ/G_CCTV-3-HQ.m3u8"}],},
+  {id:"v004",no:4,name:"CCTV-4 中文国际",group:"央视频道",logo:"中",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-4-HQ/G_CCTV-4-HQ.m3u8"}],},
+  {id:"v005",no:5,name:"CCTV-5 体育",group:"央视频道",logo:"体",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-5-HQ/G_CCTV-5-HQ.m3u8"}],},
+  {id:"v006",no:6,name:"CCTV-5+ 体育赛事",group:"央视频道",logo:"体",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-5PLUS/G_CCTV-5PLUS.m3u8"}],},
+  {id:"v007",no:7,name:"CCTV-6 电影",group:"央视频道",logo:"电",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-6-HQ/G_CCTV-6-HQ.m3u8"}],},
+  {id:"v008",no:8,name:"CCTV-7 国防军事",group:"央视频道",logo:"国",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-7-HQ/G_CCTV-7-HQ.m3u8"}],},
+  {id:"v009",no:9,name:"CCTV-8 电视剧",group:"央视频道",logo:"剧",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-8-HQ/G_CCTV-8-HQ.m3u8"}],},
+  {id:"v010",no:10,name:"CCTV-9 纪录",group:"央视频道",logo:"纪",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-9-HQ//G_CCTV-9-HQ.m3u8"}],},
+  {id:"v011",no:11,name:"CCTV-10 科教",group:"央视频道",logo:"科",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-10-HQ/G_CCTV-10-HQ.m3u8"}],},
+  {id:"v012",no:12,name:"CCTV-11 戏曲",group:"央视频道",logo:"戏",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-11-HQ/G_CCTV-11-HQ.m3u8"}],},
+  {id:"v013",no:13,name:"CCTV-12 社会与法",group:"央视频道",logo:"法",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-12-HQ/G_CCTV-12-HQ.m3u8"}],},
+  {id:"v014",no:14,name:"CCTV-13 新闻",group:"央视频道",logo:"新",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-13-HQ/G_CCTV-13-HQ.m3u8"}],},
+  {id:"v015",no:15,name:"CCTV-14 少儿",group:"央视频道",logo:"少",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-14-HQ/G_CCTV-14-HQ.m3u8"}],},
+  {id:"v016",no:16,name:"CCTV-15 音乐",group:"央视频道",logo:"音",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-15-HQ/G_CCTV-15-HQ.m3u8"}],},
+  {id:"v017",no:17,name:"CCTV-16 奥林匹克",group:"央视频道",logo:"奥",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://hlslive1-txy-w4.live.cntv.cn/live/hls_cdrm/enc1/av1/cctv16/main.m3u8?b=200-2100"}]},
+  {id:"v018",no:18,name:"CCTV-17 农业农村",group:"央视频道",logo:"农",color:"#C0392B",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-17-HQ/G_CCTV-17-HQ.m3u8"}],},
+  {id:"v019",no:19,name:"湖南卫视",group:"卫视频道",logo:"湖",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://hlsal-ldvt.qing.mgtv.com/nn_live/nn_x64/dWlwPTEyNy4wLjAuMSZ1aWQ9cWluZy1jbXMmbm5fdGltZXpvbmU9OCZjZG5leF9pZD1hbF9obHNfbGR2dCZ1dWlkPTliODY4NmU5ZTM2YzYwMmMmZT02OTE0NjA0JnY9MSZpZD1ITldTWkdTVCZzPTcwN2RiYTc2YzJjNmJmMTQ4MmUyZGYzOWU2NWM3YWFi/HNWSZGST.m3u8"}]},
+  {id:"v020",no:20,name:"东方卫视",group:"卫视频道",logo:"东",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://bp-resource-dfl.bestv.cn/148/3/video.m3u8"},{label:"备用线路 1",url:"http://bp-resource-dfl.bestv.cn/155/3/video.m3u8"}]},
+  {id:"v021",no:21,name:"浙江卫视",group:"卫视频道",logo:"浙",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"}]},
+  {id:"v022",no:22,name:"黑龙江卫视",group:"卫视频道",logo:"黑",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://idclive.hljtv.com:4430/live/hljws_own.m3u8"}]},
+  {id:"v023",no:23,name:"河北卫视",group:"卫视频道",logo:"河",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://event.pull.hebtv.com/live/live101.m3u8"}]},
+  {id:"v024",no:24,name:"吉林卫视",group:"卫视频道",logo:"吉",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://221.7.175.154:8445/tsfile/live/1014_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
+  {id:"v025",no:25,name:"内蒙古卫视",group:"卫视频道",logo:"内",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://play1-qk.nmtv.cn/live/1769652018126032.m3u8"}]},
+  {id:"v026",no:26,name:"甘肃卫视",group:"卫视频道",logo:"甘",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://218.13.170.98:9901/tsfile/live/0141_1.m3u8"}]},
+  {id:"v027",no:27,name:"广西卫视",group:"卫视频道",logo:"广",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://hlscdn.liangtv.cn/live/0c4ef3a44b934cacb8b47121dfada66c/d7e04258157b480dae53883cc6f8123b.m3u8"}]},
+  {id:"v028",no:28,name:"江西卫视",group:"卫视频道",logo:"江",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://112.27.5.218:9901/tsfile/live/faacts/0138_1.m3u8?key=txiptv&playlive=1&authid=0"}]},
+  {id:"v029",no:29,name:"西藏卫视",group:"卫视频道",logo:"西",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8"}]},
+  {id:"v030",no:30,name:"海南卫视",group:"卫视频道",logo:"海",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://livelyws1.chinamcache.com/lyws/newlive_zb03.m3u8?auth_key=1767148001-0-0-0650c6542c331540df214a79a09a2356"}]},
+  {id:"v033",no:31,name:"赤峰综合新闻",group:"新闻资讯",logo:"赤",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://play1-qk.nmtv.cn/live/1735546697341033.m3u8"}]},
+  {id:"v034",no:32,name:"楚雄新闻",group:"新闻资讯",logo:"楚",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://hwapi.yntv.net/ew265l/848y54.m3u8"}]},
+  {id:"v035",no:33,name:"哈尔滨综合新闻",group:"新闻资讯",logo:"哈",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"}]},
+  {id:"v036",no:34,name:"荆门综合新闻",group:"新闻资讯",logo:"荆",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036"}]},
+  {id:"v037",no:35,name:"福州新闻综合",group:"新闻资讯",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-1/index.m3u8"}]},
+  {id:"v038",no:36,name:"上虞新闻综合",group:"新闻资讯",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu1/720p.m3u8"}]},
+  {id:"v039",no:37,name:"余姚新闻综合",group:"新闻资讯",logo:"余",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao1/720p.m3u8"}]},
+  {id:"v040",no:38,name:"浙江新闻",group:"新闻资讯",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel007/1080p.m3u8"}]},
+  {id:"v041",no:39,name:"湘潭新闻综合",group:"新闻资讯",logo:"湘",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.hnxttv.com:9601/live/xwzh/800K/tzwj_video.m3u8"}]},
+  {id:"v042",no:40,name:"萧山新闻综合",group:"新闻资讯",logo:"萧",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8"}]},
+  {id:"v043",no:41,name:"哈尔滨影视",group:"影视剧场",logo:"哈",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://stream.hrbtv.net/yspd/playlist.m3u8"}]},
+  {id:"v044",no:42,name:"新昌休闲影视",group:"影视剧场",logo:"新",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxinchang2/720p.m3u8"}]},
+  {id:"v045",no:43,name:"绍兴影视",group:"影视剧场",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.shaoxing.com.cn/video/s10001-sxtv3/index.m3u8"}]},
+  {id:"v046",no:44,name:"福州少儿",group:"少儿动画",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-4/index.m3u8"}]},
+  {id:"v047",no:45,name:"之江纪录",group:"纪录科教",logo:"之",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel012/1080p.m3u8"}]},
+  {id:"v048",no:46,name:"宜昌三峡旅游生活",group:"财经生活",logo:"宜",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://liveplay.ycrmt.cn/sxgd/lysh.m3u8"}]},
+  {id:"v049",no:47,name:"福州生活",group:"财经生活",logo:"F",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.zohi.tv/video/s10001-fztv-3/index.m3u8"}]},
+  {id:"v050",no:48,name:"萧山生活",group:"财经生活",logo:"蕭",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxiaoshan2/720p.m3u8"}]},
+  {id:"v051",no:49,name:"广州广播电视台",group:"网络直播",logo:"广",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://tencentplaybusiness.gztv.com/live/zonghes.m3u8"}]},
+  {id:"v052",no:50,name:"青岛二套",group:"网络直播",logo:"青",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://video10.qtv.com.cn/drm/qtv2at/manifest.m3u8"}]},
+  {id:"v053",no:51,name:"青岛五套",group:"网络直播",logo:"青",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://video10.qtv.com.cn/drm/qtv5at/manifest.m3u8"}]},
+  {id:"v054",no:52,name:"宜昌三峡综合",group:"网络直播",logo:"宜",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://liveplay.ycrmt.cn/sxgd/zhpd.m3u8"}]},
+  {id:"v055",no:53,name:"上虞新商都",group:"网络直播",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu3/720p.m3u8"}]},
+  {id:"v056",no:54,name:"上虞经济文化",group:"网络直播",logo:"上",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshangyu2/720p.m3u8"}]},
+  {id:"v057",no:55,name:"余姚姚江文化",group:"网络直播",logo:"余",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao3/720p.m3u8"},{label:"备用线路 1",url:"https://l.cztvcloud.com/channels/lantian/SXyuyao2/720p.m3u8"}]},
+  {id:"v058",no:56,name:"嵊州综合",group:"网络直播",logo:"嵊",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXshengzhou1/720p.m3u8"}]},
+  {id:"v059",no:57,name:"新昌新闻综合",group:"网络直播",logo:"新",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://l.cztvcloud.com/channels/lantian/SXxinchang1/720p.m3u8"}]},
+  {id:"v060",no:58,name:"绍兴综合",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"http://live.shaoxing.com.cn/video/s10001-sxtv1/index.m3u8"}]},
+  {id:"v061",no:59,name:"浙江国际",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel010/1080p.m3u8"}]},
+  {id:"v062",no:60,name:"浙江教科",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel004/1080p.m3u8"}]},
+  {id:"v063",no:61,name:"浙江民生",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel006/1080p.m3u8"}]},
+  {id:"v064",no:62,name:"浙江经济",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8"}]},
+  {id:"v065",no:63,name:"浙江钱江",group:"网络直播",logo:"浙",color:"#3D7EAA",epg:EPG_DOC,net:true,sources:[{label:"直播主源",url:"https://ali-m-l.cztv.com/channels/lantian/channel002/1080p.m3u8"}]},
+  {id:"iq24581",no:64,name:"山东卫视",group:"卫视频道",logo:"卫",color:"#1F618D",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/21/cb1628e9b65a4cfd985b1760809696ee/playlist.m3u8?k=cffcedcc7f2162bdb83cef58221fecec&t=1797830334"}]},
+  {id:"iq24584",no:65,name:"山东齐鲁",group:"网络直播",logo:"齐",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/5de861e29cdd4f9589327c8dd783172a/playlist.m3u8?k=a2e233c7873913df4138817e54af43a5&t=1797830334"}]},
+  {id:"iq24602",no:66,name:"山东新闻",group:"新闻资讯",logo:"新",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://streamlive302.iqilu.com/21/ae3cd441fafb45f29168af2a3bf8e116/playlist.m3u8?n=b200d57a7a34c6773dd1c606e7f88c60&m=1797830335"}]},
+  {id:"iq24587",no:67,name:"山东体育休闲",group:"体育竞技",logo:"体",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/d9c0aba79a944b41a7f4f1ac422d9808/playlist.m3u8?k=225f6a5657ac04071fa27b5bc9c40589&t=1797830336"}]},
+  {id:"iq24596",no:68,name:"山东生活",group:"财经生活",logo:"生",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/6e9efb8f95a543db8246f1cf06ba960b/playlist.m3u8?k=e1cac8a7695069ae6b9d65ab25a839aa&t=1797830336"}]},
+  {id:"iq24593",no:69,name:"山东综艺",group:"影视剧场",logo:"综",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/dad8e4743fcf48ed925d01e64868cc7c/playlist.m3u8?k=bf870b3099196ae93266e98e490e7c4f&t=1797830337"}]},
+  {id:"iq24599",no:70,name:"山东农科",group:"纪录科教",logo:"农",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/9664dd18b42b4b129a71fbfb68a80e3b/playlist.m3u8?k=61733533a5594c0f9f1dd19fad95f74f&t=1797830338"}]},
+  {id:"iq24590",no:71,name:"山东文旅",group:"影视剧场",logo:"文",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/291/71637943d1f841c78edd6abfa120bee2/playlist.m3u8?k=6bf04cbbe4a33fec248f38b52fc95573&t=1797830338"}]},
+  {id:"iq24605",no:72,name:"山东少儿",group:"少儿动画",logo:"少",color:"#3D7EAA",epg:EPG_NEWS,net:true,iqilu:1,sources:[{label:"官方直播源",url:"https://tstreamlive302.iqilu.com/21/990de3c3748848848daf5a96743f9c57/playlist.m3u8?k=7993b09f4e41d72c3a6217e4db5a3aef&t=1797830339"}]},
+  {id:"v1001",no:73,name:"北京卫视",group:"卫视频道",logo:"北",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_BEIJING-HQ/G_BEIJING-HQ.m3u8"}]},
+  {id:"v1002",no:74,name:"天津卫视",group:"卫视频道",logo:"天",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_TIANJIN-HQ/G_TIANJIN-HQ.m3u8"}]},
+  {id:"v1003",no:75,name:"重庆卫视",group:"卫视频道",logo:"重",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CHONGQING-HQ/G_CHONGQING-HQ.m3u8"}]},
+  {id:"v1004",no:76,name:"江苏卫视",group:"卫视频道",logo:"江",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGSU-HQ/G_JIANGSU-HQ.m3u8"},{label:"备用线路 1",url:"http://8.138.7.223/tv/jsws4k.php"}]},
+  {id:"v1005",no:77,name:"安徽卫视",group:"卫视频道",logo:"安",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_ANHUI-HQ/G_ANHUI-HQ.m3u8"}]},
+  {id:"v1006",no:78,name:"东南卫视",group:"卫视频道",logo:"东",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_DONGNAN-HQ/G_DONGNAN-HQ.m3u8"}]},
+  {id:"v1007",no:79,name:"河南卫视",group:"卫视频道",logo:"河",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HENAN-HQ/G_HENAN-HQ.m3u8"}]},
+  {id:"v1008",no:80,name:"湖北卫视",group:"卫视频道",logo:"湖",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUBEI-HQ/G_HUBEI-HQ.m3u8"}]},
+  {id:"v1009",no:81,name:"广东卫视",group:"卫视频道",logo:"广",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GUANGDONG-HQ/G_GUANGDONG-HQ.m3u8"}]},
+  {id:"v1010",no:82,name:"深圳卫视",group:"卫视频道",logo:"深",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHENZHEN-HQ/G_SHENZHEN-HQ.m3u8"}]},
+  {id:"v1011",no:83,name:"四川卫视",group:"卫视频道",logo:"四",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SICHUAN-HQ/G_SICHUAN-HQ.m3u8"}]},
+  {id:"v1012",no:84,name:"云南卫视",group:"卫视频道",logo:"云",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_YUNNAN-HQ/G_YUNNAN-HQ.m3u8"}]},
+  {id:"v1013",no:85,name:"贵州卫视",group:"卫视频道",logo:"贵",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://qnhi-hls.gzstv.com/livegztv-hi/CH01_hd.m3u8"},{label:"备用线路 1",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GUIZHOU-HQ/G_GUIZHOU-HQ.m3u8"}]},
+  {id:"v1014",no:86,name:"辽宁卫视",group:"卫视频道",logo:"辽",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_LIAONING-HQ/G_LIAONING-HQ.m3u8"}]},
+  {id:"v1015",no:87,name:"陕西卫视",group:"卫视频道",logo:"陕",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHANXI-HQ/G_SHANXI-HQ.m3u8"}]},
+  {id:"v1016",no:88,name:"宁夏卫视",group:"卫视频道",logo:"宁",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_NINGXIA/G_NINGXIA.m3u8"}]},
+  {id:"v1017",no:89,name:"青海卫视",group:"卫视频道",logo:"青",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_QINGHAI/G_QINGHAI.m3u8"}]},
+  {id:"v1018",no:90,name:"新疆卫视",group:"卫视频道",logo:"新",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_XINJIANG/G_XINJIANG.m3u8"}]},
+  {id:"v1019",no:91,name:"厦门卫视",group:"卫视频道",logo:"厦",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_XIAMEN/G_XIAMEN.m3u8"}]},
+  {id:"v1020",no:92,name:"兵团卫视",group:"卫视频道",logo:"兵",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_BINGTUAN/G_BINGTUAN.m3u8"}]},
+  {id:"v1021",no:93,name:"三沙卫视",group:"卫视频道",logo:"三",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://livessws.hnntv.cn/live/ssws_260111hnntv.m3u8"}]},
+  {id:"v1022",no:94,name:"延边卫视",group:"卫视频道",logo:"延",color:"#1F618D",epg:EPG_NEWS,net:true,sources:[{label:"官方直播源",url:"https://stream2.jlntv.cn/jlyb/sd/live.m3u8"}]},
+];var LIVE_MISSING = ["ABN 中国", "CCTV+ 1", "CGTN Spanish", "CGTN 商业", "CGTN 法语", "CGTN 纪录", "CGTN 阿语", "KIX 频道", "中国旅游", "兴隆综合", "发现中国", "天使卫视", "宠物俱乐部", "港台电视 31", "潮州公共频道", "美善人生台", "荣昌综合", "靖江新闻綜合"];
 /* 仓自带直播源：lives 的 url 通常是「频道名,地址」的 txt 清单，拉下来解析并入 LIVE_CHANNELS */
 var WH_LIVE_CH_CACHE = 'kh_wh_live_channels';
 function khWhLiveMerge(list) {
@@ -2467,7 +2467,7 @@ function parseLiveTxt(txt, whInfo) {
    这里只做「并进现有直播面板」：同名频道并成备用线路，新频道按源站分组追加，
    这样切台、收藏、EPG 那套逻辑一行都不用改。 */
 var CLBUG_CACHE = 'kh_live_all_v1';
-var CLBUG_TTL = 6 * 3600 * 1000;
+var CLBUG_TTL = 30 * 60 * 1000;   /* 1.7.176b：与中枢探活缓存同频；6 小时会把已换掉的死源继续留在客户端 */
 function khClbugKey(n) { return String(n || '').replace(/[\s·\-—_()（）]/g, '').toLowerCase(); }
 /* 源站写「CCTV13」，本地叫「CCTV-13 新闻」；只做全等匹配会多出一堆重复频道。
    名字规范化后互相包含（≥3 字）就算同一个台。 */
@@ -2502,11 +2502,19 @@ function khClbugMerge(list) {
     var hit = khClbugFind(map, khClbugKey(c.name));
     if (hit) {
       hit.sources = hit.sources || [];
-      for (var u = 0; u < c.urls.length && hit.sources.length < 5; u++) {
-        var dup = false;
-        for (var s = 0; s < hit.sources.length; s++) if (hit.sources[s].url === c.urls[u]) { dup = true; break; }
-        if (!dup) hit.sources.push({ label: 'CLBUG ' + (hit.sources.length + 1), url: c.urls[u] });
+      /* 1.7.176b：内置源是写死的旧地址，多数已死/极慢；中枢探活后的源必须排在前面试播，
+         旧逻辑追加在后面，客户端会先在死源上逐个等超时，表现就是「所有直播都打不开」。 */
+      var lead = [];
+      for (var u = 0; u < c.urls.length && lead.length < 5; u++) {
+        var dup0 = false;
+        for (var s0 = 0; s0 < hit.sources.length; s0++) if (hit.sources[s0].url === c.urls[u]) { dup0 = true; break; }
+        for (var l0 = 0; l0 < lead.length; l0++) if (lead[l0].url === c.urls[u]) { dup0 = true; break; }
+        if (!dup0) lead.push({ label: '实时源 ' + (lead.length + 1), url: c.urls[u], live: 1 });
       }
+      /* 1.7.176d：内置表已逐台核对过身份的频道（id 以 v 开头），保留官方源排第一；
+         第三方清单只做兜底追加，避免旧清单的串台地址盖掉正确官方源。 */
+      if (/^v\d+$/.test(String(hit.id || ''))) hit.sources = hit.sources.concat(lead).slice(0, 5);
+      else if (lead.length) hit.sources = lead.concat(hit.sources).slice(0, 5);
       continue;
     }
     var grp = groupsOk[c.group] ? c.group : '网络直播';
@@ -2731,6 +2739,10 @@ function srcHealthStat(){
 }
 function rankSources(ch){
   var srcs = (ch && ch.sources) ? ch.sources.slice() : [];
+  var iqFresh = '';
+  if(ch && ch.iqilu){
+    try{ var iqC = getStore('kh_iqilu_live', {}) || {}; var iqR = iqC[ch.name]; if(iqR && iqR.url && (Date.now() - Number(iqR.at || 0)) < 20 * 60 * 1000) iqFresh = iqR.url; }catch(eIQ){}
+  }
   if(srcs.length < 2) return srcs;
   var h = srcHealth(), now = Date.now(), arr = [];
   var hub = hubHealth(), hubLive = hub.at && (now - Number(hub.at)) < 6 * 3600000;
@@ -2738,6 +2750,7 @@ function rankSources(ch){
     var r = h[srcs[i].url] || {};
     var banned = r.ban && (now - r.ban) < 1800000;
     var sc = banned ? -1000 : (r.ok || 0) * 10 - (r.fail || 0) * 3;
+    if(iqFresh && srcs[i].url === iqFresh) sc += 500;
     /* 中枢刚测过的结果参与排序：能播 +8，播不了 -60（不足以压过"本地多次成功"，
        但足以把冷启动时的死链排到最后，避免从 0 路开始一条条试）。 */
     if(hubLive){
@@ -3199,6 +3212,51 @@ function khUpgradeInstall(latest){
     if(!pre.ok){ khUpgradeSetStage('failed', pre.reason, {failKind:pre.kind}); toast('⚠️ ' + pre.reason); return; }
   }catch(e){}
   var pick = khUpgradePickUrl(latest);
+  /* 1.7.179：桌面端顶部更新条走原生自动更新桥（下载→SHA256→静默覆盖安装→自动重启），
+     以前直接 window.open(Setup.exe) 会落进内嵌浏览页卡在「加载中/下载中」，装不上。 */
+  if(window.khAutoUpdate && typeof window.khAutoUpdate.run === 'function' &&
+     window.khUpdater && typeof window.khUpdater.installSilent === 'function'){
+    var prevMode = 'download';
+    var finished = false;
+    var fin = function(ok, stage, msg){
+      if(finished) return; finished = true;
+      try{ if(typeof window.khAutoUpdate.setMode === 'function') window.khAutoUpdate.setMode({mode: prevMode}); }catch(e0){}
+      khUpgradeSetStage(stage, msg, {channel:'desktop'});
+      if(!ok) toast('⚠️ ' + msg);
+    };
+    khUpgradeSetStage('download', '正在下载整包安装包并核对 SHA256（约 120MB，请稍候）…', {channel:'desktop'});
+    try{ toast('开始下载 v' + ((latest && latest.versionName) || '') + '，完成后自动安装并重启'); }catch(e1){}
+    Promise.resolve().then(function(){
+      if(typeof window.khAutoUpdate.get !== 'function') return null;
+      return window.khAutoUpdate.get().then(function(g){
+        if(g && g.ok && g.state && g.state.mode) prevMode = String(g.state.mode);
+        if(prevMode === 'off' || prevMode === 'check') return window.khAutoUpdate.setMode({mode:'download'});
+        return null;
+      });
+    }).then(function(){
+      return window.khAutoUpdate.run();
+    }).then(function(r){
+      if(!r || !r.ok){ fin(false, 'failed', '更新下载失败：' + ((r && r.reason) || '未知原因')); return null; }
+      var pl = r.plan || {};
+      if(pl.action === 'uptodate'){ fin(true, 'done', '当前已是最新版本 v' + (pl.current || '')); return null; }
+      if(pl.action === 'idle' || pl.action === 'notice'){ fin(false, 'failed', pl.reason || '当前策略未下载更新包'); return null; }
+      if(!pl.file){ fin(false, 'failed', '未取得安装包文件名'); return null; }
+      khUpgradeSetStage('verify', '下载完成，SHA256 校验通过；正在安装并重启…', {channel:'desktop'});
+      return window.khAutoUpdate.get().then(function(g){
+        var dir = (g && g.ok && g.state && g.state.updateDir) || '';
+        if(!dir){ fin(false, 'failed', '安装未启动：' + ((g && g.reason) || '未找到更新包目录')); return null; }
+        var fp = String(dir).replace(/[\\/]+$/, '') + '\\' + pl.file;
+        return window.khUpdater.installSilent({file: fp, version: pl.remote || ''});
+      });
+    }).then(function(r2){
+      if(!r2) return;
+      if(r2.ok) fin(true, 'done', '已开始安装 v' + ((latest && latest.versionName) || '') + '，程序将自动重启');
+      else fin(false, 'failed', '安装未启动：' + ((r2 && r2.reason) || '未知原因'));
+    }).catch(function(e){
+      fin(false, 'failed', '更新异常：' + ((e && e.message) || e));
+    });
+    return;
+  }
   try{
     if(window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function'){
       /* 设备端安装器只认整包 HAP（增量差分包由原生侧无法直接拼装），不走 delta */
@@ -3420,6 +3478,7 @@ function filteredLive(){
              (c.group || '').toLowerCase().indexOf(kw) >= 0;
     });
   }
+  if(state.liveOnlyOk) all = all.filter(function(c){ return LIVE_STATUS[c.id] !== false; });
   var favMap = {};
   var favArr = getLiveFav();
   for(var fvi=0;fvi<favArr.length;fvi++) favMap[favArr[fvi]] = true;
@@ -3428,7 +3487,7 @@ function filteredLive(){
   if(state.liveGroup !== '全部') all = all.filter(function(c){ return c.group === state.liveGroup; });
   /* 收藏频道置顶，稳定排序：未收藏的保持原相对顺序 */
   all = all.slice().sort(function(a,b){
-    return (inFav(b) ? 1 : 0) - (inFav(a) ? 1 : 0);
+    return ((inFav(b) ? 1 : 0) - (inFav(a) ? 1 : 0)) || ((LIVE_STATUS[a.id] === false ? 1 : 0) - (LIVE_STATUS[b.id] === false ? 1 : 0));
   });
   /* 1.7.166 全球源（iptv-org 1.1 万频道）不进内置列表，只在搜索时由中枢实时检索追加 */
   if(kw && (!state.liveGroup || state.liveGroup === '全部' || state.liveGroup === '全球搜索') && KH_GLOBAL.chs.length){
@@ -3583,17 +3642,24 @@ function renderLiveView(){
   var d = new Date();
   var pad = function(n){ return (n < 10 ? '0' : '') + n; };
   var week = ['日','一','二','三','四','五','六'][d.getDay()];
+  /* 1.7.179：当前可播数按实际频道表动态统计，不再拿 LIVE_STATUS 的旧内置键数量（会显示成 86）。 */
+  var okCount = 0;
+  for(var oi = 0; oi < all.length; oi++){ if(LIVE_STATUS[all[oi].id] !== false) okCount++; }
+  var offCount = all.length - okCount;
   var h = '<div class="live-hero"><div class="live-hero-in">' +
     '<div class="lh-tag">LIVE TV · 电视直播</div>' +
     '<h1>打开就播，像看电视一样换台</h1>' +
-    '<p><b>内置 ' + LIVE_CHANNELS.length + ' 个频道，全部线路逐条实测可播（共 ' + khSrcCount() + ' 条线路，' + khMultiCount() + ' 个频道带备用线路）</b>：' +
+    '<p><b>内置 ' + all.length + ' 个频道，' + okCount + ' 个当前可播' + (offCount ? '，' + offCount + ' 个暂不可播已置底并标记' : '') +
+      '（共 ' + khSrcCount() + ' 条线路，' + khMultiCount() + ' 个频道带备用线路）</b>：' +
       '央视频道、卫视、中国港澳台地区与城市频道，点开即播；主源卡住自动切备用，仍失败会标记失效并回传中枢。</p>' +
       (LIVE_MISSING.length ? '<p style="margin-top:6px;color:#9AA6C4">另有 ' + LIVE_MISSING.length + ' 个频道当前没有可用公开线路，已暂时下线，不再在「全部」里占位；下方「待补源」可查看名单。</p>' : '') +
     '<div class="live-stats"><span><b>' + all.length + '</b>个频道</span>' +
       '<span><b>' + LIVE_CHANNELS.length + '</b>个预置</span>' +
       '<span><b>' + LIVE_CHANNELS.filter(function(c){return c.net;}).length + '</b>路网络直播</span>' +
       '<span><b>' + mine.length + '</b>个自建</span>' +
-      '<span><b>' + getLiveFav().length + '</b>个收藏</span>' + '<span><b>' + Object.keys(LIVE_STATUS).filter(function(k){return LIVE_STATUS[k];}).length + '</b>个当前可播</span></div>' +
+      '<span><b>' + getLiveFav().length + '</b>个收藏</span>' +
+      '<span><b>' + okCount + '</b>个当前可播</span>' +
+      (offCount ? '<span><b>' + offCount + '</b>个暂不可播</span>' : '') + '</div>' +
     '</div><div class="live-clock"><div class="t" id="heroClock">' +
       pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
     '</div><div class="d">' + (d.getMonth()+1) + ' 月 ' + d.getDate() + ' 日 · 星期' + week + '</div></div></div>';
@@ -3601,6 +3667,7 @@ function renderLiveView(){
   h += '<div class="live-searchbox" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
     '<span style="font-size:12px;color:#9AA6C4;flex:1;min-width:210px">🔄 自动检测已开启 · ' +
       esc(sourceStatusLine()) + ' · ' + esc(khDeviceLine()) + '</span>' +
+    '<button class="qbtn" data-act="live-only"' + (state.liveOnlyOk ? ' style="border-color:#38BDF8;color:#7DD3FC"' : '') + '>' + (state.liveOnlyOk ? '只看可播：已开启' : '只看可播') + '</button>' +
     '<button class="qbtn" data-act="src-update">⟳ 立即更新源清单</button>' +
     '<button class="qbtn" data-act="src-health-reset">重置健康记录</button></div>';
   h += '<div class="live-searchbox"><span>🔍</span>' +
@@ -3712,28 +3779,67 @@ function openLiveChannel(ch, startIndex){
   var m = liveMovieObj(ch);
   /* 显式指定线路（自检入口 / 用户手选）直接播，不插探测 */
   if(startIndex !== undefined){ openPlayer(m, startIndex); return; }
-  /* 1.7.169：冷启动竞速。多等最多 1.7 秒，换掉"撞死链干等十几秒"。
-     seq 用于丢弃过期结果 —— 探测期间用户又切了台，旧结果不能顶掉新的。 */
   var seq = (state.__liveSeq = (state.__liveSeq || 0) + 1);
-  if(typeof khLiveRank === 'function'){
-    khLiveRank(ch, function(order){
-      if(seq !== state.__liveSeq) return;
-      if(order && order.length){
-        var byUrl = {}, arr = [];
-        for(var a=0;a<m.sources.length;a++) byUrl[m.sources[a].url] = m.sources[a];
-        for(var b=0;b<order.length;b++){
-          if(byUrl[order[b]]){ arr.push(byUrl[order[b]]); delete byUrl[order[b]]; }
+  function proceed(){
+    if(seq !== state.__liveSeq) return;
+    if(typeof khLiveRank === 'function'){
+      khLiveRank(ch, function(order){
+        if(seq !== state.__liveSeq) return;
+        if(order && order.length){
+          var byUrl = {}, arr = [];
+          for(var a=0;a<m.sources.length;a++) byUrl[m.sources[a].url] = m.sources[a];
+          for(var b=0;b<order.length;b++){
+            if(byUrl[order[b]]){ arr.push(byUrl[order[b]]); delete byUrl[order[b]]; }
+          }
+          for(var c=0;c<m.sources.length;c++){
+            if(byUrl[m.sources[c].url]){ arr.push(m.sources[c]); delete byUrl[m.sources[c].url]; }
+          }
+          if(arr.length) m.sources = arr;
         }
-        for(var c=0;c<m.sources.length;c++){
-          if(byUrl[m.sources[c].url]){ arr.push(m.sources[c]); delete byUrl[m.sources[c].url]; }
+        openPlayer(m, 0);
+      });
+      return;
+    }
+    openPlayer(m, 0);
+  }
+  /* 1.7.176e：山东台走带时效签名地址，开播前先让中枢换取最新地址并前置，不再先撞过期源；
+     其他台不等待这次请求，直接走原竞速逻辑。 */
+  var iqFresh = false;
+  if(ch.iqilu === 1 && typeof khFetch === 'function'){
+    khFetch('/api/live/refill?name=' + encodeURIComponent(ch.name) + '&limit=4&force=1', { cache:'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(seq !== state.__liveSeq) return;
+        var urls = (d && d.ok && Array.isArray(d.urls) && d.urls.length) ? d.urls : ((d && Array.isArray(d.added)) ? d.added : []);
+        if(urls.length){
+          try{ var iqC2 = getStore('kh_iqilu_live', {}) || {}; iqC2[ch.name] = {url:urls[0], at:Date.now()}; setStore('kh_iqilu_live', iqC2); }catch(eIQ2){}
+          var old = (m.sources || []).slice(), ordered = [];
+          urls.forEach(function(u){
+            if(!u) return;
+            var hit = null;
+            for(var oi=0; oi<old.length; oi++) if(old[oi] && old[oi].url === u){ hit = old[oi]; break; }
+            if(hit) ordered.push(hit);
+            else if(ordered.length < 5) ordered.push({ label:'实时源 ' + (ordered.length + 1), url:u, live:1 });
+          });
+          old.forEach(function(s){ if(s && !ordered.some(function(x){ return x.url === s.url; }) && !/streamlive\d*\.iqilu\.com/i.test(s.url || '')) ordered.push(s); });
+          if(ordered.length){ m.sources = ordered.slice(0,6); ch.sources = ordered.slice(0,5); iqFresh = true; }
         }
-        if(arr.length) m.sources = arr;
-      }
-      openPlayer(m, 0);
-    });
+      })
+      .catch(function(){})
+      .then(function(){
+        if(seq !== state.__liveSeq) return;
+        if(iqFresh){
+          /* 1.7.181：已经拿到刚换的官方地址，必须绕过 5 分钟竞速缓存（它会把旧地址排回第一）
+             直接以新地址起播，避免先撞 403 过期源、等十几秒才切到新源。 */
+          try{ delete KH_LIVE_RANK_CACHE[ch.id]; }catch(eIQ3){}
+          openPlayer(m, 0);
+          return;
+        }
+        proceed();
+      });
     return;
   }
-  openPlayer(m, 0);
+  proceed();
 }
 function switchLive(delta){
   if(!state.movie || !state.movie.live) return;
@@ -3963,6 +4069,8 @@ function liveAction(act, node){
       openLiveChannel(all[i]); return; } }
   } else if(act === 'live-fav'){
     toggleLiveFav(node.getAttribute('data-id'));
+  } else if(act === 'live-only'){
+    state.liveOnlyOk = !state.liveOnlyOk; render();
   } else if(act === 'live-group'){
     state.liveGroup = node.getAttribute('data-group'); render();
   } else if(act === 'live-more'){

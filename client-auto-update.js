@@ -215,51 +215,81 @@ function fetchJson(url, cb) {
   } catch (e) { finish(e); }
 }
 
-function download(url, dest, cb) {
+function download(url, dest, cb, opts) {
   let done = false;
   const finish = (err) => { if (done) return; done = true; cb(err); };
   try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (e) {}
-  const part = dest + '.part';
+  /* 1.7.182：.part 按目标包 SHA 前 12 位分文件，避免旧版本残片被新版本 Range 续传拼出坏包 */
+  const shaKey = opts && opts.sha256 ? String(opts.sha256).slice(0, 12) : '';
+  const part = dest + (shaKey ? ('.' + shaKey) : '') + '.part';
   /* 断点续传（1.7.132）：上次中断留下的 .part 直接接着下，不再从 0 重来。
      弱网重下 105MB 是最贵的失败成本，这里用 Range + 追加写把它消掉。 */
   let from = 0;
   try { if (fs.existsSync(part)) from = fs.statSync(part).size; } catch (e) { from = 0; }
+  let best = from, hardFails = 0, retries = 0;
   const go = (start) => {
     const headers = { 'user-agent': 'HongHubAutoUpdate/1.0' };
     if (start > 0) headers.range = 'bytes=' + start + '-';
-    let req;
+    let req = null, out = null, stallTimer = null, lastData = Date.now(), settled = false;
+    const stopTimers = () => { if (stallTimer) { clearInterval(stallTimer); stallTimer = null; } };
+    /* 1.7.182 断线自动续传：Tailscale 公网漏斗/弱网会在下载几 MB 后 ECONNRESET。
+       以前一次 reset 就整轮失败；现在只要 .part 还在变长就立刻按 Range 从断点续，不丢已下字节。
+       连续 6 次没有任何新增字节（或累计 200 次）才判失败。 */
+    const retry = (err) => {
+      if (settled || done) return;
+      settled = true; stopTimers();
+      try { res && res.destroy(); } catch (e) {}
+      const afterOut = () => {
+        let cur = 0; try { cur = fs.statSync(part).size; } catch (e2) { cur = 0; }
+        if (cur > best) { best = cur; hardFails = 0; } else hardFails++;
+        if (hardFails >= 6 || retries >= 200) return finish(err);
+        retries++;
+        setTimeout(() => go(cur), Math.min(4000, 500 * retries));
+      };
+      if (out && !out.writableEnded) { try { out.end(afterOut); } catch (e3) { afterOut(); } }
+      else afterOut();
+    };
+    let res = null;
     try {
-      req = require('https').get(url, { timeout: 300000, headers: headers }, (res) => {
-        if ([301, 302, 303, 307, 308].indexOf(res.statusCode) >= 0 && res.headers.location) {
-          res.resume();
-          let abs; try { abs = new URL(res.headers.location, url).toString(); } catch (e) { return finish(new Error('跳转地址非法')); }
+      req = require('https').get(url, { timeout: 300000, headers: headers }, (r) => {
+        res = r;
+        if ([301, 302, 303, 307, 308].indexOf(r.statusCode) >= 0 && r.headers.location) {
+          r.resume(); settled = true; stopTimers();
+          let abs; try { abs = new URL(r.headers.location, url).toString(); } catch (e) { return finish(new Error('跳转地址非法')); }
           if (!/^https:/i.test(abs)) return finish(new Error('跳转后不是 https，拒绝'));
           done = true;   // 交给下一跳
-          return download(abs, dest, cb);
+          return download(abs, dest, cb, opts);
         }
         /* 416：本地 .part 比远端还大（多半是旧版本残片），清掉重下 */
-        if (res.statusCode === 416) {
-          res.resume();
+        if (r.statusCode === 416) {
+          r.resume(); settled = true; stopTimers();
           try { fs.unlinkSync(part); } catch (e) {}
           done = true;
-          return download(url, dest, cb);
+          return download(url, dest, cb, opts);
         }
-        if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); return finish(new Error('HTTP ' + res.statusCode)); }
-        const append = (res.statusCode === 206 && start > 0);
+        if (r.statusCode !== 200 && r.statusCode !== 206) { r.resume(); settled = true; stopTimers(); return finish(new Error('HTTP ' + r.statusCode)); }
+        const append = (r.statusCode === 206 && start > 0);
         /* 续传请求却回 200（服务端不支持 Range）：必须清空重下，否则前后段重复拼接 */
         if (start > 0 && !append) { try { fs.unlinkSync(part); } catch (e) {} }
-        const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
-        res.pipe(out);
+        out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
+        r.on('data', () => { lastData = Date.now(); });
+        r.pipe(out);
+        r.on('error', (e) => retry(e));
+        r.on('aborted', () => retry(new Error('连接被中断')));
+        r.on('close', () => { if (!r.complete) retry(new Error('连接提前关闭')); });
         out.on('finish', () => {
+          if (settled || done) return;
+          settled = true; stopTimers();
           try { fs.renameSync(part, dest); } catch (e) { return finish(e); }
           finish(null);
         });
-        out.on('error', finish);
-        res.on('error', finish);
+        out.on('error', (e) => { if (!(settled || done)) { settled = true; stopTimers(); finish(e); } });
+        /* 卡死看护：45 秒没有任何新字节就主动断开，按已落盘大小续传 */
+        stallTimer = setInterval(() => { if (Date.now() - lastData > 45000) retry(new Error('下载停滞超时')); }, 15000);
       });
-      req.on('timeout', () => { try { req.destroy(); } catch (e) {} finish(new Error('下载超时')); });
-      req.on('error', finish);
-    } catch (e) { finish(e); }
+      req.on('timeout', () => { try { req.destroy(new Error('下载超时')); } catch (e) {} });
+      req.on('error', (e) => retry(e));
+    } catch (e) { retry(e); }
   };
   go(from);
 }
@@ -565,7 +595,7 @@ function checkOnce(opts) {
         resolve({ ok: true, plan: p, ready: true, installed: false });
       };
       if (reused) { afterDownload(null); return; }
-      download(p.url, dest, afterDownload);
+      download(p.url, dest, afterDownload, { sha256: p.sha256 });
     });
   });
 }
@@ -605,5 +635,5 @@ function start(opts) {
 module.exports = {
   cmp, checkDownloadUrl, sha256File, plan, nextDelay, checkOnce, detectInstallNoChange, start, readState, writeState,
   channelManifestUrl, DEFAULT_MANIFEST,
-  unzipTo, flattenRoot, findMainExe, isSetupDir, applyPortableUpdate
+  unzipTo, flattenRoot, findMainExe, isSetupDir, applyPortableUpdate, download
 };

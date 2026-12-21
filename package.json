@@ -1,14 +1,14 @@
 {
   "name": "honghub-desktop",
-  "version": "1.7.175",
+  "version": "1.7.185",
   "description": "鸿汇影 · 免费桌面版：双端隔离（开发端运维面板 / 客户端纯净影视页）+ 远程问题自动收集 + 实时更新 + 可扩展功能 + 一键自愈 + 换版免人工",
   "main": "electron-main.js",
   "scripts": {
     "start": "node server/server.js",
     "desktop": "node server/server.js",
     "build:app": "node scripts/run-python.js build_desktop.py",
-    "pack": "node scripts/check-alert-evidence.js && node scripts/build-exe.js --no-bump && node scripts/sign-variants.js && node scripts/build-client-exe.js && node scripts/auto-release.js && node scripts/sync-dev-hotdir.js && node scripts/tidy-delivery.js",
-    "pack:release": "node scripts/check-alert-evidence.js && node scripts/version.js --bump && node scripts/build-exe.js --no-bump && node scripts/sign-variants.js && node scripts/build-client-exe.js && node scripts/auto-release.js && node scripts/sync-dev-hotdir.js && node scripts/tidy-delivery.js",
+    "pack": "node scripts/pack-release.js",
+    "pack:release": "node scripts/pack-release.js --bump",
     "dev:hot": "node scripts/sync-dev-hotdir.js",
     "docs:desktop": "node scripts/desktop-docs.js",
     "docs:index": "node scripts/desktop-handover.js",
@@ -93,9 +93,9 @@
     "kaihong:bundle:dry": "python harmony/build_bundle.py --skip-split"
   },
   "devDependencies": {
-    "electron": "^45.4.1",
-    "electron-builder": "^24.13.3",
-    "playwright-core": "^1.65.1"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
   },
   "build": {
     "appId": "com.honghub.desktop",
@@ -134,6 +134,7 @@
       "!server/data/*.md",
       "!server/data/*.txt",
       "!server/data/catalog-snapshot-*.json",
+      "server/data/live-all-cache.json",
       "!server/data/manifest.before-*.json",
       "!app/lib/*.md",
       "!**/*.bak",
@@ -176,5 +177,5 @@
   },
   "license": "MIT",
   "author": "HongHub",
-  "versionCode": 1000291
+  "versionCode": 1000301
 }

@@ -90,6 +90,28 @@ if (KH_DISABLE_GPU) {
   console.log('[兼容] 已按本机开关关闭硬件加速（软渲染模式）');
 }
 
+/* 1.7.180：视频解码方式开关（自动 / 硬解优先 / 软解优先）。
+   软解优先只关 Chromium 的硬件视频解码（disable-accelerated-video-decode），
+   保留界面合成；必须在 app ready 之前 appendSwitch 才生效。 */
+const KH_DECODE_FILE = (function () {
+  try { return path.join(app.getPath('userData'), 'decode-mode.json'); } catch (e) { return ''; }
+})();
+function khReadDecodeMode() {
+  if (process.env.KH_DECODE_MODE === 'soft' || process.env.KH_SOFT_DECODE === '1') return 'soft';
+  if (process.env.KH_DECODE_MODE === 'hard') return 'hard';
+  try {
+    const o = JSON.parse(fs.readFileSync(KH_DECODE_FILE, 'utf8')) || {};
+    const m = String(o.mode || '');
+    if (m === 'soft' || m === 'hard' || m === 'auto') return m;
+  } catch (e) { /* 首次运行 / 文件损坏按自动 */ }
+  return 'auto';
+}
+const KH_DECODE_MODE = khReadDecodeMode();
+if (KH_DECODE_MODE === 'soft') {
+  try { app.commandLine.appendSwitch('disable-accelerated-video-decode'); } catch (e) { /* 忽略 */ }
+  console.log('[解码] 已按设置关闭硬件视频解码（软解优先）');
+}
+
 /* 1.7.163 崩溃看门狗 ----------------------------------------------------
    以前渲染进程崩溃只在内存里重载 3 次，重载完就停在那张「请关闭重开」的提示页，
    客户不会看、也不会来找你。现在把崩溃计数落盘（跨进程重启也记得）：
@@ -594,6 +616,35 @@ ipcMain.handle('kh:soft-gpu-set', (e, arg) => {
     const r = bootCheck.setSoftGpu(want, { userData: app.getPath('userData') });
     if (r && r.ok) console.log('[兼容] 软渲染开关已' + (want ? '打开' : '关闭') + '，重启生效');
     return r;
+  } catch (e) {
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
+  }
+});
+
+/* 视频解码方式（1.7.180）：get 返回保存值与当前进程实际生效值；set 落盘，重启后生效。 */
+ipcMain.handle('kh:decode-get', () => {
+  try {
+    let saved = 'auto';
+    try {
+      const o = JSON.parse(fs.readFileSync(KH_DECODE_FILE, 'utf8')) || {};
+      const m = String(o.mode || '');
+      if (m === 'soft' || m === 'hard' || m === 'auto') saved = m;
+    } catch (e) { /* 无文件按自动 */ }
+    const gpuOff = !!KH_DISABLE_GPU || !!KH_SAFE_MODE;
+    const softActive = gpuOff || KH_DECODE_MODE === 'soft';
+    return { ok: true, saved: saved, effective: softActive ? 'soft' : (KH_DECODE_MODE === 'hard' ? 'hard' : 'auto'), gpuOff: gpuOff, restart: true };
+  } catch (e) {
+    return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
+  }
+});
+ipcMain.handle('kh:decode-set', (e, arg) => {
+  try {
+    const raw = String((arg && arg.mode) || 'auto');
+    const mode = ['auto', 'hard', 'soft'].indexOf(raw) >= 0 ? raw : 'auto';
+    fs.mkdirSync(path.dirname(KH_DECODE_FILE), { recursive: true });
+    fs.writeFileSync(KH_DECODE_FILE, JSON.stringify({ schema: 1, mode: mode, at: new Date().toISOString() }, null, 2) + '\n', 'utf8');
+    console.log('[解码] 解码方式已保存为 ' + mode + '，重启软件后生效');
+    return { ok: true, saved: mode, restart: true };
   } catch (e) {
     return { ok: false, reason: String((e && e.message) || e).slice(0, 160) };
   }

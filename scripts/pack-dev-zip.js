@@ -42,14 +42,11 @@ try {
   fs.writeFileSync(edPath, JSON.stringify({ schema: 1, edition: 'dev', channel: 'dev', version: v, issuedAt: new Date().toISOString() }, null, 2) + '\n', 'utf8');
 } catch (e) { log('写 edition.json 失败（不影响打包）：' + (e && e.message)); }
 
-const seven = [
-  path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe'),
-  path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'ia32', '7za.exe')
-].find((p) => fs.existsSync(p));
+const seven = require('./lib/seven').findSeven();
 
 let ok = false;
 if (seven) {
-  const r = spawnSync(seven, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zip, UNPACKED], { stdio: 'ignore' });
+  const r = spawnSync(seven, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zip, path.basename(UNPACKED)], { stdio: 'ignore', cwd: path.dirname(UNPACKED) });
   ok = r.status === 0;
 }
 if (!ok) {

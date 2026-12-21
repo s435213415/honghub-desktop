@@ -232,9 +232,107 @@
     return added;
   }
 
+  /* 1.7.176：桌面端 / 局域网网页走本机服务采集。
+     渲染进程直接 fetch 跨域采集站会被 CORS 挡掉，表现为「taopian 有 30 条、其它全是 Failed to fetch」；
+     本机服务用 Node fetch 没有跨域限制，且与后台定时采集、后中枢脱机采集复用同一套采集器。 */
+  function useServerCollector(){
+    try{
+      if(window.KHHap && typeof window.KHHap.netGet === 'function') return false;  /* 开鸿走原生 http 桥 */
+      if(typeof window.khFetch !== 'function') return false;
+      return /^https?:$/.test(String(location.protocol || ''));
+    }catch(e){ return false; }
+  }
+  function runViaServer(opt){
+    var cb = (typeof opt.onProgress === 'function') ? opt.onProgress : null;
+    var t0 = Date.now();
+    var body = {};
+    if(opt.deep) body.pages = 0;
+    else if(Number(opt.pages) > 0) body.pages = Number(opt.pages);
+    /* 1.7.176b：立即采集（非深轮）不再顺带扫全部原生二级分类，否则每站几十个分类把候选灌到几千条，
+       探活要十几分钟；需要补全长尾分类时走深轮（deep=true）。 */
+    if(!opt.deep) body.nativeCats = false;
+    function readSrv(){
+      return window.khFetch('/api/vod/collect/status', { cache: 'no-store' }).then(function(r){ return r.json(); });
+    }
+    function paint(st){
+      st = st || {};
+      if(!cb) return;
+      try{
+        var probing = st.stage === '探活' && Number(st.probeTotal) > 0;
+        cb({ phase: 'site', done: probing ? (st.probeDone || 0) : (st.sitesDone || 0), total: probing ? st.probeTotal : (st.sitesTotal || 0), totalItems: st.hits || 0,
+          added: st.usable || 0, site: st.message || st.stage || '', ok: true,
+          failed: (st.errors || []).length, elapsedMs: st.elapsedMs || 0, server: true });
+      }catch(e){}
+    }
+    var start = window.khFetch('/api/vod/collect/run', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store'
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ return { status: r.status, data: d || {} }; });
+    }).then(function(res){
+      /* 409 = 已有任务在运行：不报错，直接接管进度条看它跑完 */
+      if(res.status === 409 || (res.data && res.data.running)) return readSrv();
+      if(!res.data || !res.data.ok) throw new Error((res.data && res.data.error) || '启动采集失败');
+      return readSrv();
+    });
+    return start.then(function(first){
+      first = first || {};
+      paint(first);
+      return new Promise(function(resolve){
+        var last = first, timer = null, stopped = false, fails = 0;
+        function finish(st){
+          if(stopped) return;
+          stopped = true;
+          if(timer) clearTimeout(timer);
+          st = st || last || {};
+          var now = Date.now();
+          var rec = readStatus() || {};
+          /* 用服务端结果覆盖旧的跨域失败缓存，避免设置页继续挂一片 Failed to fetch 红字 */
+          rec.at = st.finishedAt || now;
+          rec.added = st.usable || 0;
+          rec.lastTotal = st.hits || 0;
+          rec.lastSites = st.sitesDone || 0;
+          rec.ms = st.elapsedMs || (now - t0);
+          rec.mode = 'server';
+          rec.failedSites = (st.errors || []).length;
+          rec.runs = Number(rec.runs || 0) + 1;
+          rec.sites = {};
+          rec.server = true;
+          var errs = st.errors || [];
+          for(var i = Math.max(0, errs.length - 6); i < errs.length; i++){
+            var e = errs[i] || {};
+            var key = e.site ? ('站点 ' + e.site) : '采集站';
+            rec.sites[key] = { n: 0, fail: 1, err: e.zh || e.raw || '' };
+          }
+          writeStatus(rec);
+          try{ if(typeof render === 'function') render(); }catch(e2){}
+          resolve({ ok: true, cancelled: st.stage === '已取消', total: st.hits || 0, added: st.usable || 0,
+            failedSites: rec.failedSites, sites: errs.map(function(x){ return { name: (x && x.site) || '', n: 0, err: (x && (x.zh || x.raw)) || '' }; }),
+            ms: rec.ms, server: true });
+        }
+        function tick(){
+          if(stopped) return;
+          readSrv().then(function(st){
+            last = st || last;
+            paint(last);
+            if(!last.running){ finish(last); return; }
+            fails = 0;
+            timer = setTimeout(tick, 1500);
+          }).catch(function(){
+            fails++;
+            if(fails >= 20){ finish(last); return; }
+            timer = setTimeout(tick, 2000);
+          });
+        }
+        if(first.running === false){ finish(first); return; }
+        timer = setTimeout(tick, 1200);
+      });
+    });
+  }
+
   /* khCollectRun({maxSites, pages}) → Promise<{added, sites}> */
   window.khCollectRun = function(opt){
     opt = opt || {};
+    if(useServerCollector()) return runViaServer(opt);
     /* 站点不设上限：默认把清单里的站全采一遍。
        快轮（默认）：每站只取第 1 页最新 20 条、8 秒超时、并发 6 —— 目标是几十秒补完新片；
        深轮（deep）：翻到底 + 15 秒超时 + 并发 4，慢但把老片库补全，每天跑一次。 */
@@ -338,11 +436,17 @@
     });
   };
 
-  window.khCollectCancel = function(){ CANCEL = true; return { ok: true }; };
+  window.khCollectCancel = function(){
+    CANCEL = true;
+    if(useServerCollector()){
+      try{ window.khFetch('/api/vod/collect/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' }).catch(function(){}); }catch(e){}
+    }
+    return { ok: true };
+  };
   window.khCollectErrText = errText;
   window.khCollectStatus = function(){
     var st = readStatus() || {};
-    var out = { at: st.at || 0, runs: st.runs || 0, lastTotal: st.lastTotal || 0, added: st.added || 0, ms: st.ms || 0, mode: st.mode || '', sites: [] };
+    var out = { at: st.at || 0, runs: st.runs || 0, lastTotal: st.lastTotal || 0, added: st.added || 0, ms: st.ms || 0, mode: st.mode || '', server: !!st.server, sites: [] };
     var sites = st.sites || {};
     var ks = Object.keys(sites);
     for(var i = 0; i < ks.length; i++){
@@ -364,19 +468,24 @@
       }catch(e){ when = '未知'; }
     }
     var _esc = function(x){ try{ return (typeof esc === 'function') ? esc(x) : String(x); }catch(e){ return String(x); } };
-    var html = '<p>自动采集：' + (on ? '已开启（快轮 3 小时 / 深轮 1 天）' : '已关闭') + ' · 上次：' + _esc(when) +
-      ' · 累计 ' + st.runs + ' 轮 · 上轮候选 ' + st.lastTotal + ' 条 · 新入库 ' + (st.added || 0) + ' 部' +
-      (st.ms ? (' · 用时 ' + Math.round(st.ms / 1000) + ' 秒（' + (st.mode === 'deep' ? '深轮' : '快轮') + '）') : '') + '</p>';
+    var html = '<p>端上自动采集：' + (on ? '已开启（快轮 3 小时 / 深轮 1 天）' : '已关闭') +
+      (!on && st.server ? ' · 本机服务仍在自动采集（不受此开关影响）' : '') + ' · 上次：' + _esc(when) +
+      ' · 累计 ' + st.runs + ' 轮 · ' + (st.server
+        ? ('上轮命中 ' + st.lastTotal + ' 条 · 可用 ' + (st.added || 0) + ' 条')
+        : ('上轮候选 ' + st.lastTotal + ' 条 · 新入库 ' + (st.added || 0) + ' 部')) +
+      (st.ms ? (' · 用时 ' + Math.round(st.ms / 1000) + ' 秒（' + (st.mode === 'deep' ? '深轮' : (st.mode === 'server' ? '本机服务' : '快轮')) + '）') : '') + '</p>';
     if(st.sites.length){
       var rows = [];
       for(var i = 0; i < st.sites.length && i < 6; i++){
         var s = st.sites[i], host = '';
         try{ host = String(s.api || '').replace(/^https?:\/\//, '').split('/')[0]; }catch(e){ host = String(s.api || ''); }
-        rows.push('<div class="platnote">· ' + _esc(host) + '：' + s.n + ' 条' +
+        var isSrv = /^站点 /.test(String(s.api || ''));
+        rows.push('<div class="platnote">· ' + _esc(isSrv ? s.api : host) + (isSrv ? '' : ('：' + s.n + ' 条')) +
           (s.fail ? (' · 连续失败 ' + s.fail + (s.err ? '（' + _esc(String(s.err).slice(0, 40)) + '）' : '')) : '') + '</div>');
       }
       html += rows.join('');
     }
+    html += '<div style="margin:6px 0 2px"><button class="qbtn" data-act="collect-auto-toggle">' + (on ? '⏸ 关闭端上自动采集' : '▶ 开启端上自动采集') + '</button></div>';
     return html;
   };
 
@@ -391,25 +500,47 @@
     }catch(e){}
     return !!window.KH_HARMONY;
   }
+  var AUTO_TIMERS = [];
+  function clearAutoTimers(){
+    for(var i = 0; i < AUTO_TIMERS.length; i++){
+      try{ clearInterval(AUTO_TIMERS[i]); }catch(e){}
+      try{ clearTimeout(AUTO_TIMERS[i]); }catch(e2){}
+    }
+    AUTO_TIMERS = [];
+  }
+  window.khCollectAutoOn = function(){ return autoOn(); };
   window.khCollectAuto = function(){
     if(!autoOn()) return false;
+    if(AUTO_TIMERS.length) return true;   /* 已排过定时，避免重复定时 */
     /* 快轮：启动 12 秒后一次，之后每 3 小时一次（每站第 1 页，几十秒补完新片） */
-    setTimeout(function(){
+    AUTO_TIMERS.push(setTimeout(function(){
       try{ window.khCollectRun({}); }catch(e){}
-    }, 12000);
-    setInterval(function(){
+    }, 12000));
+    AUTO_TIMERS.push(setInterval(function(){
       try{ window.khCollectRun({}); }catch(e){}
-    }, 3 * 3600 * 1000);
+    }, 3 * 3600 * 1000));
     /* 深轮：超过 24 小时没跑过，启动 8 分钟后补一次（翻到底，把老片库补全） */
     try{
       var st = readStatus() || {};
       if(Date.now() - Number(st.lastDeep || 0) > 24 * 3600 * 1000){
-        setTimeout(function(){ try{ window.khCollectRun({ deep: true }); }catch(e){} }, 8 * 60 * 1000);
+        AUTO_TIMERS.push(setTimeout(function(){ try{ window.khCollectRun({ deep: true }); }catch(e){} }, 8 * 60 * 1000));
       }
     }catch(e){}
-    setInterval(function(){
+    AUTO_TIMERS.push(setInterval(function(){
       try{ window.khCollectRun({ deep: true }); }catch(e){}
-    }, 24 * 3600 * 1000);
+    }, 24 * 3600 * 1000));
     return true;
+  };
+  /* 设置页开关：开=写入 kh_collect_auto=1 并立刻排定时 + 1.2 秒后跑一轮快轮；关=清掉所有定时 */
+  window.khCollectSetAuto = function(on){
+    on = !!on;
+    try{ setStore('kh_collect_auto', on ? 1 : 0); }catch(e){}
+    clearAutoTimers();
+    if(on){
+      window.khCollectAuto();
+      AUTO_TIMERS.push(setTimeout(function(){ try{ window.khCollectRun({}); }catch(e){} }, 1200));
+      return true;
+    }
+    return false;
   };
 })();

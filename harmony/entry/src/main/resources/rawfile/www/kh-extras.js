@@ -84,8 +84,10 @@
     function applySavedRate() {
       var v = video(), st = W.state;
       var id = mid(); if (!v || !st) return;
-      var r = id ? Number(rateMap()[id]) : 0;
-      if (!r || !isFinite(r) || r < 0.5 || r > 3) r = Number(st.rate) || 1;  /* 没记过就沿用当前全局值 */
+      var r = 1;
+      /* 1.7.176b：不再按片恢复历史倍速。实测倍速残留会让声音变调跑偏；
+         用户本集手动改的倍速仍然生效，但每次新开/换集回到 1× 原声。 */
+      try { v.preservesPitch = true; if ('webkitPreservesPitch' in v) v.webkitPreservesPitch = true; } catch (e) {}
       try { v.playbackRate = r; } catch (e) {}
       st.rate = r;
       var b = W.els && W.els.btnRate;

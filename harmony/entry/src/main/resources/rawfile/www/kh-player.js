@@ -186,6 +186,18 @@ function openPlayer(m, startIndex){
   try{ if(typeof khCancelAutoNext === 'function') khCancelAutoNext(false); }catch(e0){}
   state.movie = m;
   state.srcIndex = 0;
+  try{ khUpdateDecodeBtn(); }catch(eD){}   /* 1.7.182 播放器解码按钮初始化为已保存档位 */
+  /* 1.7.176b：新开片/换集一律回到 1×，不让上次残留的 1.25×/2× 把声音放得跑调 */
+  state.rate = 1;
+  try{
+    if(els.video){
+      els.video.defaultPlaybackRate = 1;
+      els.video.playbackRate = 1;
+      els.video.preservesPitch = true;
+      if('webkitPreservesPitch' in els.video) els.video.webkitPreservesPitch = true;
+    }
+    if(els.btnRate){ els.btnRate.textContent = '1×'; els.btnRate.classList.remove('on'); }
+  }catch(eRate){}
   /* 1.7.126 分集：进播放页先按首集地址反查当前集号，换片/换集都从这里对齐 */
   state.epIndex = 0;
   if(m && Array.isArray(m.eps) && m.eps.length > 1){
@@ -731,10 +743,11 @@ function destroyHls(){
    抽成独立函数便于自检直接调用，也保证「原生不支持 HLS」的设备上组件一定可用。 */
 /* 1.7.158b：原第二兜底写的是 jsdelivr，本机实测 8 秒只下 82KB/415KB（同源 6ms 完整），
    等于没有兜底。改为国内镜像优先：npmmirror 实测 0.87s / 415,253 B 完整；unpkg 4.3s 排最后。 */
+/* 1.7.185：hls.js 升级到 1.7.5（原 1.5.20）。本地 lib/hls.min.js 优先（不依赖外网 CDN），CDN 兜底。 */
 var HLS_LIB_URLS = [
   'lib/hls.min.js',
-  'https://registry.npmmirror.com/hls.js/1.5.20/files/dist/hls.min.js',
-  'https://unpkg.com/hls.js@1.5.20/dist/hls.min.js'
+  'https://registry.npmmirror.com/hls.js/1.7.5/files/dist/hls.min.js',
+  'https://unpkg.com/hls.js@1.7.5/dist/hls.min.js'
 ];
 var hlsLibLoading = false;
 var hlsLibWaiters = [];
@@ -941,8 +954,10 @@ function khCompatMode(){
 }
 var KH_MEM_TIERS = {
   tiny:   { maxBufferLength:4,  maxMaxBufferLength:8,  maxBufferSize:6*1000*1000,  backBufferLength:5,  startLevel:0,  enableWorker:false, capLevel:0,  estimate:300000,  guardMs:30000 },
-  low:    { maxBufferLength:6,  maxMaxBufferLength:12, maxBufferSize:10*1000*1000, backBufferLength:10, startLevel:0,  enableWorker:false, capLevel:1,  estimate:450000,  guardMs:25000 },
-  medium: { maxBufferLength:12, maxMaxBufferLength:24, maxBufferSize:24*1000*1000, backBufferLength:20, startLevel:-1, enableWorker:true,  capLevel:-1, estimate:800000,  guardMs:20000 },
+  /* 1.7.176b：实测 4 核老机（i5-6200U 软渲染）12 秒直播缓冲仍会出现声音一顿一顿；
+     把中/低档缓冲加厚，并在起播时并行预取首个分片，减少网络抖动导致的音频断流。 */
+  low:    { maxBufferLength:10, maxMaxBufferLength:20, maxBufferSize:16*1000*1000, backBufferLength:10, startLevel:0,  enableWorker:false, capLevel:1,  estimate:450000,  guardMs:25000 },
+  medium: { maxBufferLength:20, maxMaxBufferLength:40, maxBufferSize:32*1000*1000, backBufferLength:20, startLevel:0,  enableWorker:true,  capLevel:-1, estimate:800000,  guardMs:20000 },
   high:   { maxBufferLength:30, maxMaxBufferLength:60, maxBufferSize:60*1000*1000, backBufferLength:30, startLevel:-1, enableWorker:true,  capLevel:-1, estimate:1200000, guardMs:20000 }
 };
 /* 内存来源优先级：下发链接 ?mem= > 本地档位覆盖 > 浏览器 deviceMemory。
@@ -995,6 +1010,7 @@ function khHlsConfig(p){
   var t = KH_MEM_TIERS[(p && p.memTier) || 'medium'] || KH_MEM_TIERS.medium;
   var c = {
     enableWorker: t.enableWorker, lowLatencyMode: false,
+    startFragPrefetch: true,
     backBufferLength: t.backBufferLength,
     maxBufferLength: t.maxBufferLength,
     maxMaxBufferLength: t.maxMaxBufferLength,
@@ -1007,8 +1023,9 @@ function khHlsConfig(p){
     abrBandWidthUpFactor: t.capLevel === 0 ? 0.5 : 0.7,
     maxLoadingDelay: t.maxBufferLength / 2,
     fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3,
-    fragLoadingTimeOut: t.guardMs > 25000 ? 10000 : 20000,
-    manifestLoadingTimeOut: 8000, levelLoadingTimeOut: 10000
+    /* 1.7.185：超时与 hls-proxy.js 对齐（代理 11s/12s 先回明确错误，播放器 12s/14s 再判超时），
+       避免代理还在拉分片、客户端已报 NETWORK_ERROR 触发误回退。 */
+    fragLoadingTimeOut: 14000, manifestLoadingTimeOut: 12000, levelLoadingTimeOut: 12000
   };
   /* 兼容模式（E1 实测修订）：早先这里是「关 Worker + 收紧缓冲到 6 秒」，
      结果在 2 核 i5-6200U 上表现为声音一顿一顿——主线程既管界面又要解析分片，
@@ -1018,9 +1035,9 @@ function khHlsConfig(p){
     c.enableWorker = true;
     c.startLevel = 0;
     c.autoLevelCapping = 0;
-    c.maxBufferLength = Math.max(c.maxBufferLength, 12);
-    c.maxMaxBufferLength = Math.max(c.maxMaxBufferLength, 24);
-    c.maxBufferSize = Math.max(c.maxBufferSize, 24 * 1000 * 1000);
+    c.maxBufferLength = Math.max(c.maxBufferLength, 20);
+    c.maxMaxBufferLength = Math.max(c.maxMaxBufferLength, 40);
+    c.maxBufferSize = Math.max(c.maxBufferSize, 32 * 1000 * 1000);
     c.backBufferLength = Math.max(c.backBufferLength || 0, 10);
     c.maxLoadingDelay = 8;
   }
@@ -1051,6 +1068,13 @@ function khHlsConfig(p){
       c.abrBandWidthFactor = 0.7; c.abrBandWidthUpFactor = 0.5;
     }
   }catch(e){}
+  /* 1.7.185：无论内存档位/远端下发怎么覆盖，超时下限必须晚于代理（11s/12s）先返回明确错误；
+     同时禁止低延迟模式与失控的大缓冲（曾实测落回 hls.js 默认 600 秒）。 */
+  if(!(Number(c.fragLoadingTimeOut) >= 14000)) c.fragLoadingTimeOut = 14000;
+  if(!(Number(c.manifestLoadingTimeOut) >= 12000)) c.manifestLoadingTimeOut = 12000;
+  if(!(Number(c.levelLoadingTimeOut) >= 12000)) c.levelLoadingTimeOut = 12000;
+  c.lowLatencyMode = false;
+  if(!(Number(c.maxMaxBufferLength) > 0) || Number(c.maxMaxBufferLength) > 180) c.maxMaxBufferLength = Math.max(Number(c.maxBufferLength) || 12, 12) * 2;
   return c;
 }
 window.KHPlayer = {
@@ -1059,6 +1083,49 @@ window.KHPlayer = {
   current: function(){ return state.hls || null; },
   override: function(o){ KH_PLAYER_OVERRIDE = o || null; return khHlsConfig(khPlayerProfile()); }
 };
+/* 1.7.185：记录自动降档前的原档位，内存/网络恢复后逐步升回，避免一次抖动永久锁最低清晰度 */
+function khRememberAutoCap(hls){
+  if(!hls) return;
+  if(typeof hls.__khAutoCap !== 'number'){
+    hls.__khAutoCap = (typeof hls.autoLevelCapping === 'number' && hls.autoLevelCapping >= 0) ? hls.autoLevelCapping : -1;
+  }
+}
+function khAutoDownStep(hls){
+  try{
+    var lv = (hls && hls.levels) || [];
+    if(lv.length <= 1) return false;
+    khRememberAutoCap(hls);
+    var cap = (typeof hls.autoLevelCapping === 'number' && hls.autoLevelCapping >= 0) ? hls.autoLevelCapping : lv.length - 1;
+    if(cap <= 0) return false;
+    hls.autoLevelCapping = Math.max(0, cap - 1);
+    hls.__khAutoDown = true;
+    return true;
+  }catch(e){ return false; }
+}
+function khMaybeRestoreAutoCap(hls){
+  try{
+    if(!hls || !hls.__khAutoDown || hls.__khMemCapped) return;
+    var vv = els.video;
+    if(!vv || vv.paused || vv.readyState < 3) return;
+    var now = Date.now();
+    if(now - (state.autoDownAt || 0) < 30000) return;
+    var ahead = 0;
+    try{ if(vv.buffered && vv.buffered.length) ahead = vv.buffered.end(vv.buffered.length - 1) - vv.currentTime; }catch(e){}
+    if(ahead < 6) return;
+    var lv = hls.levels || [];
+    var orig = (typeof hls.__khAutoCap === 'number') ? hls.__khAutoCap : -1;
+    var cur = (typeof hls.autoLevelCapping === 'number' && hls.autoLevelCapping >= 0) ? hls.autoLevelCapping : (lv.length - 1);
+    if(orig < 0){
+      if(cur < lv.length - 1) hls.autoLevelCapping = cur + 1;
+      else { hls.autoLevelCapping = -1; hls.__khAutoDown = false; }
+    }else if(cur < orig){
+      hls.autoLevelCapping = cur + 1;
+    }else{
+      hls.__khAutoDown = false;
+    }
+    state.autoDownAt = now;
+  }catch(e){}
+}
 /* 内存看门狗：堆吃紧或页面进后台时立刻降到最低码率、收紧缓冲上限，必要时暂停分片加载。
    小内存设备因此不会因无限缓冲而卡死；恢复后自动重新加载。 */
 function khMemoryGuard(hls, p){
@@ -1076,11 +1143,24 @@ function khMemoryGuard(hls, p){
     var _desk = !!window.KH_DESKTOP;
     if(press > 0.78 || (hidden && !_desk)){
       try{
-        if(hls.levels && hls.levels.length) hls.autoLevelCapping = 0;
+        if(hls.levels && hls.levels.length){
+          khRememberAutoCap(hls);
+          if(hls.autoLevelCapping !== 0){ hls.autoLevelCapping = 0; hls.__khMemCapped = true; }
+        }
         if(hls.config) hls.config.maxBufferSize = Math.min(hls.config.maxBufferSize || Infinity, cfg.maxBufferSize);
         if(press > 0.9) hls.stopLoad();
       }catch(e){}
-    }else if(press < 0.62){ try{ hls.startLoad(); }catch(e){} }
+    }else if(press < 0.62){
+      try{
+        if(hls.__khMemCapped){
+          hls.__khMemCapped = false;
+          hls.autoLevelCapping = (typeof hls.__khAutoCap === 'number') ? hls.__khAutoCap : -1;
+          hls.__khAutoDown = false;
+        }
+        khMaybeRestoreAutoCap(hls);
+        hls.startLoad();
+      }catch(e){}
+    }
   }, t.guardMs);
   window.KH_MEMORY_GUARD = { running:true, tier:(p && p.memTier) || 'medium', intervalMs:t.guardMs, maxBufferSize:cfg.maxBufferSize };
 }
@@ -1143,16 +1223,35 @@ function khHlsProxyUrl(url){
     var enc = function(s){
       return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
     };
-    var px = b + '/api/hlsp?u=' + enc(url) + '&h=' + enc(JSON.stringify(hdr));
-    /* hls.js 自己发清单/分片请求，不能走 khFetch 自动注入请求头；局域网中枢开启口令时
-       必须把 token 放进查询参数，否则首清单 401 后会错误回退直连并被 CORS 拦截。 */
-    try{
-      var tok = '';
-      if(typeof khAccessToken === 'function') tok = khAccessToken();
-      if(!tok) tok = String(localStorage.getItem('kh_access_token') || localStorage.getItem('khHubToken') || '');
-      if(tok) px += '&token=' + encodeURIComponent(tok);
-    }catch(eTok){}
-    return px;
+    /* 1.7.185：口令不再拼进 URL（会进日志/历史/Referer），改由 hls.js 的 xhrSetup 统一带
+       X-KH-Access-Token 请求头；见 startHls() 里对 cfg.xhrSetup 的注入。 */
+    return b + '/api/hlsp?u=' + enc(url) + '&h=' + enc(JSON.stringify(hdr));
+  }catch(e){ return ''; }
+}
+/* 1.7.185：HLS 代理请求口令（请求头方式）。桌面 localStorage 用 khAccessToken/kh_access_token。 */
+function khHlsAuthToken(){
+  try{ if(typeof khAccessToken === 'function'){ var t = khAccessToken(); if(t) return String(t); } }catch(e){}
+  try{ return String(localStorage.getItem('khAccessToken') || localStorage.getItem('kh_access_token') || localStorage.getItem('khHubToken') || ''); }catch(e){}
+  return '';
+}
+/* 区分「代理通道本身不可达」和「源站分片失败」：旧版任何 NETWORK_ERROR 都把代理判死，
+   一个慢源超时就让整场会话退回直连。这里只认 status=0 / 无法连接为通道故障。 */
+function khProxyErrKind(data){
+  try{
+    if(!data) return '';
+    var nd = data.networkDetails;
+    if(!nd) return '';
+    var txt = '';
+    try{ txt = String(nd.responseText || ''); }catch(e){}
+    if(!txt){ try{ if(nd.response && typeof nd.response === 'string') txt = nd.response; }catch(e){} }
+    if(txt.indexOf('清单上下文已失效') >= 0) return 'ctx';
+    var st = Number(nd.status || 0);
+    if(st === 0) return 'transport';
+    if(st === 502 || /"ok"\s*:\s*false/.test(txt)){
+      if(/分片 HTTP|分片为空|分片字节范围|源返回 HTTP|不是 m3u8|超时|单文件过大|地址不合法|只支持 http|域名解析失败|禁止访问本机/.test(txt)) return 'source';
+      if(/清单上下文已失效/.test(txt)) return 'ctx';
+    }
+    return '';
   }catch(e){ return ''; }
 }
 /* 1.7.171（维护项 #66）：开鸿端「自定义 loader」——清单与分片都走原生 http 桥（KHHap.netGet / netGetB64），
@@ -1237,6 +1336,18 @@ function startHls(url, startPos){
     }
   }catch(e){}
   if(startPos > 0) cfg.startPosition = startPos;
+  /* 1.7.185：代理请求头带口令（不再把 token 拼在 URL）；只给本站代理接口加，不发给源站 */
+  try{
+    var _hlsTok = khHlsAuthToken();
+    if(_hlsTok){
+      cfg.xhrSetup = function(xhr, reqUrl){
+        try{
+          var s = String(reqUrl || '');
+          if(s.indexOf('/api/hlsp') >= 0 || s.indexOf('/api/hseg') >= 0) xhr.setRequestHeader('X-KH-Access-Token', _hlsTok);
+        }catch(eX){}
+      };
+    }
+  }catch(eTok){}
   /* 1.7.130：采集站的 m3u8 多数是缺 ENDLIST 的「伪直播」清单，hls.js 按直播处理，
      延迟超限就周期性把播放位置拉回 live edge —— E1 实测「画面反复回到同一段、
      计时来回跳」（00:13 → 00:07、00:01 卡死）。点播片一律禁止回拉，让 position 单调推进。 */
@@ -1245,8 +1356,20 @@ function startHls(url, startPos){
     cfg.liveMaxLatencyDurationCount = 1000;
   }
   var hls;
-  try { hls = new window.Hls(cfg); } catch(e){ hls = new window.Hls(); }
+  try { hls = new window.Hls(cfg); } catch(e){ try{ console.warn('[KH] Hls(cfg) 初始化失败，改走安全配置: ' + (e && e.message)); }catch(x){}; try{ hls = new window.Hls({ lowLatencyMode: false, enableWorker: !!cfg.enableWorker, xhrSetup: cfg.xhrSetup }); }catch(e2){ hls = new window.Hls(); } }
+  /* 1.7.185：兜底校正运行时配置。此前实测出现过 state.hls.config 落回 hls.js 默认值
+     （lowLatencyMode=true、maxMaxBufferLength=600）的情况，这里强制回到档位上限。 */
+  try{
+    if(hls && hls.config){
+      hls.config.lowLatencyMode = false;
+      var _mm = Math.max(Number(cfg.maxMaxBufferLength) || 0, (Number(cfg.maxBufferLength) || 12) * 2, 8);
+      if(!(hls.config.maxMaxBufferLength > 0) || hls.config.maxMaxBufferLength > 180) hls.config.maxMaxBufferLength = _mm;
+      if(!(hls.config.maxBufferSize > 0) || hls.config.maxBufferSize > 120 * 1000 * 1000) hls.config.maxBufferSize = Number(cfg.maxBufferSize) || (24 * 1000 * 1000);
+      if(hls.config.enableWorker === undefined) hls.config.enableWorker = !!cfg.enableWorker;
+    }
+  }catch(eCfgN){}
   state.hls = hls;
+  state.proxyCtxReloads = 0;
   state.stalls = 0;
   state.qIdx = -1;
   setDiag('hls', 'hlsjs-active');
@@ -1275,6 +1398,18 @@ function startHls(url, startPos){
         destroyHls(); nextSource(); return;
       }
     }catch(e1){}
+    /* 1.7.176e：清单里若显式写了 MSE 不支持的视频编码（如 4:2:2 的 avc1.640228），直接在播前判失败换源，省掉十几秒等待 */
+    try{
+      var _vc2 = String(state.vcodec || '');
+      if(_vc2 && window.MediaSource && typeof window.MediaSource.isTypeSupported === 'function'){
+        var _bad = _vc2.split(',').map(function(x){return x.trim();}).filter(function(x){ return /^(avc1|hvc1|hev1|av01|vp0?9)/i.test(x); }).filter(function(x){ return !window.MediaSource.isTypeSupported('video/mp4;codecs="' + x + '"'); })[0];
+        if(_bad){
+          toast('该线路编码本机不支持（' + _bad + '），已自动换下一路');
+          khMarkFail('codec-unsupported', _bad);
+          destroyHls(); nextSource(); return;
+        }
+      }
+    }catch(e2){}
     try { if(isFinite(cfg.autoLevelCapping) && cfg.autoLevelCapping >= 0) hls.autoLevelCapping = cfg.autoLevelCapping; } catch(e){}
     try { khRestoreQuality(hls); } catch(e){}
     try { khPickAudio(hls); } catch(e){}          /* 1.7.91 #30：多音轨按首选语言挑一条 */
@@ -1293,6 +1428,7 @@ function startHls(url, startPos){
      同时喂给看门狗状态机：能拉到分片说明网络层是活的（不再按时间瞎判死）。 */
   hls.on(window.Hls.Events.FRAG_LOADED, function(){
     state.lastNetOkAt = Date.now();
+    state.proxyCtxReloads = 0;
     try{ if(state.wd){ state.wd.phase = 'frag'; state.wd.fragAt = Date.now(); state.wd.lastProgressAt = Date.now(); } }catch(e){}
   });
   hls.on(window.Hls.Events.ERROR, function(_, data){
@@ -1303,6 +1439,14 @@ function startHls(url, startPos){
        旧逻辑把它当"卡顿"降档重试，最后甩一句「解码吃力」，把人误判成设备性能不足。
        这里直接按加密处理并换下一路，措辞也不再提"本机解码"。 */
     var _detStr = String(data.details || '');
+    var _errMsg = String((data.error && data.error.message) || data.reason || '');
+    /* 1.7.176e：4:2:2 等 MSE 不支持的编码，hls.js 建 SourceBuffer 就会报 bufferAddCodecError；不要降档重试，直接换下一路 */
+    if(/bufferAddCodecError|bufferIncompatibleCodecsError/i.test(_detStr) || (/unsupported|not supported/i.test(_errMsg) && /codec|sourcebuffer|addSourceBuffer/i.test(_errMsg))){
+      try{ if(window.__khIssue) window.__khIssue('播放', '编码格式本机不支持 · ' + _detStr, {code:_detStr, url:(typeof url === 'string' ? url : '')}); }catch(eC){}
+      toast('该线路是 4:2:2/不兼容编码，本机无法解码，已自动换下一路');
+      khMarkFail('codec-unsupported', _detStr);
+      destroyHls(); nextSource(); return;
+    }
     /* 真正不支持的是 DRM（keySystem）和密钥解不开（decrypt）；普通 HLS AES-128 的 keyLoadError
        多半是 key 地址瞬时超时/403，属于网络问题，旧版把它一刀切当「加密不支持」直接换路，
        单源片源就会秒失败（2026-12-16 开发端 res_fei0na 的 E-UNKNOWN 现场）。 */
@@ -1332,29 +1476,42 @@ function startHls(url, startPos){
           {code: String(data.details || data.type || ''), url: (typeof url === 'string' ? url : ''), lv: _lv, buf: _buf});
       }
     }catch(e){}
-    /* 1.7.160：加速通道自己出问题（中枢没起、端口占、清单被本机拦）时先退回直连，
-       不能让「本机加速」反而把播放搞挂——回退只针对本次会话，不改用户的设置。 */
-    if(state.hlsProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR){
-      try{
-        state.hlsProxy = 0;
-        state.proxyOff = 1;
-        khHubMarkDown('代理请求失败');
-        toast('本机加速通道不可用，已切回直连');
+    /* 1.7.185：加速通道只有在「代理本身连不上」时才回退直连；源站 404/超时/缓存上下文失效
+       不再把代理整场会话判死。缓存上下文失效时原地重载同一路（最多 2 次，分片成功即清零）。 */
+    var _pkind = state.hlsProxy ? khProxyErrKind(data) : '';
+    if(state.hlsProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR && _pkind === 'ctx'){
+      if((state.proxyCtxReloads || 0) < 2){
+        state.proxyCtxReloads = (state.proxyCtxReloads || 0) + 1;
+        try{ toast('加速缓存已刷新，正在续播…'); }catch(eToast){}
         destroyHls();
         loadSource(state.srcIndex, true);
         return;
-      }catch(e0){}
+      }
+    }
+    if(state.hlsProxy && data.type === window.Hls.ErrorTypes.NETWORK_ERROR && (_pkind === 'transport' || _pkind === '')){
+      /* 有明确 502/source 证据时 _pkind==='source'，不会走到这里；空值只给旧 loader/无法读取响应的情况做保守回退 */
+      var _nd = data && data.networkDetails;
+      if(_pkind === 'transport' || !_nd || Number(_nd.status || 0) === 0){
+        try{
+          state.hlsProxy = 0;
+          state.proxyOff = 1;
+          khHubMarkDown('代理通道不可达');
+          toast('本机加速通道不可用，已切回直连');
+          destroyHls();
+          loadSource(state.srcIndex, true);
+          return;
+        }catch(e0){}
+      }
     }
     // 网络 / 解码错误先自动降档恢复，不立刻换台；连续失败才切备用源
     if(state.stalls < 2 && (_isKeyLoad || data.type === window.Hls.ErrorTypes.NETWORK_ERROR || data.type === window.Hls.ErrorTypes.MEDIA_ERROR)){
       state.stalls++;
       try {
         if(data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else hls.startLoad();
-        var lv = hls.levels || [];
-        var cap = (typeof hls.autoLevelCapping === 'number' && hls.autoLevelCapping >= 0) ? hls.autoLevelCapping : Math.max(0, lv.length - 1);
-        hls.autoLevelCapping = Math.max(0, cap - 1);
-        if(state.playStats) state.playStats.downgrades++;
-        khNotifyAutoDown();
+        if(khAutoDownStep(hls)){
+          if(state.playStats) state.playStats.downgrades++;
+          khNotifyAutoDown();
+        }
         return;
       }catch(e){}
     }
@@ -1383,10 +1540,7 @@ function startHls(url, startPos){
     _stProgAt = Date.now();
     state.stalls++;
     try {
-      var lv = hls.levels || [];
-      if(lv.length > 1){
-        var cap = (typeof hls.autoLevelCapping === 'number' && hls.autoLevelCapping >= 0) ? hls.autoLevelCapping : lv.length - 1;
-        hls.autoLevelCapping = Math.max(0, cap - 1);
+      if(lv.length > 1 && khAutoDownStep(hls)){
         if(state.playStats) state.playStats.downgrades++;
         khNotifyAutoDown();
       }
@@ -1456,48 +1610,53 @@ function clearWatchdog(){
   state.wd = null;
   state.watchdogToken++;
 }
-/* ---- 1.7.158o 无声自检 ----
-   实测《季风与海洋之声》：源站分片里确实有音轨（PID 0x101 / AAC ADTS，抽 4 个分片都在），
-   但 5 秒只解出 2139 字节音频（约 3kbps，接近静音）。客户端听到的就是「画面在动、没声音」，
-   而且不知道该怎么办。这里在真正播起来之后比对音频解码字节增量，几乎不涨就主动提示换源。
-   只在 Chromium 内核（有 webkitAudioDecodedByteCount）上做；静音、暂停、本地文件不打扰。 */
 function khClearAudioProbe(){
   if(state.audioProbeTimer){ try{ clearInterval(state.audioProbeTimer); }catch(e){} state.audioProbeTimer = 0; }
   state.audioProbe = null;
 }
+/* 1.7.185：从「只看一次 20 秒」改为持续监测。判据是解码字节（不是内容电平），
+   画面在走、缓冲领先 ≥3s 时音频解码字节 8 秒不增长 = 音频链路中断，先报诊断，
+   有音频轨的片源自动原地续播一次（最多 2 次），不再干等用户发现「中间没声」。 */
 function khArmAudioProbe(){
   khClearAudioProbe();
   var v = els.video;
   if(!v || !('webkitAudioDecodedByteCount' in v)) return;
-  var st = { base: -1, baseAt: 0, done: false };
+  var st = { last: -1, lastAt: Date.now(), ever: 0, heals: 0, reportAt: 0 };
   state.audioProbe = st;
   state.audioProbeTimer = setInterval(function(){
     var vv = els.video;
-    if(!state.movie){ khClearAudioProbe(); return; }
-    if(!vv || state.audioProbe !== st || st.done) return;
+    if(!state.movie || state.audioProbe !== st){ khClearAudioProbe(); return; }
+    if(!vv || vv.paused || vv.seeking || vv.ended){ st.last = -1; st.lastAt = Date.now(); return; }
     var ct = vv.currentTime || 0;
-    var rs = vv.readyState || 0;
-    if(st.base < 0){
-      if(ct > 3 && rs >= 2){ st.base = Number(vv.webkitAudioDecodedByteCount) || 0; st.baseAt = Date.now(); }
-      return;
+    if((vv.readyState || 0) < 2 || ct < 1){ st.last = -1; st.lastAt = Date.now(); return; }
+    var bytes = Number(vv.webkitAudioDecodedByteCount) || 0;
+    if(bytes > 0) st.ever = 1;
+    if(st.last < 0 || bytes > st.last + 64){
+      st.last = bytes; st.lastAt = Date.now(); return;
     }
-    if(Date.now() - st.baseAt < 20000) return;
-    st.done = true;
-    var grew = (Number(vv.webkitAudioDecodedByteCount) || 0) - st.base;
-    if(vv.muted || !(vv.volume > 0) || vv.paused || vv.ended) return;
-    /* 必须先确认「数据在正常流」：同一部片连测两次，音频字节能从 83868 掉到 8962，
-       也能从 2139 涨到 27487 —— 音频解码是随分片到达而间歇推进的，网络一慢就短时间不涨。
-       所以还要缓冲领先 5 秒以上才算数，没跟上就重新计时。 */
-    var _ahead = 0;
-    try{ if(vv.buffered && vv.buffered.length) _ahead = vv.buffered.end(vv.buffered.length - 1) - (vv.currentTime || 0); }catch(e){}
-    if(!(_ahead >= 5)){ st.done = false; st.base = Number(vv.webkitAudioDecodedByteCount) || 0; st.baseAt = Date.now(); return; }
-    if(grew >= 3000) return;
-    /* 判定为「疑似无声」只做诊断回收，不弹窗：
-       自动判定的误报代价（好好一部片被判没声音）比漏报高得多。 */
+    var ahead = 0;
+    try{ if(vv.buffered && vv.buffered.length) ahead = vv.buffered.end(vv.buffered.length - 1) - ct; }catch(e){}
+    if(ahead < 3){ st.lastAt = Date.now(); return; }
+    if(Date.now() - st.lastAt < 8000) return;
+    st.lastAt = Date.now();
+    var now = Date.now();
     try{
-      if(window.__khIssue) window.__khIssue('播放', '疑似无声 · 20 秒只解出 ' + grew + ' 字节音频（缓冲领先 ' + Math.round(_ahead) + ' 秒）',
-        {code: 'NO-AUDIO', url: String(state.curUrl || '')});
-    }catch(e){}
+      if(window.__khIssue && now - st.reportAt > 60000){
+        st.reportAt = now;
+        window.__khIssue('播放', '音频解码停滞 · ' + (st.ever ? '画面在走但 8 秒无新音频帧' : '8 秒无音频帧（可能无音轨）'),
+          { code: st.ever ? 'AUDIO-STALL' : 'NO-AUDIO', url: String(state.curUrl || '') });
+      }
+    }catch(eI){}
+    if(!st.ever || st.heals >= 2 || (state.movie && state.movie.live)) return;
+    st.heals++;
+    state.audioHealCount = (state.audioHealCount || 0) + 1;
+    try{ toast('检测到声音中断，正在自动重连恢复…'); }catch(eT){}
+    try{
+      var _ctKeep = vv.currentTime || 0;
+      if(_ctKeep > 3){ state.retryPos = _ctKeep; state.retryPosId = state.movie && state.movie.id; }
+      destroyHls();
+      loadSource(state.srcIndex, true);
+    }catch(eR){}
   }, 2000);
 }
 /* 直播切源阈值（1.7.90 / 清单 #33）：卡顿几次切下一路、起播多久算超时，都允许本机调；
@@ -1932,6 +2091,7 @@ function failReasonText(){
   })();
   else if(code === 3) r = 'E-DECODE · 解码失败（本机不支持该编码）：点重试会自动尝试其他线路；低配设备建议看标清源';
   else if(code === 2) r = offline ? 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试' : 'E-NET · 网络错误（线路连不上或被中断）：点重试，或换一条线路 / 换个频道';
+  else if(fk === 'codec-unsupported') r = 'E-CODEC · 该线路编码格式本机不支持（4:2:2/HEVC 等）：已自动换下一路，仍全部失败请换台或等待补源' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'hevc') r = 'E-HEVC · 片源是 H.265 编码，本机硬件解码不支持：已试过其他线路仍失败，请换台或换低清线路' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'keyLoad') r = 'E-KEY · 片源密钥拉取失败（key 地址超时 / 被源站拒绝）：点重试，通常能恢复' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'hls-parse') r = 'E-HLS-PARSE · 片源分片解析失败（清单或分片异常）：已自动换源仍失败，请换台' + (fd ? '（' + fd + '）' : '');
@@ -2025,6 +2185,36 @@ function showAllFailed(){
       }catch(e){}
     }
   }catch(e){}
+  /* 1.7.176c：直播整台失效 → 自动按台名向中枢要一次源池补给（10 分钟一次）。
+     补到的线路写进本机备用并前置到当前频道，用户点「重试全部线路」即可直接用。 */
+  try{
+    if(state.movie && state.movie.live && state.movie.title){
+      var _lrId = state.movie.id || state.movie.title;
+      var _lrKey = 'kh_live_refill_' + _lrId;
+      var _lrLast = 0;
+      try{ _lrLast = parseInt(localStorage.getItem(_lrKey) || '0', 10) || 0; }catch(eLR){}
+      if((Date.now() - _lrLast) > 10 * 60 * 1000 && typeof khFetch === 'function'){
+        try{ localStorage.setItem(_lrKey, String(Date.now())); }catch(eLR2){}
+        var _lrMovie = state.movie;
+        khFetch('/api/live/refill?name=' + encodeURIComponent(_lrMovie.title) + '&limit=8', { cache: 'no-store' })
+          .then(function(r){ return r.json(); })
+          .then(function(d){
+            if(!d || !d.ok || !Array.isArray(d.added) || !d.added.length) return;
+            var bkm = getStore('kh_live_backup', {}) || {};
+            var ex = (bkm[_lrId] || []).slice();
+            d.added.forEach(function(u){ if(u && ex.indexOf(u) < 0) ex.unshift(u); });
+            bkm[_lrId] = ex.slice(0, 5);
+            setStore('kh_live_backup', bkm);
+            var old = (_lrMovie.sources || []).slice();
+            var fresh = d.added.filter(function(u){ return old.every(function(s){ return s && s.url !== u; }); })
+              .map(function(u, i){ return { label: '自动补给 ' + (i + 1), url: u }; });
+            _lrMovie.sources = fresh.concat(old);
+            state.failedSrc = {}; state.failKey = ''; state.totalSwitch = 0;
+            if(state.movie === _lrMovie) toast('已自动补入 ' + fresh.length + ' 条新线路，点「重试全部线路」即可');
+          }).catch(function(){});
+      }
+    }
+  }catch(eLR3){}
   els.msg.innerHTML = esc(failReasonText()) +
     ' <button class="cbtn" id="khFbSwitch" style="margin-left:8px">🔁 换源</button>' +
     ' <button class="cbtn" data-retry="1" id="khFbRetry" style="margin-left:8px">↻ 重试全部线路</button>' +
@@ -2382,11 +2572,16 @@ function khEnsureAudioGraph(){
     var source = ctx.createMediaElementSource(els.video);
     var gain = ctx.createGain();
     var comp = ctx.createDynamicsCompressor();
+    var limiter = ctx.createDynamicsCompressor();
     var analyser = ctx.createAnalyser();
-    comp.threshold.value = -18; comp.knee.value = 24; comp.ratio.value = 4;
-    comp.attack.value = 0.004; comp.release.value = 0.24;
-    source.connect(gain); gain.connect(comp); comp.connect(analyser); analyser.connect(ctx.destination);
-    state.audioGraph = { ctx: ctx, source: source, gain: gain, comp: comp, analyser: analyser, degraded:false };
+    /* 响度均衡参数调温和一些，避免对动画对白产生抽吸/发闷 */
+    comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 2.5;
+    comp.attack.value = 0.01; comp.release.value = 0.25;
+    /* 末级峰值限幅：压住 AAC 解码过冲（实测短剧峰值 1.467），避免硬削波破音 */
+    limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20;
+    limiter.attack.value = 0.002; limiter.release.value = 0.08;
+    source.connect(gain); gain.connect(comp); comp.connect(limiter); limiter.connect(analyser); analyser.connect(ctx.destination);
+    state.audioGraph = { ctx: ctx, source: source, gain: gain, comp: comp, limiter: limiter, analyser: analyser, degraded:false, silentN:0 };
     khApplyAudioVolume();
     khScheduleSilenceProbe();
     return state.audioGraph;
@@ -2395,42 +2590,51 @@ function khEnsureAudioGraph(){
     return null;
   }
 }
-/* 静音探测：接 WebAudio 后采样短时电平，若视频未静音却几乎无输出，判定跨源被静音，自动回退直挂 */
+/* 静音探测（1.7.185）：从「建图后只查一次、慢起播或暂停就永久放弃」改为持续监测。
+   连续 3 秒接近零输出才判定跨源被静音并回退，避免片头真静音误杀；起播慢/暂停只重置计数。 */
 function khScheduleSilenceProbe(){
   var g = state.audioGraph; if(!g) return;
-  var t0 = Date.now();
-  var timer = setInterval(function(){
+  if(g.silenceTimer){ try{ clearInterval(g.silenceTimer); }catch(e){} }
+  g.silentN = 0;
+  g.silenceTimer = setInterval(function(){
     try{
-      if(state.audioGraph !== g){ clearInterval(timer); return; }
-      if(els.video.paused || els.video.readyState < 2){ if(Date.now() - t0 < 6000) return; clearInterval(timer); return; }
+      if(state.audioGraph !== g){ clearInterval(g.silenceTimer); return; }
+      var vv = els.video;
+      if(!vv || vv.paused || vv.readyState < 2 || vv.seeking){ g.silentN = 0; return; }
       var buf = new Uint8Array(g.analyser.fftSize);
       g.analyser.getByteTimeDomainData(buf);
       var sum = 0;
       for(var i=0;i<buf.length;i++){ var v=(buf[i]-128)/128; sum += v*v; }
       var rms = Math.sqrt(sum/buf.length);
-      if(!els.video.muted && state.userVolume > 0 && rms < 0.01){
-        clearInterval(timer);
-        khSetLoudnessEq(false);
-        toast('当前片源跨源受限，响度均衡已自动回退为原音量');
-        return;
+      if(rms < 0.0015) g.silentN = (g.silentN || 0) + 1; else g.silentN = 0;
+      if(g.silentN >= 3 && !vv.muted && state.userVolume > 0){
+        g.silentN = 0;
+        clearInterval(g.silenceTimer);
+        khSetLoudnessEq(false, true);
+        toast('当前片源跨源受限，已自动回退为原音量');
       }
-      clearInterval(timer);
-    }catch(e){ clearInterval(timer); }
-  }, 1200);
+    }catch(e){ try{ clearInterval(g.silenceTimer); }catch(e2){} }
+  }, 1000);
 }
+/* 1.7.185 防破音余量：0.60 太保守（所有片源统一降 4.4dB，用户被迫拉高系统音量），
+   实测最高解码峰值 1.467，0.68 可覆盖（1.467×0.68≈0.998）；开启响度均衡走 WebAudio 图时
+   末级还有限幅器，可用 0.85 增益保留正常片源响度。无 WebAudio 时回退 0.68。 */
+var KH_AUDIO_HEADROOM = 0.68;
+var KH_AUDIO_GRAPH_GAIN = 0.85;
 function khApplyAudioVolume(){
   var g = state.audioGraph;
+  var vol = state.userVolume * (g ? KH_AUDIO_GRAPH_GAIN : KH_AUDIO_HEADROOM);
   if(g){
-    var eff = state.userMuted ? 0 : state.userVolume;
+    var eff = state.userMuted ? 0 : vol;
     try{ g.gain.gain.setTargetAtTime(eff, g.ctx.currentTime, 0.02); }catch(e){ g.gain.gain.value = eff; }
     // MediaElementSource 接管后由 gain 决定输出，video.volume 置 1 避免双重衰减
     els.video.volume = 1; els.video.muted = false;
   }else{
-    els.video.volume = state.userVolume;
+    els.video.volume = Math.max(0, Math.min(1, vol));
     els.video.muted = state.userMuted;
   }
 }
-function khSetLoudnessEq(on){
+function khSetLoudnessEq(on, silent){
   state.loudnessEq = on;
   if(on){
     var g = khEnsureAudioGraph();
@@ -2441,18 +2645,20 @@ function khSetLoudnessEq(on){
       return;
     }
     try{ setStore('kh_loudness_eq', 1); }catch(e){}
-    toast('已开启响度均衡：自动拉平不同片源音量');
+    if(!silent) toast('已开启响度均衡：自动拉平不同片源音量');
   }else{
     try{
-      if(state.audioGraph){
-        state.audioGraph.source.disconnect(); state.audioGraph.gain.disconnect();
-        state.audioGraph.comp.disconnect(); state.audioGraph.analyser.disconnect();
+      var ag = state.audioGraph;
+      if(ag){
+        if(ag.silenceTimer){ try{ clearInterval(ag.silenceTimer); }catch(eS){} ag.silenceTimer = 0; }
+        ag.source.disconnect(); ag.gain.disconnect();
+        ag.comp.disconnect(); if(ag.limiter) ag.limiter.disconnect(); ag.analyser.disconnect();
       }
     }catch(e){}
     try{ if(state.audioGraph && state.audioGraph.ctx && state.audioGraph.ctx.state === 'running') state.audioGraph.ctx.suspend(); }catch(e){}
     state.audioGraph = null;
     try{ setStore('kh_loudness_eq', 0); }catch(e){}
-    toast('已关闭响度均衡');
+    if(!silent) toast('已关闭响度均衡');
   }
   khApplyAudioVolume();
 }
@@ -2479,12 +2685,18 @@ function toggleMute(){
 function cycleRate(){
   var i = RATES.indexOf(state.rate);
   state.rate = RATES[(i + 1) % RATES.length];
+  try{
+    els.video.preservesPitch = true;
+    if('webkitPreservesPitch' in els.video) els.video.webkitPreservesPitch = true;
+  }catch(e){}
   els.video.playbackRate = state.rate;
   els.btnRate.textContent = state.rate.toFixed(2).replace(/0$/, '') + '×';
   els.btnRate.classList.toggle('on', state.rate !== 1);
   setDiag('rate', state.rate);
-  try{ setStore('kh_rate', state.rate); }catch(e){}   // 记住上次倍速
-  toast('倍速 ' + state.rate + '×');
+  /* 不再把倍速写进 kh_rate 全局记忆：以前一次误点 1.25×/2× 会跨影片、跨重启残留，声音像跑调 */
+  try{ setStore('kh_rate', 1); }catch(e){}
+  if(state.rate !== 1) toast('倍速 ' + state.rate + '×（换片自动恢复 1×）');
+  else toast('已恢复 1× 原速');
 }
 /* 稍后再看：本地片单（kh_watchlater，最多 50 部），收藏页顶部展示，不依赖账号 */
 function getWatchLater(){ return strArray('kh_watchlater'); }
@@ -2863,6 +3075,7 @@ function khRestoreQuality(hls){
   if(q >= n) q = -1;
   state.qIdx = q;
   try{ hls.currentLevel = q; }catch(e){}
+  try{ hls.__khAutoDown = false; hls.__khAutoCap = undefined; hls.__khMemCapped = false; }catch(eReset){}
   var bq = els.btnQuality || document.getElementById('btnQuality');
   if(bq){
     var label = q < 0 ? '自动' : ((hls.levels[q].height || (q + 1)) + (hls.levels[q].height ? 'p' : ' 档'));
@@ -2908,4 +3121,32 @@ function cycleFit(){
   khApplyFit(next);
   try{ setStore('kh_fit', next); }catch(e){}
   toast('画面比例：' + KH_FIT_LABEL[next]);
+}
+
+/* 1.7.182 播放器快捷解码开关：自动 → 硬解优先 → 软解优先 循环，写 decode-mode.json，重启后生效 */
+var KH_DECODE_MODES = ['auto', 'hard', 'soft'];
+var KH_DECODE_LABEL = { auto: '自动', hard: '硬解', soft: '软解' };
+function khDecodeSaved(){
+  try{ var v = getStore('kh_decode_mode', null); if(KH_DECODE_MODES.indexOf(v) >= 0) return v; }catch(e){}
+  var di = window.__khDecodeInfo || {};
+  return KH_DECODE_MODES.indexOf(di.saved) >= 0 ? di.saved : 'auto';
+}
+function khUpdateDecodeBtn(){
+  var b = document.getElementById('btnDecode');
+  if(b) b.textContent = '🧩 解码：' + KH_DECODE_LABEL[khDecodeSaved()];
+}
+function cycleDecode(){
+  if(!window.khDecode || typeof window.khDecode.set !== 'function'){ toast('当前环境不支持切换视频解码方式（仅桌面版可切）'); return; }
+  var cur = khDecodeSaved();
+  var next = KH_DECODE_MODES[(KH_DECODE_MODES.indexOf(cur) + 1) % KH_DECODE_MODES.length];
+  try{ setStore('kh_decode_mode', next); }catch(e){}
+  window.khDecode.set(next).then(function(r){
+    if(!r || !r.ok){ toast('保存失败：' + ((r && r.reason) || '主进程未接受')); return; }
+    var di = window.__khDecodeInfo || {};
+    di.saved = next;
+    window.__khDecodeInfo = di;
+    khUpdateDecodeBtn();
+    toast(next === 'soft' ? '已设为软解优先：重启软件后改用 CPU 解码' : (next === 'hard' ? '已设为硬解优先：重启软件后优先用显卡解码' : '已设为自动：重启软件后按系统能力选择解码'));
+    try{ if(state.view === 'settings') render(); }catch(e0){}
+  }).catch(function(e){ toast('切换失败：' + ((e && e.message) || e)); });
 }

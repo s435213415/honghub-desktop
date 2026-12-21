@@ -15,15 +15,12 @@ const unpacked = path.join(DIST, 'win-unpacked');
 const zip = path.join(DIST, '鸿汇影桌面版 Setup ' + ver + '.zip');
 
 if (!fs.existsSync(unpacked)) { console.error('缺少 dist/win-unpacked，先跑出包'); process.exit(1); }
-const seven = [
-  path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe'),
-  path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'ia32', '7za.exe')
-].find(function (p) { return fs.existsSync(p); });
-if (!seven) { console.error('找不到 7za.exe'); process.exit(1); }
+const seven = require('./lib/seven').findSeven();
+if (!fs.existsSync(seven)) { console.error('找不到 7za.exe：' + seven); process.exit(1); }
 if (fs.existsSync(zip)) fs.rmSync(zip, { force: true });
 
 console.log('压缩 ' + path.basename(zip) + ' …（-mx=3）');
-const r = spawnSync(seven, ['a', '-tzip', '-mx=3', '-bso0', '-bsp0', zip, unpacked], { stdio: 'inherit' });
+const r = spawnSync(seven, ['a', '-tzip', '-mx=3', '-bso0', '-bsp0', zip, path.basename(unpacked)], { stdio: 'inherit', cwd: path.dirname(unpacked) });
 if (r.status !== 0 || !fs.existsSync(zip)) { console.error('免安装包生成失败'); process.exit(1); }
 const size = fs.statSync(zip).size;
 const sha = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');

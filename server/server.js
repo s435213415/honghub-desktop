@@ -1519,6 +1519,11 @@ function findReleaseIndex() {
       if (fs.existsSync(p)) return { file: p, dir: path.join(process.resourcesPath, 'releases') };
     }
   } catch (e) {}
+  /* 1.7.176：客户机安装包不带 releases/ 大归档，回滚与版本列表读随包携带的索引快照。
+     build-client-exe 出包时把 releases/index.json 复制到 server/seed/release-index.json。 */
+  const bundled = path.join(__dirname, 'seed', 'release-index.json');
+  tried.push(bundled);
+  try { if (fs.existsSync(bundled)) return { file: bundled, dir: RELEASES_DIR }; } catch (e) {}
   return { file: '', dir: RELEASES_DIR, tried: tried };
 }
 const RELEASES_FOUND = findReleaseIndex();
@@ -1543,6 +1548,36 @@ function archiveDesktopPath(hit) {
     try { if (fs.existsSync(alias)) return alias; } catch (e) {}
   }
   return null;
+}
+/* 1.7.176：回滚清单里的 downloadUrl 是相对公网基址的路径，客户机无本地归档时要补成绝对地址；
+   与归档文件同一安全口径：拒收含「开发端」的条目，只放行 http(s)。 */
+function releaseDownloadUrl(hit) {
+  if (!hit) return '';
+  const d = hit.artifacts && hit.artifacts.desktop;
+  if (!d) return '';
+  const rel = String(d.path || '');
+  if (rel && (rel.indexOf('..') >= 0 || rel.indexOf('开发端') >= 0)) return '';
+  const raw = String(hit.downloadUrl || '').trim();
+  if (!raw || raw.indexOf('..') >= 0 || raw.indexOf('开发端') >= 0) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  let src = null;
+  try { src = readPublicReleaseCache(); } catch (e) { src = null; }
+  if (!src || !src.baseUrl) {
+    let base = '';
+    try {
+      const m = readManifest();
+      base = String((m && m.release && m.release.latest && m.release.latest.baseUrl) || '');
+    } catch (e2) { base = ''; }
+    if (!base) {
+      try {
+        const cfg = require('./distribute').config();
+        base = String((cfg && cfg.baseUrl) || '');
+      } catch (e3) { base = ''; }
+    }
+    if (base) src = { baseUrl: base.replace(/\/+$/, ''), shareQuery: '' };
+  }
+  if (!src || !src.baseUrl) return '';
+  try { return absPublicUrl(raw, src) || ''; } catch (e4) { return ''; }
 }
 function findArchive(file) {
   if (!fs.existsSync(RELEASES_DIR)) return null;
@@ -2540,7 +2575,7 @@ function handleRequest(req, res) {
      客户端页面也不再提供这些入口，这里做第二道闸，防止有人手拼 URL 直接调用。
      运维数据类接口（审计 / 趋势 / 告警 / 运维总览 / 站点表 / 设备台账 / 回传清单）同样只给开发端：
      客户端页面本身并不调用它们，暴露出去等于把运维数据摊给客户。 */
-  if (!DEV_MODE && /^\/api\/(publish|update-publish|automation|automation\/run|govern|govern\/run|bugfix|bugfix\/run|aibugfix|aibugfix\/run|feature\/run|batch|rollout|update\/rollback|update\/rollback\/apply|hap\/smoke|audit|metrics|alerts|ops|sites|devices(?!\/queue\/next|\/queue\/ack)|reports|issues\/run|diagnose|snapshot|ai\/(diagnose|analyze|translate|config))(\/|$)/.test(u.pathname)) {
+  if (!DEV_MODE && /^\/api\/(publish|update-publish|automation|automation\/run|govern|govern\/run|bugfix|bugfix\/run|aibugfix|aibugfix\/run|feature\/run|batch|rollout|update\/rollback\/apply|hap\/smoke|audit|metrics|alerts|ops|sites|devices(?!\/queue\/next|\/queue\/ack)|reports|issues\/run|diagnose|snapshot|ai\/(diagnose|analyze|translate|config))(\/|$)/.test(u.pathname)) {
     send(res, 404, { ok: false, error: 'not found' });
     return;
   }
@@ -2997,8 +3032,12 @@ function handleRequest(req, res) {
   }
   if (u.pathname === '/api/live/refill') {
     cors(res);
+    const liveName = String(u.searchParams.get('name') || '').trim();
     const lim = Number(u.searchParams.get('limit')) || 8;
-    Promise.resolve(require('./live-probe').refill({ limit: lim }))
+    const job = liveName
+      ? require('./live').refillChannel(liveName, { candidates: lim, force: u.searchParams.get('force') === '1' })
+      : require('./live-probe').refill({ limit: lim });
+    Promise.resolve(job)
       .then(function (r) { send(res, 200, r); })
       .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
     return;
@@ -4151,10 +4190,15 @@ function handleRequest(req, res) {
     }
     const d = hit.artifacts && hit.artifacts.desktop;
     const alive = !!archiveDesktopPath(hit);
-    send(res, 200, { ok: alive, version: hit.versionName, versionCode: hit.versionCode || null,
-      downloadUrl: alive ? hit.downloadUrl : null, hapUrl: hit.hapUrl || null,
+    /* 1.7.176：客户机没带历史包原件，只要清单给出可用的公网客户版下载地址，也允许回滚。
+       实际安装前仍由 launchSetup 的 SHA256 闸校验；开发端包在 releaseDownloadUrl 里已拒收。 */
+    const remoteUrl = alive ? '' : releaseDownloadUrl(hit);
+    const ok = alive || !!remoteUrl;
+    send(res, 200, { ok: ok, version: hit.versionName, versionCode: hit.versionCode || null,
+      downloadUrl: alive ? hit.downloadUrl : (remoteUrl || null), hapUrl: hit.hapUrl || null,
       sha256: (d && d.sha256) || null, size: (d && d.size) || 0,
-      fileExists: alive, historical: !!hit.historical,
+      fileExists: alive, remote: !alive && !!remoteUrl, historical: !!hit.historical,
+      error: ok ? undefined : '该版本归档文件缺失，且清单里没有可用的公网下载地址',
       note: '回滚只提供历史成品与校验值；安装需用户在安装向导确认，应用内不静默安装。' });
     return;
   }
@@ -6077,10 +6121,12 @@ function handleRequest(req, res) {
           desktopSize: (d && d.size) || 0, versionName: hit.versionName, versionCode: hit.versionCode || null,
           silent: !!p.silent };
         if (fp) { launchSetup(fp, res, extra); return; }
-        if (hit.downloadUrl && /^https?:\/\//i.test(hit.downloadUrl)) {
+        const remoteUrl = releaseDownloadUrl(hit);
+        if (remoteUrl) {
           const dest = path.join(UPDATES_DIR, 'desktop-setup-' + wantVer.replace(/[^\w.\-]/g, '') + '.exe');
-          console.log('[更新] 回滚：归档不在本机，下载 ' + hit.downloadUrl);
-          downloadToFile(hit.downloadUrl, dest, (err) => {
+          try { fs.mkdirSync(UPDATES_DIR, { recursive: true }); } catch (e0) {}
+          console.log('[更新] 回滚：归档不在本机，下载 ' + remoteUrl);
+          downloadToFile(remoteUrl, dest, (err) => {
             if (err) { send(res, 502, { ok: false, error: '下载归档包失败：' + (err.message || err) }); return; }
             extra.source = 'archive-download';
             launchSetup(dest, res, extra);
@@ -6302,8 +6348,8 @@ function handleRequest(req, res) {
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
     const payload = {
       version: ver,
-      experience: ver === '1.7.175',
-      feedbackUntil: ver === '1.7.175' ? '12 月 24 日' : '',
+      experience: /^1\.7\.17[56]$/.test(ver),
+      feedbackUntil: /^1\.7\.17[56]$/.test(ver) ? '12 月 24 日' : '',
       libCount: (function () { try { const s = vodLibrary.snapshot(); return Number(s.total) || 0; } catch (e) { return 0; } })(),
       setup: info(setupName, M.desktopSha256 || ''),
       zip: info(zipName, M.portableSha256 || ''),
@@ -6362,11 +6408,23 @@ function handleRequest(req, res) {
     let file;
     try { file = decodeURIComponent(path.basename(u.pathname)); }
     catch (e) { file = path.basename(u.pathname); }
-    /* 公网只放行客户三件套：安装包 / 免安装包 / 开鸿包。
-       开发端包（含"（开发端）"字样）、历史归档、运维产物一律按不存在处理，
+    let archiveRest = '';
+    if (isArchive) {
+      try { archiveRest = decodeURIComponent(u.pathname.slice('/download/archive/'.length)); }
+      catch (e) { archiveRest = ''; }
+    }
+    /* 公网只放行客户成品：安装包 / 免安装包 / 开鸿包，以及回滚用的客户版历史 Setup。
+       开发端包（含"（开发端）"字样）、非客户版归档、运维产物一律按不存在处理，
        防止有人猜到文件名就把开发端拿走。本机与局域网不受此限。 */
     if (_funnel) {
-      const okClient = isArchive ? false
+      /* 1.7.176：回滚需要客户机能从公网取到历史客户版 Setup；
+         只放行 <版本>/desktop-setup.exe、<版本>/鸿汇影桌面版 Setup x.y.z.exe 或单文件名同名客户包，
+         且路径禁止 .. 与「开发端」。 */
+      const archiveClientOk = isArchive
+        && !/开发端/.test(archiveRest) && archiveRest.indexOf('..') < 0
+        && (/^v\d+\.\d+\.\d+\/(desktop-setup\.exe|鸿汇影桌面版 Setup \d+\.\d+\.\d+\.exe)$/.test(archiveRest)
+          || /^鸿汇影桌面版 Setup \d+\.\d+\.\d+\.exe$/.test(archiveRest));
+      const okClient = isArchive ? archiveClientOk
         : (/^(desktop-setup(-x64|-arm64)?|portable)\.(exe|zip)$/i.test(file)
           || /^(HongHubMovie|honghub-harmony)\.hap$/i.test(file)
           || /^鸿汇影桌面版 Setup \d+\.\d+\.\d+(-arm64)?\.(exe|zip)$/i.test(file)

@@ -17,9 +17,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { DATA_KEEP } = require('./lib/client-strip');
 
+const { findSeven } = require('./lib/seven');
 const ROOT = path.resolve(__dirname, '..');
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const SEVEN = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+const SEVEN = findSeven();
 const argZip = process.argv[2] && !process.argv[2].startsWith('--') ? path.resolve(process.argv[2]) : '';
 const zip = argZip || path.join(ROOT, 'dist', 'client', '鸿汇影免安装 ' + VER + '.zip');
 

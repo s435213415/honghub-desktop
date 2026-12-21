@@ -233,12 +233,10 @@ function buildPortableZip() {
   let ok = false;
   // 本机 PATH 里没有 tar，也没有 powershell（node 直接 spawn 会 ENOENT），
   // 但 electron-builder 自带 7za，调它最稳，且不需要任何系统组件。
-  const seven = [
-    path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe'),
-    path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'ia32', '7za.exe')
-  ].find((p) => fs.existsSync(p));
-  if (seven) {
-    const r = spawnSync(seven, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zip, unpacked], { stdio: 'ignore' });
+  const seven = require('./lib/seven').findSeven();
+  if (seven && fs.existsSync(seven)) {
+    /* 7za 24 对绝对路径会把目录内容平铺到 zip 根；切到父目录传目录名，保持 win-unpacked/ 顶层目录 */
+    const r = spawnSync(seven, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zip, path.basename(unpacked)], { stdio: 'ignore', cwd: path.dirname(unpacked) });
     ok = r.status === 0;
   }
   if (!ok) {   // 兜底：用系统自带 Windows PowerShell 绝对路径 + .NET ZipFile
@@ -329,6 +327,10 @@ deliver();
 /* 终版归档刷新（非致命）：交付后 exe 字节已定型，把回滚归档对准最终成品；
    5.6 步的归档可能抓到中间产物，这里兜底重刷一次 */
 (function(){
+  if (process.env.KH_SKIP_EARLY_ARCHIVE === '1') {
+    console.log('  [归档] KH_SKIP_EARLY_ARCHIVE=1：终版归档交由客户包定型后的步骤执行，此处跳过');
+    return;
+  }
   const r = spawnSync(process.execPath, [path.join(__dirname, 'archive-release.js')], { cwd: ROOT, stdio: 'inherit', env: ENV });
   if (r.status !== 0) console.error('⚠ 终版归档刷新失败（不影响构建产物，交付前请手动 npm run archive）');
 })();

@@ -45,7 +45,24 @@ if (EDITION === 'B' && !EDITION_CUSTOMER) throw new Error('B 档（客户版）�
 if (EDITION_CUSTOMER && !/^[\w\u4e00-\u9fa5-]{1,32}$/.test(EDITION_CUSTOMER)) throw new Error('客户代号只允许中英文/数字/-/_，≤32 字');
 const SUFFIX = (STORE ? '-store' : (ARCH === 'arm64' ? '-arm64' : '')) + (EDITION === 'B' ? '-B' : EDITION === 'C' ? '-C' : '');
 const CLI = path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js');
-const SEVEN = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+/* electron-builder 26 不再依赖 7zip-bin，7za 改由它的缓存目录提供；兼容新旧两种路径。 */
+function findSeven() {
+  const old = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+  if (fs.existsSync(old)) return old;
+  const cache = path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache');
+  try {
+    for (const d of fs.readdirSync(cache)) {
+      if (!/^7zip/i.test(d)) continue;
+      const sub = path.join(cache, d);
+      for (const s of fs.readdirSync(sub)) {
+        const p = path.join(sub, s, 'bin', '7za.exe');
+        if (fs.existsSync(p)) return p;
+      }
+    }
+  } catch (e) {}
+  return old;
+}
+const SEVEN = findSeven();
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const log = (...a) => console.log(...a);
 
@@ -228,7 +245,7 @@ if (!fs.existsSync(seedSrc)) throw new Error('出厂种子库缺失，无法出�
 fs.mkdirSync(seedDstDir, { recursive: true });
 fs.copyFileSync(seedSrc, path.join(seedDstDir, 'vod.jsonl'));
 log('[0/4] 已同步出厂种子库 ' + fs.statSync(path.join(seedDstDir, 'vod.jsonl')).size + ' B');
-/* 1.7.145：出厂告警配置也必须随包。客户机自带中枢，本机收到的错误由本地中枢直接推飞书群
+/* 1.7.175：出厂告警配置也必须随包。客户机自带中枢，本机收到的错误由本地中枢直接推飞书群
    （Webhook 是出站请求，不需要我们有公网入口）。漏了这份种子，客户机的告警通道永远是关的。 */
 const alertSeedSrc = path.join(ROOT, 'server', 'seed', 'alerts-config.default.json');
 if (fs.existsSync(alertSeedSrc)) {
@@ -236,6 +253,16 @@ if (fs.existsSync(alertSeedSrc)) {
   log('[0/4] 已同步出厂告警配置（客户机首次启动即接通飞书）');
 } else {
   throw new Error('出厂告警配置缺失，无法出包：server/seed/alerts-config.default.json');
+}
+/* 1.7.176：回滚索引快照随客户包携带（仅 JSON 清单，不含 120MB 安装包原件）。
+   客户机没有 releases/ 目录，没有这份快照时设置页「回滚版本」永远显示暂无可用版本；
+   真正回滚时再按清单里的公网地址按需下载历史客户 Setup 并 SHA256 校验。 */
+const relIndexSrc = path.join(ROOT, 'releases', 'index.json');
+if (fs.existsSync(relIndexSrc)) {
+  fs.copyFileSync(relIndexSrc, path.join(seedDstDir, 'release-index.json'));
+  log('[0/4] 已同步回滚版本索引 server/seed/release-index.json');
+} else {
+  log('[0/4] 警告：releases/index.json 不存在，客户包将无法列出历史回滚版本');
 }
 /* 图标资源必须同步：托盘（Tray）与窗口都从包内 assets 读图标，
    不同步就会出现「exe 图标新、托盘还是旧图」的不一致。 */
@@ -432,7 +459,8 @@ try {
   } catch (e) { readmePath = null; log('[警告] 安装说明写入失败：' + (e && e.message)); }
   let rz;
   try {
-    rz = spawnSync(SEVEN, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zipPath, zipRoot], { stdio: 'ignore' });
+    /* 7za 24 对绝对路径会把目录内容平铺到 zip 根；切到父目录传目录名，保持顶层目录 */
+    rz = spawnSync(SEVEN, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zipPath, path.basename(zipRoot)], { stdio: 'ignore', cwd: path.dirname(zipRoot) });
   } finally {
     if (readmePath) { try { fs.unlinkSync(readmePath); } catch (e) {} }
     if (zipRoot !== UNPACKED) {
@@ -510,8 +538,17 @@ try {
   //    否则 electron-builder 还原后的旧哈希会让"发布校验"误报不一致。
   /* desktop-setup.exe 是 x64 专属别名（服务端下载直链与 verify 都认它），
      arm64 只同步带后缀的文件，绝不能覆盖 x64 别名。 */
+  const copyRetry = (src, dst) => {
+    for (let i = 1; i <= 8; i++) {
+      try { fs.copyFileSync(src, dst); return; } catch (e) {
+        if (i === 8) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+      }
+    }
+  };
   if (EDITION === 'A' && ARCH === 'x64') {
-    fs.copyFileSync(dest, path.join(DIST, 'desktop-setup.exe'));
+    /* 1.7.176：杀软扫描 / 下载占用会让 dist 根同名 exe 复制偶发 UNKNOWN(-4094)，重试而不是整条出包失败 */
+    copyRetry(dest, path.join(DIST, 'desktop-setup.exe'));
     /* 权威哈希随客户版一起落盘：desktop-setup.exe.sha256 此前只在 ship 阶段重算，
        中间任何一步（archive-release / auto-release / 验收）读到的都还是上一版或开发端的旧值，
        会直接导致"归档错包"或"拒绝归档"。这是 1.7.87 归档把开发端 exe 当成客户包的真实原因。 */
@@ -521,11 +558,11 @@ try {
   /* 商店变体不碰 dist 根别名 / release.json / archs / 指纹——那些是私发主版的单一真相，
      store 只是附加变体，产物留在 dist/client 带 -store 后缀即可。 */
   if (EDITION === 'A') {
-    fs.copyFileSync(dest, path.join(DIST, setupName));
+    copyRetry(dest, path.join(DIST, setupName));
     /* 1.7.131：dist 根的免安装别名改成正式口径「鸿汇影免安装 <ver>.zip」。
        过去叫「鸿汇影桌面版 Setup <ver>.zip」，只差一个后缀就和安装包混淆，
        发版和交付时极易把免安装包当成 Setup（1.7.130 已错贴过一次）。 */
-    fs.copyFileSync(zipPath, path.join(DIST, '鸿汇影免安装 ' + VER + SUFFIX + '.zip'));
+    copyRetry(zipPath, path.join(DIST, '鸿汇影免安装 ' + VER + SUFFIX + '.zip'));
     const stamp = clientStamp.write(DIST, ARCH, VER, dest, zipPath);
     log('[5/5] 客户版指纹已写：dist/client/.client-build-' + ARCH + '.json（Setup ' +
         stamp.setup.size + ' B · ' + String(stamp.setup.sha256).slice(0, 12) + '…' +

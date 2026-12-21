@@ -550,7 +550,7 @@ const PROGRESS_FILE = path.join(__dirname, 'data', 'collect-progress.log');
    以前只有 collect-progress.log 纯文本，后台/客户端看不到进度也停不下来。 */
 const LIVE = {
   running: false, startedAt: 0, finishedAt: 0, stage: '', sitesTotal: 0, sitesDone: 0,
-  hits: 0, usable: 0, errors: [], cancelReq: false, last: null, message: ''
+  hits: 0, usable: 0, probeTotal: 0, probeDone: 0, alive: 0, added: 0, errors: [], cancelReq: false, last: null, message: ''
 };
 function zhErr(msg) {
   const s = String(msg || '');
@@ -569,6 +569,7 @@ function liveSnap() {
   return {
     running: LIVE.running, startedAt: LIVE.startedAt, finishedAt: LIVE.finishedAt, stage: LIVE.stage,
     sitesTotal: LIVE.sitesTotal, sitesDone: LIVE.sitesDone, hits: LIVE.hits, usable: LIVE.usable,
+    probeTotal: LIVE.probeTotal, probeDone: LIVE.probeDone, alive: LIVE.alive, added: LIVE.added,
     errors: LIVE.errors.slice(-20), cancelRequested: LIVE.cancelReq, elapsedMs: LIVE.startedAt ? (Date.now() - LIVE.startedAt) : 0,
     last: LIVE.last, message: LIVE.message
   };
@@ -585,6 +586,10 @@ function progress(msg, patch) {
       if (patch.sitesDone != null) LIVE.sitesDone = patch.sitesDone;
       if (patch.hits != null) LIVE.hits = patch.hits;
       if (patch.usable != null) LIVE.usable = patch.usable;
+      if (patch.probeTotal != null) LIVE.probeTotal = patch.probeTotal;
+      if (patch.probeDone != null) LIVE.probeDone = patch.probeDone;
+      if (patch.alive != null) LIVE.alive = patch.alive;
+      if (patch.added != null) LIVE.added = patch.added;
       if (patch.error) {
         const e = { at: Date.now(), site: patch.site || '', raw: String(patch.error).slice(0, 80), zh: zhErr(patch.error) };
         LIVE.errors.push(e); if (LIVE.errors.length > 50) LIVE.errors.shift();
@@ -604,7 +609,7 @@ async function run(opt) {
   if (LIVE.running) return { ok: false, error: '已有采集任务在运行，请稍后再试', running: true, status: liveSnap() };
   const o = Object.assign({}, DEFAULTS, opt || {});
   Object.assign(LIVE, { running: true, startedAt: Date.now(), finishedAt: 0, stage: '准备', sitesTotal: 0, sitesDone: 0,
-    hits: 0, usable: 0, errors: [], cancelReq: false, message: '准备采集' });
+    hits: 0, usable: 0, probeTotal: 0, probeDone: 0, alive: 0, added: 0, errors: [], cancelReq: false, message: '准备采集' });
   try {
     return await _runInner(o, LIVE);
   } finally {
@@ -815,19 +820,22 @@ async function _runInner(o, live) {
   }
 
   let final = pool;
-  live.stage = '探活'; live.usable = pool.length;
-  progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）', { stage: '探活', usable: pool.length });
+  live.stage = '探活'; live.probeTotal = pool.length; live.probeDone = 0; live.alive = 0;
+  progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）', { stage: '探活', probeTotal: pool.length, probeDone: 0, alive: 0 });
   if (o.probe) {
-    let _pn = 0;
+    let _pn = 0, _aliveN = 0;
     const results = await mapLimit(pool, o.concurrency, async (c) => {
       if (live.cancelReq) return { c, pr: { ok: false, why: '已取消' } };
       const r = { c, pr: await probeItem(c, o.probeTimeout) };
       _pn++;
-      if (_pn % 200 === 0) progress('探活进度 ' + _pn + '/' + pool.length + ' 可用=' + report.alive, { stage: '探活', sitesDone: _pn });
+      if (r.pr.ok) _aliveN++;
+      live.probeDone = _pn; live.alive = _aliveN;
+      if (_pn % 100 === 0) progress('探活进度 ' + _pn + '/' + pool.length + ' 通过=' + _aliveN, { stage: '探活', probeDone: _pn, probeTotal: pool.length, alive: _aliveN });
       return r;
     });
     report.probed = results.length;
     report.alive = results.filter((x) => x.pr.ok).length;
+    live.alive = report.alive;
     results.forEach((r) => {
       const s = report.perSite.find((x) => x.name === r.c.from);
       if (r.pr.ok) {
@@ -894,6 +902,10 @@ async function _runInner(o, live) {
     const snap = vod.snapshot();
     report.snapshot = { v: snap.v, count: snap.count };
   }
+  /* 1.7.176b：usable 明确为「最终实际入库条数」；探活通过数单独放 alive，
+     修掉页面把 2934 条候选当作可用/入库数展示的错位。 */
+  live.added = report.imported && report.imported.added != null ? Number(report.imported.added) || 0 : picked.length;
+  live.usable = live.added;
   /* 本轮结果落健康度记录：连续 3 轮接口异常/0 返回/探活全死 → 自动下线，下一轮不再占用时间。
      - --dry 只验证不写任何状态（避免演练把好站记成失败）；
      - 接口正常但本轮没有「新片」可收（库里已有/配额满）不算失败，只看接口是否返回了数据、探活是否全死。 */
@@ -923,7 +935,7 @@ async function _runInner(o, live) {
   }
 
   live.last = { at: report.at, ok: report.ok !== false, cancelled: !!live.cancelReq, sites: report.sites, listed: report.listed, offSkipped: (report.offSkipped || []).length, probed: report.probed || 0, alive: report.alive || 0, picked: report.picked || 0, imported: report.imported || null, errors: live.errors.slice(-10) };
-  progress('采集结束：候选 ' + (report.picked || 0) + ' 入库 ' + JSON.stringify(report.imported || null) + (live.cancelReq ? '（已取消）' : ''), { stage: live.cancelReq ? '已取消' : '完成' });
+  progress('采集结束：候选 ' + (report.picked || 0) + ' 入库 ' + JSON.stringify(report.imported || null) + (live.cancelReq ? '（已取消）' : ''), { stage: live.cancelReq ? '已取消' : '完成', alive: live.alive, added: live.added, usable: live.usable });
   return report;
 }
 

@@ -98,3 +98,16 @@ node scripts/maintain-check.js --json # 机器可读
 - 开鸿 ArkWeb 在「静音起播 → 换源/切前后台」时必然抛 `The play() request was interrupted by a call to pause()`。这是正常时序告警，`app/index.html` 的 `unhandledrejection` 已过滤，**不要当 bug 再修一次**，更不要为此改播放状态机。
 - 运维看板上报里出现英文（UA / `Win32` / `probably` / `fragLoadTimeOut`）是**展示层**问题，`server.js` 里有 `zhUA/zhPlatform/zhArch/zhModel/zhCodec/zhVer/zhKind/zhCode` 一组映射，加新字段时同步补映射，不要改数据本身（排查要看原始值）。
 - 开鸿系统级权限弹窗（通知/存储）对 `uinput -T` 注入点击不响应，用返回键关闭即可，这不是安装包问题。
+## 9. 播放链路维护规则（1.7.185 起）
+
+- **动画/短剧拼接点丢音先查断点**：采集源常把多段片源用 `#EXT-X-DISCONTINUITY` 硬拼，hls.js/MSE 在断点处会静音 1~2 秒。处理入口在 `server/hls-proxy.js` + `server/hls-ts-normalize.js`：点播未加密 TS 多断点清单由代理把各分片 PTS/DTS/PCR 平移到按 EXTINF 累计的连续时间轴，并去掉断点标记。不要先怀疑声卡/Realtek 音效，也不要用全局降音量掩盖。
+- **音频归一锚点用最小 DTS**：视频有 B 帧时 DTS 比 PTS 早约 40ms，以最小 DTS 对齐累计起点，避免首片 DTS 回绕；段内音画偏移保持不变。
+- **代理故障分类**：播放器只在 `transport`（请求未到达代理，status 0）时才切直连/标记代理不可达；`source`（源站 404/超时/不是 m3u8）和 `ctx`（清单上下文已失效）不得关闭代理。`ctx` 最多原地重载 2 次续播。
+- **超时对齐**：代理 `MANIFEST_TIMEOUT=11000` / `SEG_TIMEOUT=12000`，播放器 `manifest/levelLoadingTimeOut>=12000` / `fragLoadingTimeOut>=14000`，客户端必须晚于代理超时；`lowLatencyMode=false`，`maxMaxBufferLength<=180`。
+- **缓存保护**：代理缓存淘汰只按分片淘汰，保护当前清单最近分片；清单 10 分钟过期后清理。直播清单按稳定分片 URL 合并刷新，`/api/hseg` 优先用 `s=<b64url>` 而不是易漂移的索引 `i`。
+- **口令与 SSRF**：新客户端用 `X-KH-Access-Token` 请求头，不把 token 拼进 `/api/hlsp` / `/api/hseg` URL；仅保留旧客户端 `?token=` 兼容。代理只允许公网地址，回环来源（本机）才允许回环源；重定向最多 5 次，跨域剥离 Cookie/Authorization。
+- **音量与音频监测**：`KH_AUDIO_HEADROOM=0.68`，WebAudio 图内增益 0.85；响度均衡 compress 参数保持温和（threshold -14/knee 20/ratio 2.5），末端限幅 -1.5dB。音频解码字节每 2 秒监测，连续 8 秒不增长且缓冲领先≥3 秒才上报 `AUDIO-STALL`/`NO-AUDIO`，直播排除；观察体验版误报率再调阈值。
+- **回退与恢复**：内存/错误/卡顿降档记录 `__khAutoCap`，压力恢复或 30 秒后缓冲充足逐档恢复；`khRestoreQuality` 时清理降档状态。
+- **回归测试**：`scripts/test/hls-proxy-test.js` 已随 `npm run gate` 自动执行（覆盖断点移除、PTS/DTS 连续、Content-Type、多音轨子清单、token 不入 URL）。改动代理或播放器后必须先过 `npm run gate`，再用真实多断点动画源抽测代理输出。
+- **已知低风险**：源分片在断点处本身可能有约 0.04 秒时间重叠，需真机听感确认；hls.js 已升到 1.7.5，修改播放器配置或出 HAP 前需在开鸿 ArkWeb 真机确认可加载。
+

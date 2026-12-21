@@ -91,15 +91,9 @@ function collect() {
   const ep = read(ENDPOINT, {}); add('public-endpoint.json', ENDPOINT, ep.versionName, ep.versionCode);
   const ix = read(INDEX, {}); const il = ix.latest || {}; add('releases/index.json.latest', INDEX, il.versionName, il.versionCode);
   const hapMeta = readAppJson(); add('harmony/AppScope/app.json5（HAP 壳元数据）', APPJSON, hapMeta.versionName, hapMeta.versionCode);
-  // 公网/发布清单（客户端更新与出包真相；文件不存在=未出包，跳过而非误报不一致）
-  for (const [name, file] of [
-    ['dist/public/remote-manifest.json', PUB_MANIFEST],
-    ['dist/remote-manifest.json', DIST_MANIFEST],
-    ['dist/release.json', DIST_RELEASE]
-  ]) {
-    if (!fs.existsSync(file)) continue;
-    const j = read(file, {}); add(name, file, j.versionName, j.versionCode);
-  }
+  /* 1.7.182 修复：dist/*remote-manifest.json 与 dist/release.json 是「已发布成品」的原子描述，
+     必须由出包/发布脚本连同 sha256、size、下载 URL 一起改写。以前 version --bump 只改这里面的
+     versionName/versionCode，导致公网清单提前报 1.7.182、sha/包却还是 1.7.181，客户端更新必败。 */
   for (const p of PAGES) {
     if (!fs.existsSync(p)) continue;
     const s = fs.readFileSync(p, 'utf8');
@@ -178,19 +172,7 @@ function syncAll(v) {
     ix.latest.versionName = v.vname; ix.latest.versionCode = v.vcode;
     write(INDEX, ix); touched.push('releases/index.json');
   }
-  // 公网/发布清单：只同步已存在的构建产物（未出包时不凭空创建）
-  for (const [name, file] of [
-    ['dist/public/remote-manifest.json', PUB_MANIFEST],
-    ['dist/remote-manifest.json', DIST_MANIFEST],
-    ['dist/release.json', DIST_RELEASE]
-  ]) {
-    if (!fs.existsSync(file)) continue;
-    const j = read(file, {});
-    if (j.versionName !== v.vname || normCode(j.versionCode) !== v.vcode) {
-      j.versionName = v.vname; j.versionCode = v.vcode;
-      write(file, j); touched.push(name);
-    }
-  }
+  /* 1.7.182：不再在版本 bump/sync 时改写已发布的 dist 清单（版本号必须与 sha/size/URL 原子更新） */
   // pages
   for (const p of PAGES) if (syncPage(p, v)) touched.push(path.relative(ROOT, p));
   // HAP 壳元数据（app.json5）

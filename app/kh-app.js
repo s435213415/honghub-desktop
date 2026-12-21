@@ -247,6 +247,24 @@ els.main.addEventListener('keydown', function(e){
     setStore('kh_compat_mode', cp);
     state.compatMode = cp === 1;
     toast(cp ? '兼容模式已开启：对接下来播放的片源生效（低码率起步、关闭解码 Worker）' : '已恢复标准播放');
+  } else if(act === 'decode-save'){
+    var dcEl = document.getElementById('khDecodeSel');
+    var dm = String((dcEl && dcEl.value) || 'auto');
+    if(['auto','hard','soft'].indexOf(dm) < 0) dm = 'auto';
+    if(!window.khDecode || typeof window.khDecode.set !== 'function'){ toast('当前环境不支持切换视频解码方式'); return; }
+    setStore('kh_decode_mode', dm);
+    window.khDecode.set(dm).then(function(r){
+      if(r && r.ok){
+        var di = window.__khDecodeInfo || {};
+        di.saved = dm;
+        window.__khDecodeInfo = di;
+        try{ khUpdateDecodeBtn(); }catch(e0){}
+        toast(dm === 'soft' ? '已设为软解优先：重启软件后改用 CPU 解码' : (dm === 'hard' ? '已设为硬解优先：重启软件后优先用显卡解码' : '已设为自动：重启软件后按系统能力选择解码'));
+        try{ if(window.khDecode && typeof window.khDecode.get === 'function') window.khDecode.get().then(function(g){ if(g && g.ok){ window.__khDecodeInfo = g; try{ if(state.view === 'settings') render(); }catch(e0){} } }); }catch(e1){}
+      } else {
+        toast('保存失败：' + ((r && r.reason) || '主进程未接受'));
+      }
+    }).catch(function(e){ toast('保存失败：' + ((e && e.message) || e)); });
   } else if(act === 'eq-save'){
     var eqEl = document.getElementById('khEqSel');
     var eqOn = Number(eqEl ? eqEl.value : 0) === 1;
@@ -779,7 +797,10 @@ els.main.addEventListener('keydown', function(e){
     if(!bar){ bar = document.createElement('div'); bar.id='khCollectBar'; bar.style.cssText='position:fixed;left:12px;right:12px;bottom:18px;z-index:9999;background:#1f2937;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;'; document.body.appendChild(bar); }
     function paint(p){
       var pct = p.total ? Math.round(p.done * 100 / p.total) : 0;
-      bar.innerHTML = '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>正在采集 ' + p.done + '/' + p.total + ' 站 · 候选 ' + p.totalItems + ' 条 · 新入库 ' + p.added + ' 部' + (p.site ? (' · ' + esc(p.site)) : '') + '</span><button type="button" id="khCollectStop" style="background:#b91c1c;color:#fff;border:0;border-radius:8px;padding:6px 10px">停止</button></div><div style="height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:8px;overflow:hidden"><div style="height:6px;width:' + pct + '%;background:#34d399;transition:width .25s"></div></div>';
+      var stats = p.server
+        ? ('命中 ' + (p.totalItems || 0) + ' 条 · 可用 ' + (p.added || 0) + ' 条')
+        : ('候选 ' + (p.totalItems || 0) + ' 条 · 新入库 ' + (p.added || 0) + ' 部');
+      bar.innerHTML = '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>正在采集 ' + (p.done || 0) + '/' + (p.total || 0) + ' 站 · ' + stats + (p.site ? (' · ' + esc(p.site)) : '') + '</span><button type="button" id="khCollectStop" style="background:#b91c1c;color:#fff;border:0;border-radius:8px;padding:6px 10px">停止</button></div><div style="height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:8px;overflow:hidden"><div style="height:6px;width:' + pct + '%;background:#34d399;transition:width .25s"></div></div>';
       var sb = document.getElementById('khCollectStop');
       if(sb) sb.onclick = function(){ try{ if(typeof khCollectCancel === 'function') khCollectCancel(); sb.disabled = true; sb.textContent = '停止中…'; }catch(e){} };
     }
@@ -787,13 +808,21 @@ els.main.addEventListener('keydown', function(e){
     try{
       khCollectRun({ onProgress: paint }).then(function(r){
         try{ bar.remove(); }catch(e){}
-        toast((r && r.cancelled ? '采集已停止' : '采集完成') + '：候选 ' + (r && r.total || 0) + ' 条 · 新入库 ' + (r && r.added || 0) + ' 部' + (r && r.failedSites ? (' · 失败 ' + r.failedSites + ' 站') : ''));
+        var doneTxt = (r && r.cancelled) ? '采集已停止'
+          : (r && r.server ? ('本机服务采集完成：命中 ' + (r.total || 0) + ' 条 · 可用 ' + (r.added || 0) + ' 条')
+            : ('采集完成：候选 ' + (r && r.total || 0) + ' 条 · 新入库 ' + (r && r.added || 0) + ' 部'));
+        toast(doneTxt + (r && r.failedSites ? (' · 失败 ' + r.failedSites + ' 站') : ''));
         render();
       }).catch(function(e){
         try{ bar.remove(); }catch(e2){}
         toast('采集失败：' + ((typeof khCollectErrText === 'function' ? khCollectErrText(e) : (e && e.message)) || '未知错误'));
       });
     }catch(e){ toast('采集启动失败：' + khErrText(e)); }
+  } else if(act === 'collect-auto-toggle'){
+    if(typeof window.khCollectSetAuto !== 'function'){ toast('采集模块未加载'); return; }
+    var nowOn = window.khCollectSetAuto(!window.khCollectAutoOn());
+    toast(nowOn ? '端上自动采集已开启：1 秒后先跑一轮，之后快轮 3 小时、深轮每天一次' : '端上自动采集已关闭（本机服务采集不受影响）');
+    render();
   } else if(act === 'playlog-copy'){
     khPlayLogCopy();
 } else if(act === 'selfcheck-run'){
@@ -1130,6 +1159,7 @@ document.querySelector('.player-ctrl').addEventListener('click', function(e){
   else if(c === 'fit') cycleFit();
   else if(c === 'pip') togglePip();
   else if(c === 'quality') cycleQuality();
+  else if(c === 'decode') cycleDecode();
   else if(c === 'downgrade') khDowngradeLevel();
   /* 弱网提示条（借鉴 #67）：降档 / 换源 / 关掉 */
   else if(c === 'slow-down'){
@@ -1739,7 +1769,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000291;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000301;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1758,7 +1788,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.175')
+  || (window.KH_VERSION_NAME || '1.7.185')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -2467,8 +2497,19 @@ function khLoadRollbackOptions(){
   var sel = document.getElementById('khRollbackSel');
   if(!sel) return;
   khFetch('/api/releases', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
-    var vs = (d && d.versions) || [];
-    if(!vs.length){ sel.innerHTML = '<option value="">暂无可用归档版本</option>'; return; }
+    /* 1.7.176：回滚列表只列比当前版本低、且确带桌面客户产物的历史版本，
+       避免把「当前版自己」或没有安装包的条目列进回滚下拉。 */
+    var verNum = function(v){
+      var a = String(v || '').split('.');
+      return (parseInt(a[0], 10) || 0) * 1000000 + (parseInt(a[1], 10) || 0) * 1000 + (parseInt(a[2], 10) || 0);
+    };
+    var curVer = String(window.KH_APP_VERSION || '');
+    var vs = ((d && d.versions) || []).filter(function(v){
+      if(!v || !v.versionName || !v.artifacts || !v.artifacts.desktop) return false;
+      if(curVer && verNum(v.versionName) >= verNum(curVer)) return false;
+      return true;
+    });
+    if(!vs.length){ sel.innerHTML = '<option value="">暂无可用历史版本</option>'; return; }
     sel.innerHTML = '<option value="">选择历史版本…</option>' + vs.map(function(v){
       return '<option value="' + esc(v.versionName) + '">v' + esc(v.versionName) + '（#' + esc(v.versionCode || '?') + '）</option>';
     }).join('');
@@ -4454,30 +4495,55 @@ function khEnhanceSettingsUi(){
       var applyFilter = function(){
         var q = String(inp.value || '').trim().toLowerCase();
         try{ setStore('kh_set_filter', q); }catch(e1){}
+        /* 1.7.176：改成组内按 .sitebox 逐块过滤。此前整组共享一段拼接文本，
+           命中一个设置词就把该组 36 个设置块全露出来，搜索等于没筛。 */
         var groups = [], cur = null, loose = [];
         var kids = Array.prototype.slice.call(main.children || []);
         kids.forEach(function(n){
           if(!n || !n.classList || n === jump) return;
           if(n.classList.contains('section-head')){
-            cur = { nodes:[n], text:(n.textContent || '') };
+            cur = { head:n, headText:(n.textContent || ''), nodes:[] };
             groups.push(cur);
-          } else if(cur && cur.nodes){
-            cur.nodes.push(n); cur.text += ' ' + (n.textContent || '');
+          } else if(cur){
+            cur.nodes.push(n);
           } else {
             loose.push(n);
           }
         });
+        var matchText = function(t){ return !q || String(t || '').toLowerCase().indexOf(q) >= 0; };
+        var setVis = function(el, vis){ if(el && el.style) el.style.display = vis ? '' : 'none'; };
         if(!groups.length){
           var boxes = main.querySelectorAll('.sitebox');
-          for(var i = 0; i < boxes.length; i++){
-            boxes[i].style.display = (!q || (boxes[i].textContent || '').toLowerCase().indexOf(q) >= 0) ? '' : 'none';
-          }
+          for(var i = 0; i < boxes.length; i++) setVis(boxes[i], matchText(boxes[i].textContent));
           return;
         }
         groups.forEach(function(g){
-          var hit = !q || g.text.toLowerCase().indexOf(q) >= 0;
-          g.nodes.forEach(function(n){ n.style.display = hit ? '' : 'none'; });
+          var headHit = matchText(g.headText);
+          var anyVisible = false;
+          g.nodes.forEach(function(n){
+            if(!n || !n.style) return;
+            var boxes = [];
+            if(n.classList && n.classList.contains('sitebox')) boxes = [n];
+            else if(n.querySelectorAll) boxes = Array.prototype.slice.call(n.querySelectorAll('.sitebox'));
+            if(boxes.length){
+              var boxVisible = false;
+              boxes.forEach(function(b){
+                var hit = headHit || matchText(b.textContent);
+                setVis(b, hit);
+                if(hit) boxVisible = true;
+              });
+              /* 外层容器不整块藏：可能只有部分设置块命中；但 n 本身就是 .sitebox 时不能复位，否则刚隐藏的块又被显出来 */
+              if(!(n.classList && n.classList.contains('sitebox'))) setVis(n, true);
+              if(boxVisible) anyVisible = true;
+            } else {
+              var hit2 = headHit || matchText(n.textContent);
+              setVis(n, hit2);
+              if(hit2) anyVisible = true;
+            }
+          });
+          setVis(g.head, headHit || anyVisible);
         });
+        loose.forEach(function(n){ if(n && n.style) n.style.display = matchText(n.textContent) ? '' : 'none'; });
       };
       inp.addEventListener('input', applyFilter);
       if(inp.value) applyFilter();
@@ -5183,7 +5249,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.175-desktop', appCode: 1000291
+      densityDPI: 96, appVersion: '1.7.185-desktop', appCode: 1000301
     });
   } catch (e) {}
   function deskUpdate() {
@@ -5266,15 +5332,17 @@ try {
   // 开发端下发队列：启动 5 秒后先取一次，之后每 60 秒一次
   setTimeout(khQueuePoller, 5000);
   setInterval(khQueuePoller, 60000);
-  // 记住上次倍速：启动即恢复，播放按钮上直接显示
+  /* 1.7.176b：不再恢复上次倍速（误点 1.25×/2× 会让声音跑调）；启动固定 1× */
   try {
-    var savedRate = Number(getStore('kh_rate', 1)) || 1;
-    if(RATES.indexOf(savedRate) >= 0 && savedRate !== 1){
-      state.rate = savedRate;
-      els.video.playbackRate = savedRate;
-      els.btnRate.textContent = savedRate.toFixed(2).replace(/0$/, '') + '×';
-      els.btnRate.classList.add('on');
+    state.rate = 1;
+    if(els.video){
+      els.video.preservesPitch = true;
+      if('webkitPreservesPitch' in els.video) els.video.webkitPreservesPitch = true;
+      els.video.playbackRate = 1;
+      els.video.defaultPlaybackRate = 1;
     }
+    if(els.btnRate){ els.btnRate.textContent = '1×'; els.btnRate.classList.remove('on'); }
+    setStore('kh_rate', 1);
   } catch(e){}
   // 记住上次音量与静音：启动即恢复（非用户操作，不回写存储）
   try {
@@ -5385,6 +5453,14 @@ try {
         }catch(e0){}
         khAuRefresh().then(function(){ try{ if(state.view === 'settings') render(); }catch(e1){} });
       });
+    }
+  }catch(e){}
+  // 1.7.180 视频解码方式：启动同步一次保存值与当前进程实际生效值，设置页显示「当前运行」。
+  try{
+    if(window.khDecode && typeof window.khDecode.get === 'function'){
+      window.khDecode.get().then(function(r){
+        if(r && r.ok){ window.__khDecodeInfo = r; try{ khUpdateDecodeBtn(); }catch(e0){} try{ if(state.view === 'settings') render(); }catch(e0){} }
+      }).catch(function(){});
     }
   }catch(e){}
   // 1.7.95 电视与遥控（P0-03）：先按 kh_tv 判定形态打 body.kh-tv（决定字号与焦点环），
