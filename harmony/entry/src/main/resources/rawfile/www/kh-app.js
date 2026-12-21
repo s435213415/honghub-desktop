@@ -6193,6 +6193,28 @@ try {
           try{ if(!document.hidden){ var p = khVodPull(true); if(p && p.catch) p.catch(function(){}); } }catch(e){}
         }, 10 * 60 * 1000);
       }
+      /* 1.7.190：后台追更/扩容完成后不等 10 分钟定时，也不等重启。
+         每分钟轻量看一次追更与采集状态，发现追更轮次结束或采集入库结束就立刻拉新快照。 */
+      if(!window.__khVodWatchTimer){
+        var _khVodWatchSig = '';
+        window.__khVodWatchTimer = setInterval(function(){
+          try{
+            if(document.hidden) return;
+            var _b = (typeof khVodHubBase === 'function') ? khVodHubBase() : '';
+            if(!_b) return;
+            var _j = function(u){ return khFetch(u, { cache:'no-store' }).then(function(r){ return r && r.ok ? r.json() : null; }).catch(function(){ return null; }); };
+            Promise.all([_j(_b + '/api/vod/refresh'), _j(_b + '/api/vod/collect/status')]).then(function(a){
+              var rf = a[0] || {}, ac = a[1] || {};
+              var sig = [rf.lastAt || '', rf.lastUpdated || 0, ac.finishedAt || 0, ac.added || 0].join('|');
+              if(!_khVodWatchSig){ _khVodWatchSig = sig; return; }
+              if(sig !== _khVodWatchSig){
+                _khVodWatchSig = sig;
+                try{ var p2 = khVodPull(true); if(p2 && p2.catch) p2.catch(function(){}); }catch(e2){}
+              }
+            });
+          }catch(e){}
+        }, 60 * 1000);
+      }
     }
   }catch(e){}
   // 首启声明：未同意过条款则弹层，同意时间存本机

@@ -24,7 +24,11 @@ const REPORT = path.join(DATA, 'vod-refresh-report.json');
    改成两层：热集合（连载）每轮全量刷，冷集合（完结）走滚动游标。
    batch 500、间隔 15 分钟 → 日更剧最坏等待从 3.6 小时降到 15 分钟；
    每轮请求量 500 部（原 400/30 分钟），采集站总压力基本持平。 */
-const DEFAULTS = { batch: 500, intervalMs: 15 * 60 * 1000 };
+const DEFAULTS = { batch: 500, hotMax: 2000, intervalMs: 15 * 60 * 1000 };
+/* 1.7.190：热集合（连载剧）每轮必须全量刷完。以前 hotTake = min(hot.length, batch=500)，
+   而热集合已涨到 1266 部，一轮只刷 500 → 同一部连载剧最坏要等 45 分钟才查一次，
+   和「每轮全量刷、最坏 15 分钟」的设计不符，客户看到的就是「追更慢/新集不更新」。
+   现在热集合 ≤2000 部时一轮全部查完（1266 部 × 6~8 并发约 3~4 分钟），超过 2000 才滚动。 */
 /* 站点 play_url 的硬上限：到 300 集的条目不再进热集合（1.7.164） */
 const STATION_CAP = 300;
 
@@ -81,12 +85,14 @@ async function runOnce(reason) {
       return Object.assign({ ok: true, picked: 0, note: '片库没有带采集来源标注的条目' }, lastRun);
     }
     const st = readState();
-    /* 热集合：连载剧，每轮尽量全量刷（超过 batch 才按 hotCursor 滚动） */
+    /* 热集合：连载剧，每轮尽量全量刷（≤ hotMax 全刷，超过才按 hotCursor 滚动） */
+    const HOT_MAX = Math.max(500, Number(DEFAULTS.hotMax) || 2000);
     let hotCursor = Number(st.hotCursor) || 0;
     if (hotCursor >= split.hot.length) hotCursor = 0;
-    const hotTake = Math.min(split.hot.length, batch);
+    const hotTake = Math.min(split.hot.length, HOT_MAX);
     const hotPick = [];
     for (let i = 0; i < hotTake; i++) hotPick.push(split.hot[(hotCursor + i) % split.hot.length]);
+    const hotFull = split.hot.length <= HOT_MAX;
     /* 冷集合：完结/无标注，用剩余额度按 cursor 滚动 */
     let cursor = Number(st.cursor) || 0;
     if (cursor >= split.cold.length) cursor = 0;
@@ -99,9 +105,9 @@ async function runOnce(reason) {
       return Object.assign({ ok: true, picked: 0, note: '本轮没有可刷新的条目' }, lastRun);
     }
     const autoFollow = require('./auto-follow');
-    const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000, stationCap: STATION_CAP });
+    const rep = await autoFollow.refreshFollowed({ titles: picked, timeout: 10000, stationCap: STATION_CAP, concurrency: Number(process.env.KH_VOD_FOLLOW_CONC) || 8 });
     const updated = Array.isArray(rep.updated) ? rep.updated.length : 0;
-    const nextHot = split.hot.length ? (hotCursor + hotPick.length) % split.hot.length : 0;
+    const nextHot = split.hot.length ? (hotFull ? 0 : (hotCursor + hotPick.length) % split.hot.length) : 0;
     const nextCursor = split.cold.length ? (cursor + coldTake) % split.cold.length : 0;
     const state = {
       cursor: nextCursor, hotCursor: nextHot,
