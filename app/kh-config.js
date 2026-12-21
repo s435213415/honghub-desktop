@@ -2817,7 +2817,10 @@ function khLiveRank(ch, cb){
     if(!(r0.ok > 0) && !hubOk){ need = true; break; }
   }
   if(!need){ cb(null); return; }
-  var list = ch.sources.slice(0, 3).map(function(s){ return s.url; });
+  /* 1.7.188：冷启动竞速只允许内置/官方源（非 third）参与，避免更快的旧第三方线把官方源顶回第 2 路。 */
+  var pool = ch.sources.filter(function(s){ return s && !s.third; });
+  if(!pool.length) pool = ch.sources;
+  var list = pool.slice(0, 3).map(function(s){ return s.url; });
   var left = list.length, done = false, score = [];
   function finish(){
     if(done) return;
