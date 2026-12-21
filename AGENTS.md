@@ -111,3 +111,9 @@ node scripts/maintain-check.js --json # 机器可读
 - **回归测试**：`scripts/test/hls-proxy-test.js` 已随 `npm run gate` 自动执行（覆盖断点移除、PTS/DTS 连续、Content-Type、多音轨子清单、token 不入 URL）。改动代理或播放器后必须先过 `npm run gate`，再用真实多断点动画源抽测代理输出。
 - **已知低风险**：源分片在断点处本身可能有约 0.04 秒时间重叠，需真机听感确认；hls.js 已升到 1.7.5，修改播放器配置或出 HAP 前需在开鸿 ArkWeb 真机确认可加载。
 
+
+## 10. 工具链 1.7.185 升级备忘
+
+- 依赖：Electron 45.8.2、electron-builder 26.18.0、playwright-core 1.66.1；内嵌 hls.js 1.7.5（`app/lib/hls.min.js` 与开鸿 rawfile 同步，`scripts/test/hls-lib-test.js` 校验版本与副本一致）。
+- electron-builder 26 不再带 `node_modules/7zip-bin`，7za 在 `%LOCALAPPDATA%\electron-builder\Cache\7zip@*\...\bin\7za.exe`；统一用 `scripts/lib/seven.js` 定位，不要再写死旧路径。
+- 7za 24 对绝对路径会把目录内容平铺到 zip 根；打免安装包必须切到父目录传目录名（`cwd + path.basename`），保证 zip 顶层目录存在。
