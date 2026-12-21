@@ -113,12 +113,39 @@ function tidyFlat(cur) {
       catch (e) { log('历史夹归档失败：' + it.name + ' · ' + e.message); }
       continue;
     }
+    if (it.name === '这个夹子是什么.txt') {
+      try { moveTo(path.join(CUR_DIR, it.name), path.join(HIS_DIR, '_散件', it.name)); spread++; }
+      catch (e) { log('过时说明归档失败：' + it.name + ' · ' + e.message); }
+      continue;
+    }
     const m = it.name.match(/1\.7\.(\d+)/);
     if (!m || '1.7.' + m[1] === cur) continue;
     try { moveTo(path.join(CUR_DIR, it.name), path.join(HIS_DIR, '_散件', it.name)); spread++; }
     catch (e) { log('散件归档失败：' + it.name + ' · ' + e.message); }
   }
   return spread;
+}
+
+/* 当前版本元数据必须跟 dist/release.json 一致。
+   以前 交付\当前版本\release.json 长期停在旧版本（1.7.171），备份盘按它取版本号，
+   结果 1.7.172~174 全被塞进 v1.7.171 文件夹。每次收拢都重写，杜绝再混。 */
+function syncCurrentMeta(cur) {
+  try {
+    const src = path.join(DIST, 'release.json');
+    if (!fs.existsSync(src) || !fs.existsSync(CUR_DIR)) return false;
+    const meta = JSON.parse(fs.readFileSync(src, 'utf8'));
+    if (String(meta.versionName || '') !== String(cur)) {
+      log('[门禁] dist/release.json 版本 ' + meta.versionName + ' 与当前 ' + cur + ' 不一致，跳过元数据覆盖');
+      return false;
+    }
+    const dst = path.join(CUR_DIR, 'release.json');
+    fs.copyFileSync(src, dst);
+    log('当前版本元数据已对齐：交付\\当前版本\\release.json → ' + cur);
+    return true;
+  } catch (e) {
+    log('当前版本元数据对齐失败：' + e.message);
+    return false;
+  }
 }
 (function main() {
   guardNoSecrets();
@@ -130,7 +157,12 @@ function tidyFlat(cur) {
     .filter((d) => d.isDirectory() && VER_RE.test(d.name))
     .map((d) => ({ name: d.name, full: path.join(DESK, d.name), m: d.name.match(VER_RE) }));
 
-  if (!dirs.length) { const s1 = tidyFlat(cur) || 0; log('桌面没有版本夹，已整齐' + (s1 ? '（客户夹历史散件归档 ' + s1 + ' 项）' : '')); return; }
+  if (!dirs.length) {
+    const s1 = tidyFlat(cur) || 0;
+    syncCurrentMeta(cur);
+    log('桌面没有版本夹，已整齐' + (s1 ? '（客户夹历史散件归档 ' + s1 + ' 项）' : ''));
+    return;
+  }
 
   let curMoved = 0, hisMoved = 0;
   const DEV_DIR = path.join(DEV_ROOT, 'v' + cur);
@@ -194,4 +226,5 @@ function tidyFlat(cur) {
   log('完成：当前版本收拢 ' + curMoved + ' 项，历史版本归档 ' + hisMoved + ' 个夹');
   const spread = tidyFlat(cur) || 0;
   if (spread) log('客户夹只留 ' + cur + '，历史散件/旧夹 ' + spread + ' 项 → 交付\\历史版本');
+  syncCurrentMeta(cur);
 })();
