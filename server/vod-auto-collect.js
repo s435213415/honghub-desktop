@@ -101,6 +101,9 @@ let lastRun = { at: null, ok: null, error: null, picked: null };
 
 async function runNow(why) {
   if (running) return { ok: false, error: '正在采集，跳过' };
+  /* 已有采集在跑（手动一键扩容 / 启动自采集）时不要硬撞成“上一轮失败”：
+     定时器 tick 会等采集结束后再补跑，这里只对显式手动调用返回跳过。 */
+  try { if (require('./vod-collect').status().running) return { ok: false, skipped: true, error: '已有采集任务在运行，稍后自动补跑' }; } catch (e) {}
   running = true;
   lastRun.at = new Date().toISOString();
   try {
@@ -181,6 +184,8 @@ function tick() {
   try {
     const cfg = readConfig();
     if (!cfg.enabled) return;
+    /* 采集（手动一键扩容/自采集/补全分集）还在跑时先等着：下一拍再检查，不把正常排队记成失败 */
+    try { if (require('./vod-collect').status().running) return; } catch (e) {}
     const now = Date.now();
     if (cfg.nextAt && now >= Date.parse(cfg.nextAt)) { lastAttemptAt = now; return runNow('定时'); }
     /* 1.7.158d 补跑：只在固定时刻跑，白天开机的机器永远等不到。

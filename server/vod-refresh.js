@@ -93,10 +93,11 @@ async function runOnce(reason) {
     const hotPick = [];
     for (let i = 0; i < hotTake; i++) hotPick.push(split.hot[(hotCursor + i) % split.hot.length]);
     const hotFull = split.hot.length <= HOT_MAX;
-    /* 冷集合：完结/无标注，用剩余额度按 cursor 滚动 */
+    /* 冷集合：完结/无标注，独立按 batch（500）滚动，不能被热集合占满额度后永远停住
+       （热集合 1266 > batch 500 时旧逻辑 coldTake=0，全库进度永久卡在 302/19612） */
     let cursor = Number(st.cursor) || 0;
     if (cursor >= split.cold.length) cursor = 0;
-    const coldTake = Math.max(0, Math.min(batch - hotPick.length, split.cold.length));
+    const coldTake = Math.min(batch, split.cold.length);
     const coldPick = [];
     for (let i = 0; i < coldTake; i++) coldPick.push(split.cold[(cursor + i) % split.cold.length]);
     const picked = hotPick.concat(coldPick);
