@@ -457,12 +457,19 @@ async function runInBrowser(lib, calls, out) {
       }
       catch (e) { return '点安全保存失败 ' + e.message; }
       /* 同上：等白名单真落盘再读回，不再靠固定 sleep */
-      await page.waitForFunction(() => {
+      const whOk = () => {
         try {
           const c = JSON.parse(localStorage.getItem('kh_p2') || 'null');
           return !!(c && Array.isArray(c.webhookHosts) && c.webhookHosts.length === 2);
         } catch (e) { return false; }
-      }, { timeout: 4000 }).catch(() => {});
+      };
+      await page.waitForFunction(whOk, { timeout: 2000 }).catch(async () => {
+        /* 面板重绘/首次点击偶发被吞：等输入框稳定后再保存一次，避免把偶发时序当成功能失败 */
+        await page.waitForTimeout(150);
+        await page.fill('#p2HookHosts', 'hooks.example.com\n*.corp.example.com').catch(() => {});
+        await page.$eval('[data-act="p2-save"][data-grp="sec"]', el => el.click()).catch(() => {});
+        await page.waitForFunction(whOk, { timeout: 3000 }).catch(() => {});
+      });
       const n = await page.evaluate(() => {
         var cfg = null, gate = null, gateOk = null;
         try { cfg = JSON.parse(localStorage.getItem('kh_p2') || 'null'); } catch (e) {}

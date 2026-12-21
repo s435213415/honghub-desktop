@@ -223,11 +223,11 @@ async function fetchClbugCat(cat) {
   } catch (e) { return []; }
 }
 
-async function probe(url, deep) {
+async function probe(url, deep, tmo) {
   if (deep === undefined) deep = true;
   const t0 = Date.now();
   try {
-    const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(4500) });
+    const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(tmo || 4500) });
     const ct = String(r.headers.get('content-type') || '').toLowerCase();
     /* 直播源不接受整段 mp4 文件（实测有源站在直播分类里塞 67MB 宣传片），只认 HLS */
     if (/video\/mp4/.test(ct)) { try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {} return { ok: false, ms: 9999 }; }
@@ -352,7 +352,7 @@ async function build() {
   async function worker() {
     while (idx < uniq.length) {
       const c = uniq[idx++];
-      verdict.set(c.url, await probe(c.url, c.deep !== false));
+      verdict.set(c.url, await probe(c.url, c.deep !== false, c.src === 'sat-official' ? 9500 : 4500));
     }
   }
   await Promise.all(Array.from({ length: 64 }, worker));
@@ -369,7 +369,7 @@ async function build() {
     if (t.urls.length < 3 && t.urls.indexOf(c.url) < 0) { t.urls.push(c.url); t.ms.push(verdict.get(c.url).ms); t.srcs.push(c.src); }
   }
   const channels = [...byName.values()].map((c) => {
-    const pairs = c.urls.map((u, i) => ({ u, ms: c.ms[i], src: c.srcs[i] })).sort((a, b) => a.ms - b.ms);
+    const pairs = c.urls.map((u, i) => ({ u, ms: c.ms[i], src: c.srcs[i] })).sort((a, b) => ((b.src === 'sat-official') - (a.src === 'sat-official')) || (a.ms - b.ms));
     return { name: c.name, group: c.group, logo: c.logo, tvg: c.tvg, urls: pairs.map((p) => p.u), ms: pairs.map((p) => p.ms), srcs: pairs.map((p) => p.src) };
   });
 
