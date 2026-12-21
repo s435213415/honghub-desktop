@@ -2786,9 +2786,12 @@ function rankSources(ch){
       var hr = hub.urls[srcs[i].url];
       if(hr){ sc += hr.ok ? 8 : -60; if(hr.ok && hr.ms) sc += Math.max(-3, (3000 - Math.min(3000, hr.ms)) / 1000); }
     }
-    arr.push({s:srcs[i], i:i, sc:sc});
+    arr.push({s:srcs[i], i:i, sc:sc, tier:(banned || srcs[i].third) ? 1 : 0});
   }
-  arr.sort(function(a,b){ return (b.sc - a.sc) || (a.i - b.i); });
+  /* 1.7.187：内置/官方源（非 third、未禁用）永远先于第三方兜底源尝试。
+     只看分数时，历史播过多次的第三方源会靠 ok*10 把 -200 惩罚抵消，冷启动又顶到第 0 路；
+     分档后 third 源只在内置源不可用（禁用）或不存在时才排前面。 */
+  arr.sort(function(a,b){ return (a.tier - b.tier) || (b.sc - a.sc) || (a.i - b.i); });
   var out = [];
   for(var j=0;j<arr.length;j++) out.push(arr[j].s);
   return out;
