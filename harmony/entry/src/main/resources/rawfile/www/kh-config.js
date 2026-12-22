@@ -952,6 +952,23 @@ function issueRemoteMaybe(){
    不能读取状态码（浏览器跨域限制）；结果仅作入口健康参考。 */
 var PLAT_HEALTH = {};
 var PLAT_PROBE_AT = 0;
+/* 1.7.190f 平台入口失败计数（跨启动，成功一次清零）。
+   单次 no-cors 探测失败多半是 DNS 抖动或首次 TLS 握手，直接报「不可达」会冤枉正常站点
+   （实测猫眼被误报 3 次，而同一时刻从开发机 curl 是 200 / 0.54s）。 */
+function khPlatFailStreak(name, bump){
+  var book = {};
+  try{ book = JSON.parse(localStorage.getItem('kh_plat_fail') || '{}') || {}; }catch(e){ book = {}; }
+  if(bump === 'ok'){
+    if(book[name]){ delete book[name]; try{ localStorage.setItem('kh_plat_fail', JSON.stringify(book)); }catch(e0){} }
+    return 0;
+  }
+  if(bump === 'fail'){
+    book[name] = (Number(book[name]) || 0) + 1;
+    try{ localStorage.setItem('kh_plat_fail', JSON.stringify(book)); }catch(e1){}
+    return book[name];
+  }
+  return Number(book[name]) || 0;
+}
 function probePlatforms(force){
   var now = Date.now();
   if(!force && now - PLAT_PROBE_AT < 300000) return;   // 结果缓存 5 分钟
@@ -974,13 +991,22 @@ function probePlatforms(force){
       PLAT_HEALTH[key] = 'ping';
       var ctl = ('AbortController' in window) ? new AbortController() : null;
       var timer = setTimeout(function(){ if(ctl) ctl.abort(); }, 9000);
+      function platDown(){
+        PLAT_HEALTH[key] = 'down'; khPlatHistAdd(key, false);
+        /* 连续 2 轮都失败才记账；偶发一次只标红点，不进问题列表 */
+        if(khPlatFailStreak(key, 'fail') >= 2) issuePush('平台', '入口探测不可达：' + key, {url:platOpenUrl(s)});
+        done();
+      }
+      function platRetry(){
+        var c2 = ('AbortController' in window) ? new AbortController() : null;
+        var t2 = setTimeout(function(){ if(c2) c2.abort(); }, 6000);
+        fetch(platOpenUrl(s), {mode:'no-cors', cache:'no-store', signal: c2 ? c2.signal : undefined})
+          .then(function(){ clearTimeout(t2); khPlatFailStreak(key, 'ok'); PLAT_HEALTH[key] = 'ok'; khPlatHistAdd(key, true); done(); })
+          .catch(function(){ clearTimeout(t2); platDown(); });
+      }
       fetch(platOpenUrl(s), {mode:'no-cors', cache:'no-store', signal: ctl ? ctl.signal : undefined})
-        .then(function(){ clearTimeout(timer); PLAT_HEALTH[key] = 'ok'; khPlatHistAdd(key, true); done(); })
-        .catch(function(){
-          clearTimeout(timer); PLAT_HEALTH[key] = 'down'; khPlatHistAdd(key, false);
-          issuePush('平台', '入口探测不可达：' + key, {url:platOpenUrl(s)});
-          done();
-        });
+        .then(function(){ clearTimeout(timer); khPlatFailStreak(key, 'ok'); PLAT_HEALTH[key] = 'ok'; khPlatHistAdd(key, true); done(); })
+        .catch(function(){ clearTimeout(timer); platRetry(); });
     })(BUILTIN_SITES[j]);
   }
 }
