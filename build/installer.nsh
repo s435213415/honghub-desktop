@@ -62,6 +62,25 @@
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
 !macroend
 
+; ============ 安装前关闭旧进程（1.7.191 · 只关安装目录下的） ============
+; electron-builder 模板用 StartsWith($INSTDIR) 判进程，但前缀不带反斜杠：
+; 开发端目录 honghub-desktop-dev 与客户端 honghub-desktop 同前缀，
+; 装一次客户端会把开发端一起关掉（1.7.190 实测复现，用户正在用的开发面板被切断）。
+; 这里覆盖模板钩子，改成「安装目录 + 反斜杠」精确前缀，开发端不再被误杀。
+!macro customCheckAppRunning
+  ${If} ${FileExists} "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    DetailPrint "正在关闭安装目录下正在运行的旧版本…"
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$root='$INSTDIR\'; Get-CimInstance Win32_Process | Where-Object { $$_.Path -and $$_.Path.StartsWith($$root,'CurrentCultureIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+    Pop $0
+    Sleep 600
+  ${Else}
+    ; 极老系统没有 PowerShell：退回按可执行文件名关闭（模板旧行为）
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /IM "${APP_EXECUTABLE_FILENAME}" /F`
+    Pop $0
+    Sleep 600
+  ${EndIf}
+!macroend
+
 !macro customUnInstall
   ; ============ 1) 备份个人数据 ============
   StrCpy $0 "${KH_BAK_ROOT}\v${VERSION}"

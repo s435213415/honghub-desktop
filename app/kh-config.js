@@ -3061,7 +3061,14 @@ function requestSourceUpdate(){
       window.KaihongBridge.refreshSources();
     } else {
       readEmbeddedSources();
-      toast('已检查随包源清单（当前为浏览器预览）');
+      /* 1.7.191：开鸿真机没有 refreshSources 桥，旧逻辑一律弹「当前为浏览器预览」，
+         装在真机上看着像没装好（1.7.190 真机实测复现）。这里按环境说人话：
+         真机/桌面端说的是「随包清单 + 中枢自动同步」，只有裸浏览器才提浏览器预览。 */
+      if(window.KH_HARMONY || window.KH_DESKTOP || window.KH_DEVICE){
+        toast('已检查随包源清单（联网清单由中枢自动同步）');
+      } else {
+        toast('已检查随包源清单（当前为浏览器预览）');
+      }
     }
   }catch(e){ issuePush('清单', '云端清单检查异常：' + (e && e.message ? e.message : '未知错误')); }
 }

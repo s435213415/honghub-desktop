@@ -429,6 +429,24 @@ function updateFavBtn(){
 function khSkipKey(m){ return (m && m.lib && m.group) ? ('g:' + m.group) : ('id:' + (m && m.id)); }
 function khSkipCfg(m){ try{ var all = getStore('kh_skip', {}); return all[khSkipKey(m)] || {}; }catch(e){ return {}; } }
 function khSkipSet(m, patch){ try{ var all = getStore('kh_skip', {}); var k = khSkipKey(m); all[k] = Object.assign(all[k] || {}, patch); setStore('kh_skip', all); }catch(e){} }
+/* 1.7.191 按来源批量跳片头：部分采集渠道会在片头插「赞助发布 / 棋牌 体育 电子 捕鱼」这类广告卡，
+   逐部设跳点太费事。这里按「片源主机」记一次，该渠道所有片默认跳过同样的秒数；
+   单部片自己的 kh_skip 记录优先级更高，清除按钮也能单独撤掉。 */
+function khSrcHostOf(m, idx){
+  try{
+    var srcs = (typeof currentSources === 'function') ? currentSources(m) : (m && m.sources) || [];
+    var s = srcs[(idx == null) ? (state.srcIndex || 0) : idx];
+    if(!s || !s.url || /^(file|blob|data|resource):/i.test(s.url)) return '';
+    return new URL(s.url, location.href).host;
+  }catch(e){ return ''; }
+}
+function khHostSkipMap(){ try{ var v = getStore('kh_skip_host', {}); return (v && typeof v === 'object') ? v : {}; }catch(e){ return {}; } }
+function khHostSkipSet(host, sec){
+  try{ if(!host) return; var all = khHostSkipMap(); all[host] = Number(sec) || 0; setStore('kh_skip_host', all); }catch(e){}
+}
+function khHostSkipOf(m){
+  try{ var h = khSrcHostOf(m); if(!h) return 0; var all = khHostSkipMap(); return Number(all[h]) || 0; }catch(e){ return 0; }
+}
 function khSubOffset(){ try{ return Number(getStore('kh_sub_offset', 0)) || 0; }catch(e){ return 0; } }
 /* 缓冲秒数（借鉴 mpv cache-secs / Kodi 的缓冲设置）：0 = 跟内存档位自动。
    用户手动设了就压过自动档位，作用于 hls.js 的 maxBufferLength 一整套参数——
@@ -438,6 +456,10 @@ function khPlayerToolsHtml(m){
   var sk = khSkipCfg(m);
   var intro = sk.intro ? (Math.round(sk.intro) + 's') : '未设';
   var outro = sk.outro ? (Math.round(sk.outro) + 's') : '未设';
+  /* 1.7.191：来源级批量跳点状态（按片源主机记，用于整批跳过采集渠道的赞助广告卡） */
+  var _hsHost = ''; try{ _hsHost = khSrcHostOf(m); }catch(eH){}
+  var _hsSec = 0; try{ _hsSec = khHostSkipOf(m); }catch(eH2){}
+  var _hsText = _hsHost ? (_hsHost + ' · ' + (_hsSec ? (Math.round(_hsSec) + 's') : '未设')) : '单片/本机文件';
   var off = khSubOffset();
   var buf = khBufSec();
   var info = (m.subtitle || '') + (m.ext ? ' · ' + String(m.ext).toUpperCase() : '');
@@ -448,10 +470,13 @@ function khPlayerToolsHtml(m){
   return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
     '<div style="font-weight:700;margin-bottom:6px">🛠 播放工具</div>' +
     '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">片头 ' + intro + ' · 片尾 ' + outro + '（按当前进度记录）</div>' +
+    '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">本来源 ' + _hsText + '</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
       '<button class="cbtn" data-act="skip-intro-set">设片头跳过点</button>' +
       '<button class="cbtn" data-act="skip-outro-set">设片尾跳过点</button>' +
       '<button class="cbtn" data-act="skip-clear">清除</button>' +
+      '<button class="cbtn" data-act="skip-host-set" title="把当前进度记成该片源渠道所有片的片头跳过点">本来源全部跳</button>' +
+      '<button class="cbtn" data-act="skip-host-clear" title="撤掉该片源渠道的批量跳点">撤来源跳点</button>' +
     '</div>' +
     '<div style="font-size:12px;color:#9aa6bd;margin-bottom:6px">缓冲 ' + (buf ? buf + 's（手动）' : '自动（按内存档位）') + ' · 卡顿/声音断续就调厚</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + bufBtns + '</div>' +
@@ -730,8 +755,28 @@ function playVideo(){
 function togglePlay(){
   var v = els.video;
   /* 1.7.160：用户主动暂停要能被记住，否则自愈补播会把人家按的暂停顶回去 */
-  if(v.paused){ state.userPaused = 0; playVideo(); }
-  else { state.userPaused = 1; v.pause(); }
+  if(v.paused){
+    /* 1.7.191：恢复播放在这里一次性清干净拦截态。1.7.190 实测「暂停后第一下点播放没反应」，
+       原因是 userPaused 与冻结看护残留互相打架；这里先清态、起播后再复检一次。 */
+    state.userPaused = 0;
+    state.pausedAt = 0;
+    state.pauseRevive = 0;
+    try{ if(state.freezeTimer){ clearInterval(state.freezeTimer); state.freezeTimer = null; } }catch(eF){}
+    playVideo();
+    setTimeout(function(){
+      try{
+        var vv = els.video;
+        if(vv && vv.paused && !state.userPaused && state.movie && !vv.ended) playVideo();
+      }catch(eR){}
+    }, 420);
+  } else {
+    /* 1.7.191：暂停时同步停掉冻结看护与复活计数，避免 2.5 秒后被当成停摆静音续播 */
+    state.userPaused = 1;
+    state.pausedAt = 0;
+    state.pauseRevive = 9;
+    try{ if(state.freezeTimer){ clearInterval(state.freezeTimer); state.freezeTimer = null; } }catch(eP){}
+    try{ v.pause(); }catch(eV){}
+  }
   syncPlayBtn();
 }
 function syncPlayBtn(){
@@ -739,6 +784,57 @@ function syncPlayBtn(){
   els.btnPlay.textContent = paused ? '▶' : '❚❚';
   els.btnPlay.classList.toggle('on', !paused);
 }
+/* 1.7.191 暂停保持（内联 fix7，替换热补丁 pause-hold）：
+   用户按下暂停后，任何自动续播路径都拦回去。会顶回暂停的路有三条 ——
+   ① 冻结看护判停摆后静音续播（已在 khArmFreezeWatch 里让路）；
+   ② kh-app.js 的 pause 监听「起播 4 秒内被系统暂停」200ms 后 play()（已加守卫）；
+   ③ 换源/重建管线里的自动 play（hls.js 换码率、loadSource 重载）。
+   ①② 从源头让路，③ 用这里封 play + 300ms 心跳兜住，重启后依然有效（不依赖热补丁）。 */
+function khArmPauseHold(){
+  try{
+    var v = els && els.video;
+    if(!v || !state) return;
+    if(!v.__khPlayGuard){
+      v.__khPlayGuard = 1;
+      var rawPlay = v.play;
+      v.play = function(){
+        try{
+          if(state.userPaused){
+            try{ console.log('[暂停保持] 用户暂停中，已拦下一次自动播放'); }catch(e0){}
+            return Promise.resolve();
+          }
+        }catch(e1){}
+        return rawPlay.apply(v, arguments);
+      };
+    }
+    if(!window.__khPauseHoldTick){
+      window.__khPauseHoldTick = 1;
+      setInterval(function(){
+        try{
+          if(!state.userPaused) return;
+          var vv = els.video;
+          if(vv && !vv.paused){ state.pausedAt = 0; state.pauseRevive = 9; vv.pause(); }
+        }catch(e2){}
+      }, 300);
+    }
+    if(!v.__khPauseHoldEvt){
+      v.__khPauseHoldEvt = 1;
+      v.addEventListener('pause', function(){
+        try{ if(state.userPaused){ state.pausedAt = 0; state.pauseRevive = 9; } }catch(e3){}
+      });
+      v.addEventListener('play', function(){
+        try{
+          if(state.userPaused){
+            state.pausedAt = 0;
+            state.pauseRevive = 9;
+            if(!els.video.paused) els.video.pause();
+          }
+        }catch(e4){}
+      });
+    }
+  }catch(e){}
+}
+try{ setTimeout(khArmPauseHold, 600); }catch(eArm){}
 function destroyHls(){
   if(state.hlsStallHandler){ try{ els.video.removeEventListener('waiting',state.hlsStallHandler); els.video.removeEventListener('stalled',state.hlsStallHandler); }catch(e){} state.hlsStallHandler=null; }
   if(state.hls){ try{ state.hls.destroy(); }catch(e){} state.hls = null; }
@@ -1720,6 +1816,10 @@ function khArmFreezeWatch(){
        同样会走 pause 事件；旧版在这里把计时一路往后推，于是画面停十几分钟
        也不自愈，连声音也跟着停（E1 实测 pcm 从 RUNNING 变 SETUP）。 */
     if(vv.paused){
+      /* 1.7.191：用户主动暂停不是停摆。旧版不看 userPaused，暂停满 2.5 秒就走「静音续播」，
+         现场表现就是「按下暂停，停一下就又自己播起来」（开鸿真机 1.7.190 实测复现）。
+         这里直接让路，连 pauseRevive 计数都不动。 */
+      if(state.userPaused){ state.pausedAt = 0; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; return; }
       /* 1.7.130：播完（ended）不是卡死。旧版把「暂停」一律当停摆，短片播完停 10 秒
          就被判 stall 重开 → 从头再播一遍，表现为「时长短就从头反复」（E1 实测）。 */
       if(vv.ended){ state.pausedAt = 0; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; return; }
