@@ -22,6 +22,13 @@ const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 const netProxy = require('./net-proxy');         /* 采集代理：可选出口，仅代理采集站接口 */
 
+/* 1.7.190i：成人分类一律不入库。
+   综合站（百度资源 54 类里有 6 类是伦理/三级，虎牙 44 类里有伦理片）本身是合规影视站，
+   但夹着这几类；以前按原生分类整表扫，这些类直接进了片库并随中枢分发给客户。
+   按站点声明的分类名拦，比按片名猜准：分类名是站方自己标的。 */
+const BLOCK_CAT_RE = /伦理|三级|情色|成人|自拍|偷拍|无码|有码|午夜|写真|福利|里番|H漫|激情|色情|裸|AV/i;
+function isBlockedCat(name) { return BLOCK_CAT_RE.test(String(name || '')); }
+
 const DEFAULTS = {
   /* 1.7.164：片库不设上限。limit / perSource / perCategory 全设 0 = 不封顶，
      能收多少取决于站点真有多少片；唯一的时间边界是 pages 与 nativePerClass 两个「深度」参数。 */
@@ -781,6 +788,8 @@ async function _runInner(o, live) {
   const existingFps = new Set((vod.readAll() || []).map((x) => fpOf(x.title, x.subtitle, x.cast)).filter(Boolean));
   const seenFps = new Set();
   const bucket = {};
+  /* 1.7.190i：被分类拦截的条目计数（按分类名聚合，进采集报告） */
+  const catBlocked = {}; let catBlockedN = 0;
   /* 1.7.164：一切配额都可以设为 0 = 不设上限。
      总量/每类/每站都不封顶，唯一的边界是「翻页深度」（pages）和「每类深度」（nativePerClass）——
      那两个是时间成本，不是条数上限。片库能长多大，取决于站点真有多少片。 */
@@ -793,6 +802,14 @@ async function _runInner(o, live) {
      2026-12-17：默认跳过片库里已有同名剧，把探活名额留给真正的新片（多站同剧不再重复占额度；
      想刷新老片地址时传 refreshExisting:true）。 */
   function take(v, rec, forceCat, noQuota) {
+    /* 1.7.190i：成人分类直接丢弃。分类名是站方自己标的，比按片名猜准；
+       拦截点放在所有入口（原生分类扫库 / 大类翻页 / 缺口补采）共用的这里，一处挡住全部。 */
+    const _cat = String(v.type_name || v.vod_class || v.vod_type_name || '');
+    if (isBlockedCat(_cat)) {
+      const k = _cat.slice(0, 12) || '(无分类)';
+      catBlocked[k] = (catBlocked[k] || 0) + 1; catBlockedN++;
+      return false;
+    }
     const pe = parseEpisodes(v);
     const urls = pe.urls;
     if (!urls.length) return false;
@@ -958,6 +975,8 @@ async function _runInner(o, live) {
       stat.sites++;
       const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
       for (const c of list) {
+        /* 1.7.190i：成人分类连请求都不发（省一次翻页，也避免把整类候选搬进内存） */
+        if (isBlockedCat(c.name)) continue;
         if (stat.added >= nativeMax) { stat.truncated = true; break; }
         if (LIVE.cancelReq || Date.now() > deadline) { stat.budgetHit = true; break; }
         const ck = site.api + '|' + c.id;
@@ -1148,6 +1167,8 @@ async function _runInner(o, live) {
     if (!added) break;
   }
   report.picked = picked.length;
+  /* 1.7.190i：本轮被成人分类拦下的条数（面板可见，便于确认拦截生效） */
+  report.catBlocked = { n: catBlockedN, byCat: catBlocked };
   report.pickedTitles = picked.map((c) => c.category + '｜' + c.title);
 
   /* 1.7.133：分集补齐 —— 列表接口只给前几集时，回捞详情把整季分集补齐 */
