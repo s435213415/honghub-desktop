@@ -106,12 +106,19 @@ function hapVersionOf(p) {
   } catch (e) { return null; }
 }
 /* 交付夹里的 HAP 会被平台证书重签（自签包在客户设备上装不上），文件名与字节都会变。
-   按目录找 .hap，不写死名字，否则换一次交付命名门禁就永远红。 */
+   按目录找 .hap，不写死名字，否则换一次交付命名门禁就永远红。
+   1.7.191：交付夹同时放了 dev / store 变体 HAP，按字典序 '-dev.' 排在 '.hap' 前面，
+   旧逻辑取 hit[0] 会拿 dev 变体（独立 versionCode 段，如 #1000407）去跟主线比，必然误报。
+   这里优先认客户版主包，再退到「排除 -dev/-store 变体的第一个」，最后才用任意 HAP。 */
 function firstHapIn(dirs) {
   for (const d of dirs) {
     try {
-      const hit = (fs.readdirSync(d) || []).filter(f => /\.hap$/i.test(f)).sort();
-      if (hit.length) return path.join(d, hit[0]);
+      const all = (fs.readdirSync(d) || []).filter(f => /\.hap$/i.test(f)).sort();
+      if (!all.length) continue;
+      const main = all.find(f => /^HongHubMovie\.hap$/i.test(f));
+      if (main) return path.join(d, main);
+      const plain = all.find(f => !/-dev\.|\.dev\.|-store\.|\.store\./i.test(f));
+      return path.join(d, plain || all[0]);
     } catch (e) {}
   }
   return path.join(dirs[0], 'HongHubMovie.hap');
