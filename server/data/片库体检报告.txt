@@ -1,48 +1,21 @@
 鸿汇影 · 片库体检报告
-时间：2026/12/22 13:17:36
-抽检 400 部 · 可播 358 · 死链 42 · 死链率 10.5% · 耗时 120s
+时间：2026/12/22 14:33:52
+抽检 400 部 · 可播 385 · 死链 15 · 死链率 3.8% · 耗时 83s
 （本轮没有新增可下架条目）
 
 
-1. [动画] 万古神帝 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202607/21/mzs14KjC3L97/video/index.m3u8
-2. [短剧] 物价贬值后我被女明星倒追 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202310/24/q5qQAics6g1/video/index.m3u8
-3. [动画] 凡人修仙传 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202309/08/3FGdqHzdFp1/video/index.m3u8
-4. [短剧] 彩礼谈崩，转身拿下千亿总裁 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202404/25/9qvxeqy42V78/video/index.m3u8
-5. [综艺] 我是单身 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202311/06/3HzHe75Q052/video/index.m3u8
-6. [动画] 火旺 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202612/05/ZWfNaLyaem88/video/index.m3u8
-7. [动画] 死灵法师,我即是天灾(2026) · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202607/31/iiW9Arht9T93/video/index.m3u8
-8. [短剧] 瓦城 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202611/04/1443c7Z80587/video/index.m3u8
-9. [电影] 蜘蛛侠：崭新之日国语 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202611/13/gcJS5LWxCQ95/video/index.m3u8
-10. [短剧] 离婚后，前夫捡到我的孕检单 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202404/17/SJkzF4ateM82/video/index.m3u8
-11. [短剧] 美女老板求放过 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202607/28/xGyX6x16B995/video/index.m3u8
-12. [短剧] 她们的禁忌游戏 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202604/13/UUie31eSjT86/video/index.m3u8
-13. [电影] 标靶 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202610/31/6RUQ7kSUMh93/video/index.m3u8
-14. [动画] 你好、我是受心上人所托来做恋爱药的魔女 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202610/05/fZS4qXJKcq92/video/index.m3u8
-15. [短剧] 完美交换&枯木逢春&公公的逆袭 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202604/13/UXaCwmYtSD96/video/index.m3u8
-16. [动画] 战车椅子 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202610/05/ichP4i3hrb89/video/index.m3u8
-17. [剧集] 碟形世界：魔法的色彩 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261217/54332_ab0de822/index.m3u8?sign=9336e1a06f4bf3c975de47a209da39b7
-18. [短剧] 禁忌之驱邪师 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202604/13/6k4D0T9qNa95/video/index.m3u8
-19. [短剧] 我和姨妈一家的故事 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202604/13/4EXA4AjYTy88/video/index.m3u8
-20. [短剧] 小程翻身记 · 子清单不可用：首分片取不到：fetch failed · https://v12.ppqrrs.com/wjv12/202603/08/6DsgCBaiA290/video/index.m3u8
-21. [短剧] 极品小神农 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202603/08/Xv9zybUMK095/video/index.m3u8
-22. [短剧] 保安也有春天&承欢膝下 · 子清单不可用：首分片取不到：fetch failed · https://v3.ppqrrs.com/wjv3/202603/05/V8gLJxmGes97/video/index.m3u8
-23. [短剧] 龙承医道 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v7.ppqrrs.com/wjv7/202603/05/zd7Px7z9KY92/video/index.m3u8
-24. [短剧] 复仇后的亲密游戏 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v8.ppqrrs.com/wjv8/202603/08/ZEybiLwr5h92/video/index.m3u8
-25. [短剧] 恶女传说 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202603/05/MkTtST1L8Q91/video/index.m3u8
-26. [短剧] 易碎的玫瑰 · 子清单不可用：首分片取不到：fetch failed · https://v10.ppqrrs.com/wjv10/202603/05/sC0u69qvzs97/video/index.m3u8
-27. [短剧] 黄粱一梦 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202603/05/GXUunhFeTB89/video/index.m3u8
-28. [综艺] 音乐缘计划3 · 子清单不可用：首分片取不到：fetch failed · https://v12.ppqrrs.com/wjv12/202611/06/8vJcdmrtaQ89/video/index.m3u8
-29. [短剧] 狂野小农民 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202601/15/ndTi1zF3pb96/video/index.m3u8
-30. [剧集] 鱼肉治百病，钓鱼佬天天爆竿 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202612/01/xQDUgvyQBf93/video/index.m3u8
-31. [剧集] 骑电动车参加校庆，董事长合照被裁 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202612/01/LNP0QGNaJ294/video/index.m3u8
-32. [纪录片] 春日幻游 · The operation was aborted due to timeout · https://svip11.czzyplay.com/play/150595/main/index.m3u8
-33. [纪录片] 雪豹和她的朋友们 · 中段分片 HTTP 502 · https://cdn.dzzybf1.com/20251117/MgTiNZbv/2000kb/hls/index.m3u8
-34. [纪录片] 再会长江 · 中段分片 HTTP 502 · https://cdn.dzzybf1.com/20251119/FWrjGbEM/1228kb/hls/index.m3u8
-35. [纪录片] 一支叫西班牙的球队：世界冠军 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150576/e1/index.m3u8
-36. [纪录片] 过度杀戮：托德·斯特默身上发生了什么？ · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150432/e1/index.m3u8
-37. [纪录片] 复制恋人 · 首分片取不到：fetch failed · https://svip11.czzyplay.com/play/150257/main/index.m3u8
-38. [动画] 暴富系统：我有999个新马甲 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20250306/ldjl425y/index.m3u8
-39. [动画] 只有我能用召唤术 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20250309/8Eq8t5Ay/index.m3u8
-40. [综艺] 美食新闻报道 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/586/e1/index.m3u8
-41. [纪录片] 飞吧！熊鹰 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150230/main/index.m3u8
-42. [纪录片] 大海浮梦 · 中段分片取不到 · https://svip11.czzyplay.com/play/150258/main/index.m3u8
+1. [纪录片] 奥特曼起源 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150231/main/index.m3u8
+2. [纪录片] 泰森·富里：重量级拳王 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150046/main/index.m3u8
+3. [综艺] 你好，星期六 · 首分片取不到：fetch failed · https://svip11.czzyplay.com/play/506/d20220312/index.m3u8
+4. [综艺] NANA企划 · 子清单不可用：首分片取不到：fetch failed · https://v11.ppqrrs.com/wjv11/202611/14/Ba3c1wsiG586/video/index.m3u8
+5. [剧集] 炙热的告别 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202611/12/S7x9mLExNp94/video/index.m3u8
+6. [电影] 灵波基玛 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202612/17/2VXjmKWL0x93/video/index.m3u8
+7. [电影] 女巫猎人的万圣节 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202612/17/kUyu1R6XXi88/video/index.m3u8
+8. [剧集] 隐忍十二：病床摊牌全追回 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202612/01/5dwNJcAqge89/video/index.m3u8
+9. [动画] 圣斗士星矢Ω第二季 · 全部 2 路都不可用（fetch failed） · https://vip.ffzy-play6.com/20241130/31617_6597f708/index.m3u8?sign=2cabf2f3175fef78304f62c2ed06e09f
+10. [电影] 12月15日 26-27赛季NBA常规赛 76人VS魔术 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202612/15/0zQAC27H8694/video/index.m3u8
+11. [电影] 12月15日 26-27赛季英超第15轮 赫尔城VS托特纳姆热刺 · 子清单不可用：首分片取不到：fetch failed · https://v3.ppqrrs.com/wjv3/202612/15/1ny20BjZZ193/video/index.m3u8
+12. [动画] 迪士尼动画·筑梦100年 · 全部 2 路都不可用（首分片取不到：The operation was aborted due ） · https://svip11.czzyplay.com/play/149959/main/index.m3u8
+13. [电影] 12月15日 26-27赛季意甲第15轮 尤文图斯VS蒙扎 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202612/15/GFm7mmmCqQ89/video/index.m3u8
+14. [剧集] 重生后我把白莲花一家全塞给前夫 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v9.ppqrrs.com/wjv9/202612/01/dkUUDaeCA389/video/index.m3u8
+15. [剧集] 重回1985，夜班让给厂长女婿 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v8.ppqrrs.com/wjv8/202612/01/2VXjVVtsMu86/video/index.m3u8

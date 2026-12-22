@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-22T06:56:11.514Z",
+    "generatedAt": "2026-12-22T07:08:24.491Z",
     "latest": {
       "versionName": "1.7.191",
       "versionCode": 1000307,
-      "publishedAt": "2026-12-22T06:56:11.514Z",
+      "publishedAt": "2026-12-22T07:08:24.491Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1860,8 +1860,8 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-22T05:20:36.894Z",
-      "contentVersion": 290
+      "generatedAt": "2026-12-22T06:58:54.248Z",
+      "contentVersion": 295
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
