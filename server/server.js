@@ -1872,7 +1872,7 @@ function extractProblems() {
   const sourceProblems = [];
   if (m && m.sources && m.sources.channels) {
     m.sources.channels.forEach((ch) => (ch.sources || []).forEach((s) => {
-      if (s.status && s.status !== 'ok') sourceProblems.push({ scope: 'source', channel: ch.name || '?', name: s.name || s.url || '', status: s.status });
+      if (s.status && s.status !== 'ok') sourceProblems.push({ scope: 'source', channel: ch.name || '?', name: s.name || s.url || '', status: s.status, why: s.why || '', url: s.url || '' });
     }));
   }
   const reportProblems = [];
@@ -3042,8 +3042,16 @@ function handleRequest(req, res) {
       .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
     return;
   }
-  if (u.pathname === '/api/live/probe-report') {
+  /* 1.7.190d 清单源状态校源：把 manifest 里 dead/slow 的源实测一遍并回写，
+     死源剔除、无源频道下线，避免「源问题」长期挂着已经不存在的记录 */
+  if (u.pathname === '/api/live/source-sync') {
     cors(res);
+    Promise.resolve(require('./source-manifest-sync').sync({ dry: u.searchParams.get('dry') === '1' }))
+      .then(function (r) { send(res, 200, r); })
+      .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    return;
+  }
+  if (u.pathname === '/api/live/probe-report') {    cors(res);
     try { send(res, 200, require('./live-probe').lastReport()); }
     catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
     return;
@@ -3986,7 +3994,7 @@ function handleRequest(req, res) {
   if (u.pathname === '/api/vod/maintenance/run' && req.method === 'POST') {
     readBody(req, function (raw) {
       let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
-      Promise.resolve(require('./vod-maintenance').runNow(o.kind || 'alert'))
+      Promise.resolve(require('./vod-maintenance').runNow(o.kind || u.searchParams.get('kind') || 'alert'))
         .then(function (r) { send(res, r && r.ok === false ? 400 : 200, Object.assign({ ok: !!(r && r.ok !== false) }, r)); })
         .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
     });

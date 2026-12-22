@@ -1,7 +1,7 @@
 {
   "sources": {
-    "v": 52,
-    "updatedAt": "2026-12-21T12:59:40.059Z",
+    "v": 54,
+    "updatedAt": "2026-12-22T03:50:03.435Z",
     "count": 32,
     "channels": [
       {
@@ -418,9 +418,14 @@
             "label": "自动补源 2026-12-20",
             "url": "https://amg00405-rakutentv-cgtn-rakuten-i9tar.amagi.tv/master.m3u8",
             "status": "ok"
+          },
+          {
+            "label": "自动补源 2026-12-22",
+            "url": "https://protokolldns.xyz/ntv.l.i.v.e5547892023/index.m3u8",
+            "status": "ok"
           }
         ],
-        "sourceCount": 5
+        "sourceCount": 6
       },
       {
         "id": "cn020",
@@ -434,10 +439,17 @@
           },
           {
             "label": "官方直播源",
-            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8"
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8",
+            "status": "ok",
+            "ms": 164
+          },
+          {
+            "label": "自动补源 2026-12-22",
+            "url": "https://p8.vzan.com/slowlive/415983998730568937/live.m3u8",
+            "status": "ok"
           }
         ],
-        "sourceCount": 2
+        "sourceCount": 3
       },
       {
         "id": "cn021",
@@ -463,14 +475,9 @@
             "label": "直播主源",
             "url": "http://ali-m-l.cztv.com:80/channels/lantian/channel001/1080p.m3u8",
             "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "http://39.134.115.163:8080/PLTV/88888910/224/3221225703/index.m3u8",
-            "status": "slow"
           }
         ],
-        "sourceCount": 5
+        "sourceCount": 4
       },
       {
         "id": "cn028",
@@ -537,14 +544,9 @@
             "label": "自动补源 2026-12-21",
             "url": "https://protokolldns.xyz/ntv.l.i.v.e5547892023/index.m3u8",
             "status": "ok"
-          },
-          {
-            "label": "直播主源",
-            "url": "http://111.59.24.227:8181/tsfile/live/1001_1.m3u8?authid=0&key=txiptv&playlive=1",
-            "status": "slow"
           }
         ],
-        "sourceCount": 4
+        "sourceCount": 3
       },
       {
         "id": "cn044",
@@ -558,7 +560,9 @@
           },
           {
             "label": "官方直播源",
-            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8"
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8",
+            "status": "ok",
+            "ms": 130
           }
         ],
         "sourceCount": 2
@@ -608,7 +612,9 @@
           },
           {
             "label": "官方直播源",
-            "url": "http://119.39.9.8:9901/tsfile/live/0118_1.m3u8"
+            "url": "http://119.39.9.8:9901/tsfile/live/0118_1.m3u8",
+            "status": "ok",
+            "ms": 118
           }
         ],
         "sourceCount": 2
@@ -655,14 +661,9 @@
             "label": "自动补源 2026-12-20",
             "url": "http://120.70.60.179:9901/tsfile/live/1002_1.m3u8?authid=0&key=txiptv&playlive=1",
             "status": "ok"
-          },
-          {
-            "label": "备用源 2",
-            "url": "https://klmysjtzb.rcsxzx.com/hls/klmy2.m3u8",
-            "status": "slow"
           }
         ],
-        "sourceCount": 4
+        "sourceCount": 3
       },
       {
         "id": "cn064",
@@ -714,26 +715,15 @@
         "sourceCount": 3
       },
       {
-        "id": "net003",
-        "name": "Bread TV",
-        "group": "网络直播",
-        "sources": [
-          {
-            "label": "直播主源",
-            "url": "https://video.bread-tv.com:8091/hls-live24/online/index.m3u8",
-            "status": "slow"
-          }
-        ],
-        "sourceCount": 1
-      },
-      {
         "id": "cn098",
         "name": "江西卫视",
         "group": "卫视频道",
         "sources": [
           {
             "label": "官方直播源",
-            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8"
+            "url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8",
+            "status": "ok",
+            "ms": 32
           }
         ],
         "sourceCount": 1
@@ -1781,7 +1771,33 @@
       "zjSearch": "https://zhaoju4.com/search"
     },
     "remoteUrl": "https://nodes-jose-amanda-provide.trycloudflare.com/api/report",
-    "channelCount": 32
+    "channelCount": 31,
+    "removed": [
+      {
+        "channel": "浙江卫视",
+        "url": "http://39.134.115.163:8080/PLTV/88888910/224/3221225703/index.m3u8",
+        "why": "连接超时 2500ms",
+        "at": "2026-12-22T03:50:03.432Z"
+      },
+      {
+        "channel": "广西卫视",
+        "url": "http://111.59.24.227:8181/tsfile/live/1001_1.m3u8?authid=0&key=txiptv&playlive=1",
+        "why": "连接超时 2500ms",
+        "at": "2026-12-22T03:50:03.432Z"
+      },
+      {
+        "channel": "新疆卫视",
+        "url": "https://klmysjtzb.rcsxzx.com/hls/klmy2.m3u8",
+        "why": "域名解析失败（ENOTFOUND）",
+        "at": "2026-12-22T03:50:03.432Z"
+      },
+      {
+        "channel": "Bread TV",
+        "url": "https://video.bread-tv.com:8091/hls-live24/online/index.m3u8",
+        "why": "HTTP 404",
+        "at": "2026-12-22T03:50:03.432Z"
+      }
+    ]
   },
   "release": {
     "schema": 1,

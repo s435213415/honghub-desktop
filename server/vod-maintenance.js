@@ -80,6 +80,26 @@ function cleanup() {
   return r;
 }
 
+/* 直播源池：以前只有客户端来请求才构建，没人开直播页就一直是几天前的旧表。
+   这里每 6 小时主动重建一次（多源合并 + 逐条探活），再从候选池给全灭的频道补位。 */
+async function liveRefresh() {
+  const live = require('./live');
+  const r = await live.refresh({});
+  let rf = null;
+  try { rf = await require('./live-probe').refill({ limit: 8 }); } catch (e) { rf = { error: String((e && e.message) || e) }; }
+  /* 清单一侧的源状态跟着回写：否则死源会永远挂在「源问题」里（见 source-manifest-sync 注释） */
+  let sy = null;
+  try { sy = await require('./source-manifest-sync').sync({}); } catch (e) { sy = { ok: false, error: String((e && e.message) || e) }; }
+  const added = (rf && (rf.added || rf.recovered || rf.fixed)) || 0;
+  const syTxt = sy && sy.ok
+    ? (' · 清单校源 死源 ' + (sy.dead || 0) + ' / 修正 ' + (sy.fixedOk || 0) + (sy.channelsDropped && sy.channelsDropped.length ? (' · 下线 ' + sy.channelsDropped.join('、')) : ''))
+    : (' · 清单校源异常：' + ((sy && sy.error) || '未知'));
+  mark('live', !!(r && r.ok), (r && r.ok)
+    ? ('频道 ' + r.channels + ' · 源 ' + r.alive + '/' + r.total + ' · 补位 ' + added + (rf && rf.error ? (' · 补位异常：' + rf.error) : '') + ' · ' + Math.round((r.elapsedMs || 0) / 1000) + 's' + syTxt)
+    : String((r && r.error) || '未知'));
+  return { ...r, sync: sy };
+}
+
 /* 下线站半开复检：只挑「已到冷却点」的站，跑一次很轻的采集（1 页 / 60 条），
    成功了 siteScore 会自动把站恢复成 on，失败继续 off 并进入下一档冷却。 */
 function siteRecheck() {
@@ -119,9 +139,30 @@ function alertCheck() {
     const rt = ops.retry || {};
     if ((rt.total || 0) > 100) items.push({ code: 'vod-fill-retry-many', level: 'info', detail: '补分集退避表 ' + rt.total + ' 条（到期 ' + rt.due + '）', source: 'vod' });
     if ((lib.dead || 0) > 500) items.push({ code: 'vod-dead-many', level: 'info', detail: '已下架死链 ' + lib.dead + ' 条', source: 'vod' });
+    /* 1.7.190d 死链率跳升：连续两轮体检相比涨超 5 个点才报，避免小样本抖动天天响 */
+    const tr = h.trend || [];
+    if (tr.length >= 2) {
+      const a = Number(tr[tr.length - 2].deadRate) || 0;
+      const b = Number(tr[tr.length - 1].deadRate) || 0;
+      if ((Number(tr[tr.length - 1].total) || 0) >= 200 && (b - a) > 5) {
+        items.push({ code: 'vod-deadrate-jump', level: 'warn', detail: '死链率跳升 ' + a + '% → ' + b + '%（抽检 ' + tr[tr.length - 1].total + '）', source: 'vod' });
+      }
+    }
+    const activeNow = items.map(function (x) { return x.code; });
     if (items.length) { try { require('./alerts-center').push(items); } catch (e) {} }
-    mark('alert', true, items.length ? ('推送 ' + items.length + ' 条：' + items.map(function (x) { return x.code; }).join(',')) : '全部指标正常');
-    return { ok: true, raised: items.length, items: items };
+    /* 1.7.190d 自愈关单：上一轮报过、这一轮指标已恢复的，自动从告警中心摘掉，
+       面板不再长期挂着已经不存在的问题。 */
+    const st = readState();
+    const prev = Array.isArray(st.activeAlerts) ? st.activeAlerts : [];
+    const gone = prev.filter(function (c) { return activeNow.indexOf(c) < 0; });
+    let closed = 0;
+    if (gone.length) {
+      try { closed = (require('./alerts-center').resolve(gone, '指标已恢复').closed) || 0; } catch (e) {}
+    }
+    st.activeAlerts = activeNow;
+    writeState(st);
+    mark('alert', true, (items.length ? ('推送 ' + items.length + ' 条：' + activeNow.join(',')) : '全部指标正常') + (closed ? (' · 自动关单 ' + closed + ' 条') : ''));
+    return { ok: true, raised: items.length, closed: closed, items: items };
   } catch (e) { mark('alert', false, String((e && e.message) || e)); return { ok: false, error: String((e && e.message) || e) }; }
 }
 
@@ -139,8 +180,9 @@ function start() {
   plan.push(daily(3, 25, 'snapshot', snapshotDaily));
   plan.push(every(6 * 3600 * 1000, 'health', function () { return healthRound(healthLimit); }, 8 * 60 * 1000));
   plan.push(every(6 * 3600 * 1000, 'sites', siteRecheck, 12 * 60 * 1000));
+  plan.push(every(6 * 3600 * 1000, 'live', liveRefresh, 3 * 60 * 1000));
   plan.push(every(30 * 60 * 1000, 'alert', alertCheck, 40 * 1000));
-  console.log('[片库维护] 已排期：02:00 体检高峰 ' + peakLimit + ' 条 · 03:10 种子同步 · 03:20 快照清理 · 03:25 日快照 · 每 6h 体检 ' + healthLimit + ' 条 + 下线站复检 · 每 30 分钟告警');
+  console.log('[片库维护] 已排期：02:00 体检高峰 ' + peakLimit + ' 条 · 03:10 种子同步 · 03:20 快照清理 · 03:25 日快照 · 每 6h 体检 ' + healthLimit + ' 条 + 下线站复检 + 直播源池刷新 · 每 30 分钟告警');
   return { ok: true, plan: plan };
 }
 
@@ -156,7 +198,8 @@ function status() {
       { kind: 'snapshot', when: '每日 03:25', desc: '每日库快照' },
       { kind: 'health', when: '每 6 小时', desc: '体检 400 条（最久未检优先）' },
       { kind: 'sites', when: '每 6 小时', desc: '下线站半开复检（1 页 / 60 条）' },
-      { kind: 'alert', when: '每 30 分钟', desc: '坏站 / 死链率 / 追更失败 / 熔断 / 种子漂移告警' }
+      { kind: 'live', when: '每 6 小时', desc: '直播源池重建 + 全灭频道补位' },
+      { kind: 'alert', when: '每 30 分钟', desc: '坏站 / 死链率跳升 / 追更失败 / 熔断 / 种子漂移告警（恢复自动关单）' }
     ]
   };
 }
@@ -169,8 +212,9 @@ async function runNow(kind) {
   if (k === 'snapshot') return snapshotDaily();
   if (k === 'cleanup') return cleanup();
   if (k === 'sites') return siteRecheck();
+  if (k === 'live') return liveRefresh();
   if (k === 'alert') return alertCheck();
   return { ok: false, error: '未知任务：' + k };
 }
 
-module.exports = { start, status, runNow, alertCheck, siteRecheck, healthRound, seedSync, cleanup };
+module.exports = { start, status, runNow, alertCheck, siteRecheck, healthRound, seedSync, cleanup, liveRefresh };

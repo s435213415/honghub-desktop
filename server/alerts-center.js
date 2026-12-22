@@ -103,6 +103,26 @@ function readInjected() {
 }
 /* 外部告警入口：同 code 合并，保留首次/最近时间与累计次数；
    问题上报的跨设备高频错误由此进入告警中心，Webhook 才会真的响。 */
+/* 1.7.190d 告警自愈关单：指标回到正常后把注入的告警摘掉，
+   否则面板会长期挂着「已经不存在的问题」（比如日志早已清理还在报 44MB）。
+   只处理注入类（source 非 report 的本地隐患），不动设备上报链路。 */
+function resolve(codes, why) {
+  const want = new Set((Array.isArray(codes) ? codes : [codes]).map(function (c) { return String(c || ''); }).filter(Boolean));
+  if (!want.size) return { ok: true, closed: 0 };
+  const arr = readInjected();
+  const keep = [];
+  const closed = [];
+  arr.forEach(function (x) {
+    if (x && want.has(String(x.code))) closed.push(x.code);
+    else keep.push(x);
+  });
+  if (closed.length) {
+    jwrite(INJECT_FILE, keep.slice(0, INJECT_KEEP));
+    try { require('./vod-journal').record('alert-resolved', { codes: closed, why: String(why || '指标恢复') }); } catch (e) {}
+  }
+  return { ok: true, closed: closed.length, codes: closed };
+}
+
 function push(items) {
   const now = Date.now();
   const arr = readInjected();
@@ -395,6 +415,6 @@ function start(intervalMs) {
   return true;
 }
 
-module.exports = { list, config, saveConfig, sendTest, dispatchOnce, start, push };
+module.exports = { list, config, saveConfig, sendTest, dispatchOnce, start, push, resolve };
 
 

@@ -617,6 +617,32 @@ async function bestEpsAcrossSites(title, have, timeout, maxSites) {
   return best;
 }
 
+/* 1.7.190d 入库前兜底：列表接口只给 3 集、标称却 ≥10 集的条目（「更新到 20 集、点开只有 3 集」），
+   先换站抓一次再落库。补分集是「入库后慢慢补」，这里补的是「一进库就是残缺」的那批。
+   每轮最多 15 条，避免把采集轮次拖长。 */
+async function swapThinEps(items, limit, timeout) {
+  const thin = (items || []).filter(function (c) {
+    const have = Array.isArray(c.eps) ? c.eps.length : 1;
+    const dec = declaredEps(c);
+    return dec >= 10 && have <= 3 && have < dec;
+  }).slice(0, Math.max(1, Number(limit) || 15));
+  let got = 0;
+  await mapLimit(thin, 3, async (c) => {
+    try {
+      const have = Array.isArray(c.eps) ? c.eps.length : 1;
+      const alt = await bestEpsAcrossSites(c.title, have, timeout || 8000, 6);
+      if (alt && alt.eps.length > have) {
+        c.eps = alt.eps;
+        if (alt.urls && alt.urls.length) c.urls = alt.urls.slice(0, 3);
+        c.altSrc = alt.site;
+        c.note = String(c.note || '') + ' · 分集来自 ' + alt.site;
+        got++;
+      }
+    } catch (e) { /* 换站失败就按原样入库，交给入库后的补分集慢慢补 */ }
+  });
+  return { checked: thin.length, got: got };
+}
+
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
   let i = 0;
@@ -1131,6 +1157,12 @@ async function _runInner(o, live) {
   }
 
   if (!o.dry && picked.length) {
+    /* 1.7.190d：入库前先给「只有 1~3 集却标称十几集」的条目换站补一次分集 */
+    if (o.epsSwap !== false) {
+      try { report.epsSwap = await swapThinEps(picked, 15, o.probeTimeout); }
+      catch (e) { report.epsSwap = { error: String((e && e.message) || e) }; }
+      if (report.epsSwap && report.epsSwap.got) progress('入库前换站补分集：' + report.epsSwap.got + '/' + report.epsSwap.checked + ' 条');
+    }
     live.stage = '入库'; progress('开始入库 ' + picked.length + ' 条', { stage: '入库' });
     report.imported = vod.addMany(picked);
     const snap = vod.snapshot();
@@ -1173,7 +1205,7 @@ async function _runInner(o, live) {
   return report;
 }
 
-module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites };
+module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites, swapThinEps };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

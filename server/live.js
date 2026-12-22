@@ -544,4 +544,23 @@ async function handle(req, res, u, send) {
   return true;
 }
 
-module.exports = { handle, parseM3U, refillChannel, probe, build, CCTV_OFFICIAL, resolveIqilu, IQILU_CHANNELS };
+/* 1.7.190d：定时刷新入口。以前全量构建只在客户端来请求时才触发，
+   没人开直播页就一直用几天前的缓存（实测出现过 8 小时前的旧表）。
+   这里给中枢维护任务一个明确的刷新函数：构建 → 覆盖缓存 → 落盘。 */
+async function refresh(opts) {
+  const o = opts || {};
+  if (CACHE.building) {
+    const p = await CACHE.building.catch(function () { return null; });
+    if (p) return { ok: true, reused: true, channels: (p.channels || []).length, alive: p.alive, total: p.total, generatedAt: p.generatedAt };
+  }
+  const t0 = Date.now();
+  const p = await build();
+  CACHE = { at: Date.now(), payload: p, building: null };
+  try { fs.writeFileSync(CACHE_FILE, JSON.stringify(p)); } catch (e) {}
+  return {
+    ok: true, channels: (p.channels || []).length, alive: p.alive, total: p.total,
+    fetched: p.fetched, elapsedMs: Date.now() - t0, generatedAt: p.generatedAt, refill: !!o.refill
+  };
+}
+
+module.exports = { handle, parseM3U, refillChannel, probe, build, refresh, CCTV_OFFICIAL, resolveIqilu, IQILU_CHANNELS };
