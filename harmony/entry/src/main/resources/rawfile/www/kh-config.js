@@ -1164,8 +1164,8 @@ function khVodPull(silent){
           var _total = Number(d.total || d.totalAll || 0);
           if(_total > 0) window.__KH_LIB_TOTAL = _total;
         }catch(e){}
-        /* 1.7.192：中枢快照同时带了 channels（见 server /vod-config.json），这里必须原样透传，
-           否则 applyRemoteData 拿不到 data.channels，直播频道永远停在随包那 95 个。 */
+        /* 1.7.192：中枢快照带上 channels 了（server /vod-config.json），这里必须原样透传，
+           否则直播频道永远停在随包那 95 个。 */
         applyRemoteData({ resources: d.resources, channels: d.channels }, c, !!silent);
         khLog('INFO', 'sync', '快照 ' + d.resources.length + ' 条 · total=' + String(d.total || '?') + ' · v=' + String(d.v || d.snapshot || '?') +
           ' · ' + (Date.now() - _t0) + 'ms · ' + String(u).replace(/^https?:\/\//, ''));
@@ -1658,9 +1658,8 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
   /* 3. 直播频道 */
   var chs = Array.isArray(data.channels) ? data.channels : [];
   var clist = getLive();
-  /* 1.7.192：远程直播清单的合并上限与「自建频道 50 条」解耦。
-     之前这里和自建共用一个 50 的上界，而设备端随包已带 95 个台 —— 条件 clist.length < 50 一上来就为假，
-     中枢送过来的 468 个台一条也进不来（首页永远「95 直播频道」）。远程表放到 800，自建仍限 50。 */
+  /* 1.7.192：远程直播清单上限与「自建 50 条」解耦。原来这里用 50，而设备端随包已带 95 个台，
+     clist.length < 50 一上来就为假，中枢送来的 468 个台一条也进不来（首页永远 95 直播频道）。 */
   for(var n=0;n<chs.length && clist.length < 800;n++){
     var ch = chs[n];
     if(!ch || typeof ch.name !== 'string' || !ch.name.trim()) continue;

@@ -1164,7 +1164,9 @@ function khVodPull(silent){
           var _total = Number(d.total || d.totalAll || 0);
           if(_total > 0) window.__KH_LIB_TOTAL = _total;
         }catch(e){}
-        applyRemoteData({ resources: d.resources }, c, !!silent);
+        /* 1.7.192：中枢快照带上 channels 了（server /vod-config.json），这里必须原样透传，
+           否则直播频道永远停在随包那 95 个。 */
+        applyRemoteData({ resources: d.resources, channels: d.channels }, c, !!silent);
         khLog('INFO', 'sync', '快照 ' + d.resources.length + ' 条 · total=' + String(d.total || '?') + ' · v=' + String(d.v || d.snapshot || '?') +
           ' · ' + (Date.now() - _t0) + 'ms · ' + String(u).replace(/^https?:\/\//, ''));
         /* 拉完立刻把右上计数改对：否则新装机首启停在「0 影视资源」，要重启才看见 */
@@ -1656,7 +1658,9 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
   /* 3. 直播频道 */
   var chs = Array.isArray(data.channels) ? data.channels : [];
   var clist = getLive();
-  for(var n=0;n<chs.length && clist.length < 50;n++){
+  /* 1.7.192：远程直播清单上限与「自建 50 条」解耦。原来这里用 50，而设备端随包已带 95 个台，
+     clist.length < 50 一上来就为假，中枢送来的 468 个台一条也进不来（首页永远 95 直播频道）。 */
+  for(var n=0;n<chs.length && clist.length < 800;n++){
     var ch = chs[n];
     if(!ch || typeof ch.name !== 'string' || !ch.name.trim()) continue;
     var cu = normalizeStreamUrl(String(ch.url || ''));
@@ -1668,7 +1672,7 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
       group:(typeof ch.group === 'string' && ch.group.trim()) ? ch.group.trim().slice(0,12) : '远程同步'});
     added++;
   }
-  setStore('kh_live', clist.slice(0,50));
+  setStore('kh_live', clist.slice(0, 800));
   c.last = Date.now(); c.lastOk = c.last; c.added = (c.added || 0) + added; c.err = '';
   saveRemoteCfg(c);
   if(!silent) toast('远程同步完成：本次新增 ' + added + ' 条（网站 / 资源 / 频道）');

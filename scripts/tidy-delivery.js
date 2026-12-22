@@ -83,6 +83,9 @@ function guardNoSecrets() {
     let ents = [];
     try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
     for (const it of ents) {
+      /* 1.7.192：隔离区自己就放在交付目录下（_不进交付\签名材料_自动隔离），
+         里面的东西本来就是「被移出交付」的，再扫它会把门禁变成死循环（永远报错、永远要人再去挪一次）。 */
+      if (it.isDirectory() && it.name === '_不进交付') continue;
       const p = path.join(dir, it.name);
       if (it.isDirectory()) { walk(p, depth + 1); continue; }
       if (/\.(p12|jks|keystore)$/i.test(it.name) || /^(签名口令|密钥与口令清单).*\.txt$/i.test(it.name)) bad.push(p);

@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-22T07:02:23.492Z",
+  "generatedAt": "2026-12-22T07:48:20.769Z",
   "latest": {
-    "versionName": "1.7.191",
-    "versionCode": 1000307
+    "versionName": "1.7.192",
+    "versionCode": 1000308
   },
   "versions": [
     {
-      "versionName": "1.7.191",
-      "versionCode": 1000307,
-      "publishedAt": "2026-12-22T06:58:54.248Z",
+      "versionName": "1.7.192",
+      "versionCode": 1000308,
+      "publishedAt": "2026-12-22T07:43:14.332Z",
       "features": {
-        "versionName": "1.7.191",
-        "versionCode": 1000307,
+        "versionName": "1.7.192",
+        "versionCode": 1000308,
         "count": 38,
         "hash": "78c545d7ffe9ce9c",
         "ids": [
@@ -57,21 +57,37 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.191",
+      "dir": "releases/v1.7.192",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.191/鸿汇影桌面版 Setup 1.7.191.exe",
+          "path": "releases/v1.7.192/鸿汇影桌面版 Setup 1.7.192.exe",
+          "size": 128720848,
+          "sha256": "29a16e6f7c80c9f234b446290d56443fd5f43c2c140d4015fc1bedd3aa175752"
+        },
+        "hap": {
+          "path": "releases/v1.7.192/HongHubMovie.hap",
+          "size": 10332663,
+          "sha256": "360d69c393db9d92b1ef9251ce3afad9b558d42f1a6dc00fad6a685ec2ffe0ff"
+        }
+      },
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.192.exe",
+      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.192"
+    },
+    {
+      "versionName": "1.7.191",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.191",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.191/desktop-setup.exe",
           "size": 128718463,
           "sha256": "d959362ed39354d395d45f8691f619c85cda1f9b11e666f91438c9d38b99bb16"
         },
-        "hap": {
-          "path": "releases/v1.7.191/HongHubMovie.hap",
-          "size": 10318292,
-          "sha256": "9962f16cd201956b6472eb16930bca2002dbc7f94b328f09f67f3846e7b4e19f"
-        }
+        "hap": null
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.191.exe",
-      "hapUrl": "/download/archive/HongHubMovie.hap",
+      "downloadUrl": "/download/archive/v1.7.191/desktop-setup.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.191"
     },
     {
@@ -81,13 +97,13 @@
       "historical": true,
       "artifacts": {
         "desktop": {
-          "path": "dist/_archive_public_versions/v1.7.190/鸿汇影桌面版 Setup 1.7.190.exe",
+          "path": "dist/_archive_public_versions/v1.7.190/desktop-setup.exe",
           "size": 128717831,
           "sha256": "7b7118d5646c0f7e881de3fddaf83a9956c8c3afbd883369ba785aea12724dfb"
         },
         "hap": null
       },
-      "downloadUrl": "/download/archive/v1.7.190/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.190.exe",
+      "downloadUrl": "/download/archive/v1.7.190/desktop-setup.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.190"
     },
     {

@@ -68,6 +68,13 @@ export class KhHevc {
           return 'likely';
         }
       }
+      /* 开鸿 PC（真机实测就是戴尔笔记本 Intel i5-6200U）：Skylake 起的 Intel 核显都带 HEVC 8bit 解码，
+         这里给 likely 而不是 hardware —— 我们没拿到 codec 配置，只能按平台给个「大概率能」，不冒充实测。 */
+      if (c.indexOf('intel') >= 0) {
+        KhHevc.last = 'likely';
+        KhHevc.from = 'Intel 平台（cpuinfo 无 codec 配置，按平台能力估）';
+        return 'likely';
+      }
     } catch (e) {}
     KhHevc.last = 'unknown';
     KhHevc.from = '';
@@ -78,9 +85,9 @@ export class KhHevc {
     if (KhHevc.last === '') {
       KhHevc.probe();
     }
-    if (KhHevc.last === 'hardware') return 'HEVC hardware · ' + KhHevc.from;
-    if (KhHevc.last === 'likely') return 'HEVC likely · ' + KhHevc.from;
-    return 'HEVC unknown · codec 配置与 SoC 均未取到';
+    if (KhHevc.last === 'hardware') return 'codec 配置登记了 HEVC（' + KhHevc.from + '）';
+    if (KhHevc.last === 'likely') return '按 ' + KhHevc.from + ' 估';
+    return 'codec 配置与 SoC 信息都读不到（沙箱权限），需真播一部 HEVC 片才能确认';
   }
 }
 
@@ -112,7 +119,24 @@ export class KhHwDec {
 
     let verdict: string = 'unknown';
     let reason: string = '';
-    if (rkv === 'ok' || mpp === 'ok' || vpu === 'ok') {
+    /* 1.7.192b：先验一次「肯定不存在的路径」。
+       真机（开鸿 PC / Intel i5-6200U）上 rkvdec、mpp_service、vpu_service 三个节点全报 ok —— RK 板子才有这些节点，
+       明显不对。若连不存在的路径也报 ok，说明该 SDK 的 fs.accessSync 在沙箱里恒成功，
+       那么所有「节点在不在」的结论都不成立，只能如实降级，不能再给客户一个假的 hardware。 */
+    const fake: string = KhHwDec.node('/dev/__kh_nonexistent__');
+    const trust: boolean = (fake !== 'ok');
+    let cpu: string = '';
+    try { cpu = fs.readTextSync('/proc/cpuinfo').toLowerCase(); } catch (e) { cpu = ''; }
+    const isX86: boolean = (cpu.indexOf('intel') >= 0 || cpu.indexOf('amd') >= 0);
+
+    if (!trust) {
+      verdict = 'unknown';
+      reason = '沙箱里路径探测恒成功（连不存在的节点也报 ok），节点结论不可信';
+      if (isX86) { verdict = 'system'; reason = 'x86 平台（Intel/AMD），硬解由系统媒体栈与核显决定，节点探测不适用'; }
+    } else if (isX86) {
+      verdict = 'system';
+      reason = 'x86 平台（Intel/AMD），硬解由系统媒体栈与核显决定，不走 RK/VAAPI 节点';
+    } else if (rkv === 'ok' || mpp === 'ok' || vpu === 'ok') {
       verdict = 'hardware';
       reason = 'RK VPU 节点存在，走 MPP 硬解通路';
     } else if (card0 === 'ok' || render === 'ok') {
@@ -148,7 +172,8 @@ export class KhHwDec {
       'dri': dri,
       'card0': card0,
       'renderD128': render,
-      'cpuinfo': cpuinfo
+      'cpuinfo': cpuinfo,
+      'fakeProbe': fake
     };
     const out: Record<string, Object> = {
       'verdict': verdict,

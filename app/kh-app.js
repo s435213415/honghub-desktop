@@ -1717,7 +1717,17 @@ setInterval(function(){ try{ khBootSync(); }catch(e){} }, 10 * 60 * 1000);
 if(/[?&]selftest=sites/.test(location.search)){
   state.view = 'sites'; render();
 }
-els.status.textContent = allMovies().length + ' 影视资源 · ' + LIVE_CHANNELS.length + ' 直播频道';
+/* 1.7.192：直播台数要把「随包 95 个」和「中枢同步来的」合起来数。
+   以前只数 LIVE_CHANNELS（随包），中枢送来 468 个台、直播页能看到，首页却永远写 95。 */
+els.status.textContent = allMovies().length + ' 影视资源 · ' + (function(){
+  try{
+    var seen = {}, n = 0;
+    for(var i=0;i<LIVE_CHANNELS.length;i++){ var u0 = LIVE_CHANNELS[i] && LIVE_CHANNELS[i].url; if(u0){ seen[u0] = 1; n++; } }
+    var mine = (typeof getLive === 'function') ? getLive() : [];
+    for(var j=0;j<mine.length;j++){ var u1 = mine[j] && mine[j].url; if(u1 && !seen[u1]){ seen[u1] = 1; n++; } }
+    return n || LIVE_CHANNELS.length;
+  }catch(e){ return LIVE_CHANNELS.length; }
+})() + ' 直播频道';
 /* 源清单自动更新：本地覆盖 → 随包基线 → 原生桥云端最新；启动 1.2s 后拉取，之后每 10 分钟静默刷新 */
 try{
   var _ov = getStore(SRC_OVERRIDE_KEY, null);
@@ -1792,7 +1802,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000307;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000308;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1811,7 +1821,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.191')
+  || (window.KH_VERSION_NAME || '1.7.192')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -5342,7 +5352,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.191-desktop', appCode: 1000307
+      densityDPI: 96, appVersion: '1.7.192-desktop', appCode: 1000308
     });
   } catch (e) {}
   function deskUpdate() {

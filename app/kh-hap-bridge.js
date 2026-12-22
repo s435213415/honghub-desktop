@@ -511,6 +511,8 @@
     if (hw) {
       L.push('== 解码能力 ==');
       L.push('结论：' + String(hw.verdict || 'unknown') + ' · ' + String(hw.reason || ''));
+      /* 1.7.192：HEVC 单独一行。客户报「这部片黑屏」时先看这行，能分清是编码编不了还是源坏了。 */
+      if (hw.hevc) { L.push('HEVC：' + String(hw.hevc) + (hw.hevcNote ? ' · ' + String(hw.hevcNote) : '')); }
       var nd = hw.nodes || {};
       var nk = [];
       for (var n in nd) { if (Object.prototype.hasOwnProperty.call(nd, n)) { nk.push(n + '=' + nd[n]); } }
