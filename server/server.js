@@ -6605,7 +6605,7 @@ function handleRequest(req, res) {
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
     /* 1.7.191：对外体验版标识改由版本名单驱动（1.7.175/176 小范围验证后沿用同一策略；
        1.7.190/191 为当前体验版，收口正式稳定版时把对应版本从名单里去掉即可）。 */
-    const EXP_VER = /^1\.7\.(17[56]|19[01])$/;
+    const EXP_VER = /^1\.7\.(17[56]|19[012])$/;
     const payload = {
       version: ver,
       experience: EXP_VER.test(ver),

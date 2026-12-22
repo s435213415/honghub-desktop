@@ -4,7 +4,7 @@
   "noReview": true,
   "versionName": "1.7.192",
   "versionCode": 1000308,
-  "generatedAt": "2026-12-22T07:45:40.541Z",
+  "generatedAt": "2026-12-22T08:23:48.107Z",
   "guarantee": "所有包不限设备、不限内存：任意系统 / 架构 / 内存都有可用成品，未知设备与低内存自动保底走免安装在线影站；Windows 各架构走原生包、深开鸿走轻量 HAP；播放缓冲与码率按内存档设硬上限；三条通道随发版自动更新，无需人工",
   "devicePolicy": {
     "unrestricted": true,
@@ -212,8 +212,8 @@
       "note": "深开鸿 / OpenHarmony 设备端轻量签名包",
       "status": "ready",
       "file": "honghub-harmony.hap",
-      "size": 10332663,
-      "sha256": "360d69c393db9d92b1ef9251ce3afad9b558d42f1a6dc00fad6a685ec2ffe0ff",
+      "size": 10323613,
+      "sha256": "49fcb569e6b9b3f0d07ee6a35ce36e1d04d3d17409165eb10b29360caee620f5",
       "url": "/download/honghub-harmony.hap"
     },
     "full": {
@@ -227,8 +227,8 @@
           "status": "ready",
           "customer": true,
           "file": "desktop-setup.exe",
-          "size": 173118923,
-          "sha256": "0d3f78743eec9acfd8532e83fcac1112e48aef73ad5268bd85b61787e6ea8011",
+          "size": 128721730,
+          "sha256": "f679b66a5597cd0e3f5be10fd0e1280bd8c83fe73a50c30e23d81438bf7f3680",
           "url": "/download/desktop-setup.exe",
           "native": false
         },
@@ -254,8 +254,8 @@
       "status": "ready",
       "customer": true,
       "file": "desktop-setup.exe",
-      "size": 173118923,
-      "sha256": "0d3f78743eec9acfd8532e83fcac1112e48aef73ad5268bd85b61787e6ea8011",
+      "size": 128721730,
+      "sha256": "f679b66a5597cd0e3f5be10fd0e1280bd8c83fe73a50c30e23d81438bf7f3680",
       "url": "/download/desktop-setup.exe",
       "native": false
     },
@@ -276,8 +276,8 @@
   "hap": {
     "status": "ready",
     "file": "honghub-harmony.hap",
-    "size": 10332663,
-    "sha256": "360d69c393db9d92b1ef9251ce3afad9b558d42f1a6dc00fad6a685ec2ffe0ff",
+    "size": 10323613,
+    "sha256": "49fcb569e6b9b3f0d07ee6a35ce36e1d04d3d17409165eb10b29360caee620f5",
     "url": "/download/honghub-harmony.hap"
   },
   "features": {
@@ -325,7 +325,7 @@
     ]
   },
   "osProfiles": {
-    "generatedAt": "2026-12-22T07:45:40.536Z",
+    "generatedAt": "2026-12-22T08:23:48.101Z",
     "followAllOSVersions": true,
     "families": {
       "windows": {
@@ -354,7 +354,7 @@
           "26"
         ],
         "devices": 1,
-        "reports": 56,
+        "reports": 77,
         "baseline": false
       },
       "macos": {
@@ -412,13 +412,13 @@
     "summary": {
       "devices": 2,
       "activeDevices": 2,
-      "activeDeviceIds": 2,
-      "reports": 142,
+      "activeDeviceIds": 6,
+      "reports": 163,
       "baselines": 21,
-      "realReports": 142,
+      "realReports": 163,
       "families": 7,
       "osVersions": 24,
-      "fixesApplied": 192,
+      "fixesApplied": 196,
       "manual": 0,
       "unresolved": 0
     }
@@ -434,20 +434,20 @@
     "schema": 1,
     "versionName": "1.7.192",
     "versionCode": 1000308,
-    "publishedAt": "2026-12-22T07:43:14.332Z",
-    "buildAt": "2026-12-22T07:45:09.017Z",
+    "publishedAt": "2026-12-22T08:19:48.154Z",
+    "buildAt": "2026-12-22T08:22:57.750Z",
     "hapReused": false,
     "hapVersion": 1000308,
     "artifacts": {
       "desktop": {
         "file": "desktop-setup.exe",
-        "size": 173118923,
-        "sha256": "0d3f78743eec9acfd8532e83fcac1112e48aef73ad5268bd85b61787e6ea8011"
+        "size": 128721730,
+        "sha256": "f679b66a5597cd0e3f5be10fd0e1280bd8c83fe73a50c30e23d81438bf7f3680"
       },
       "hap": {
         "file": "honghub-harmony.hap",
-        "size": 10332663,
-        "sha256": "360d69c393db9d92b1ef9251ce3afad9b558d42f1a6dc00fad6a685ec2ffe0ff",
+        "size": 10323613,
+        "sha256": "49fcb569e6b9b3f0d07ee6a35ce36e1d04d3d17409165eb10b29360caee620f5",
         "versionCode": 1000308,
         "reused": false
       }

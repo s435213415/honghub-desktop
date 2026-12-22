@@ -2,20 +2,20 @@
   "schema": 1,
   "versionName": "1.7.192",
   "versionCode": 1000308,
-  "publishedAt": "2026-12-22T07:43:14.332Z",
-  "buildAt": "2026-12-22T07:45:09.017Z",
+  "publishedAt": "2026-12-22T08:19:48.154Z",
+  "buildAt": "2026-12-22T08:22:57.750Z",
   "hapReused": false,
   "hapVersion": 1000308,
   "artifacts": {
     "desktop": {
       "file": "desktop-setup.exe",
-      "size": 128720848,
-      "sha256": "29a16e6f7c80c9f234b446290d56443fd5f43c2c140d4015fc1bedd3aa175752"
+      "size": 128721159,
+      "sha256": "fbf502dd6129d912bc3002327aa6f10edf75adf6638ee0c06820d6dd3817a3f4"
     },
     "hap": {
       "file": "honghub-harmony.hap",
-      "size": 10332663,
-      "sha256": "360d69c393db9d92b1ef9251ce3afad9b558d42f1a6dc00fad6a685ec2ffe0ff",
+      "size": 10323613,
+      "sha256": "49fcb569e6b9b3f0d07ee6a35ce36e1d04d3d17409165eb10b29360caee620f5",
       "versionCode": 1000308,
       "reused": false
     }
