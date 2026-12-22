@@ -1283,6 +1283,9 @@ struct Index {
     try {
       this.controller.runJavaScript(
         'window.__KH_OS=' + JSON.stringify(info) + ';' +
+        /* 1.7.190：本 HAP 的 Web 组件已 .mediaPlayGestureAccess(false)，
+           有声起播不再要求用户手势，网页侧据此不再做「静音起播」。 */
+        'window.KH_NATIVE_AUTOPLAY_OK=1;' +
         'try{if(window.applyOsAdapt)applyOsAdapt();}catch(e){}'
       );
     } catch (e) {
@@ -1363,6 +1366,11 @@ struct Index {
         .fileAccess(true)
         .imageAccess(true)
         .cacheMode(CacheMode.Default)
+        /* 1.7.190：放开媒体手势限制。默认 ArkWeb 要求「有声媒体必须由用户手势触发」，
+           冷启动/深链进播放页没有手势时 play() 会被拒或秒暂停，前端只能靠「静音起播 + 稍后恢复音量」
+           兜，兜不好就变成「画面在走、没声音」。这里关掉后可以直接有声起播。
+           前端用 window.KH_NATIVE_AUTOPLAY_OK 感知本开关（见 injectOsInfo）。 */
+        .mediaPlayGestureAccess(false)
         // 深开鸿 5.x / 6.x 系统默认可能开启网页智能反色：本应用自带深色主题，
         // 强制关掉反色，避免颜色被反转成浅底、图标发灰
         .darkMode(WebDarkMode.Off)

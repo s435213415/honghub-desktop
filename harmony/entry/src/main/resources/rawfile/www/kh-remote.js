@@ -162,8 +162,12 @@
   }
 
   function load(base, device, ver, fetchImpl){
+    /* 1.7.190：带上平台。远端默认值原来是一份全局表，给开鸿写的键会按「本机没设过就补」
+       灌进 Windows，把桌面端内核也改掉（1.7.189 的声音事故就是这么来的）。 */
+    var plat = (typeof window !== 'undefined' && window.KH_HARMONY) ? 'harmony' : 'windows';
     var q = apiBase(base) + '/api/config/center?device=' + encodeURIComponent(device || '')
-      + '&ver=' + encodeURIComponent(ver || '');
+      + '&ver=' + encodeURIComponent(ver || '')
+      + '&platform=' + encodeURIComponent(plat);
     return req(fetchImpl, q).then(function(d){
       if (!d || !d.ok) throw new Error((d && d.error) || '远端配置拉取失败');
       var v = normView(d);
