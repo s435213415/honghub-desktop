@@ -566,9 +566,8 @@ function loadSource(index, keepPos){
   var v = els.video;
   v.removeAttribute('src');
   v.load();
-  // 1.7.190：原生已放开媒体手势（window.KH_NATIVE_AUTOPLAY_OK）时有声直接起播，不再先静音；
-  // 旧 HAP / 桌面端仍用静音起播绕自动播放限制，进入 playing 后按用户意图恢复音量。
-  v.muted = window.KH_NATIVE_AUTOPLAY_OK ? !!state.userMuted : true;
+  // 静音起播绕过浏览器自动播放限制；进入 playing 后按用户意图恢复音量
+  v.muted = true;
   els.tap.classList.remove('show');
   els.seek.value = '0';
   els.timeText.textContent = '00:00 / 00:00';
@@ -670,9 +669,6 @@ function khApplySrcHeaders(s){
   }catch(e){}
 }
 function playVideo(){
-  /* 1.7.190：用户按了暂停就等于暂停。旧版换源/重建/续播守卫都会走到这里再起播，
-     客户看到的是「按了暂停，停一下就又播起来」。这里统一在入口挡掉，直到用户再点播放。 */
-  if(state.userPaused){ syncPlayBtn(); return; }
   try{
     if(state.loudnessEq && !state.audioGraph){
       var g0 = khEnsureAudioGraph();
@@ -682,11 +678,13 @@ function playVideo(){
     }
   }catch(e){}
   els.tap.classList.remove('show');
-  /* 1.7.170：开鸿 ArkWeb 默认要求「有声媒体由用户手势触发」，冷启动深链进播放页没有手势时
-     play() 会被拒。1.7.190 已在 HAP 侧 .mediaPlayGestureAccess(false) 放开，原生会注入
-     window.KH_NATIVE_AUTOPLAY_OK=1；只有老 HAP（没有该开关）才继续用静音起播兜底。 */
+  /* 1.7.170：开鸿 ArkWeb 允许「静音 + 无手势」自动播放，但对有声源会直接拒绝 play()。
+     冷启动深链进直播/点播时还没有用户手势，旧逻辑一拒就停在「点击播放」——
+     真机实测好源（浙江卫视官方 CDN）已解码出画面却要手点。这里在「无手势 + 非用户静音」时
+     先静音起播，playing 事件里原有的音量恢复逻辑会尝试开声音；若被策略秒暂停，
+     pause 处理器里的 muteAutoPause 会静音续播，不会陷入换源循环。 */
   try{
-    if(window.KH_HARMONY && !window.KH_NATIVE_AUTOPLAY_OK && !state.__userGesture && !state.userMuted && !state.muteAutoPause && !state.userPaused){
+    if(window.KH_HARMONY && !state.__userGesture && !state.userMuted && !state.muteAutoPause){
       els.video.muted = true;
       state.__autoMuted = 1;
     }
@@ -736,26 +734,6 @@ function togglePlay(){
   else { state.userPaused = 1; v.pause(); }
   syncPlayBtn();
 }
-/* 1.7.190 暂停守卫：用户按了暂停，换源、hls 重建管线、续播守卫、看门狗任何一条把画面拉起，
-   都立刻按回去；暂停期间 play() 直接封住，避免先出一帧声音再被按回。
-   这是兜底，不是主逻辑——主逻辑是 playVideo 入口的 state.userPaused 判断。 */
-try{
-  if(els.video && !els.video.__khPauseGuard){
-    els.video.__khPauseGuard = 1;
-    var _khRawPlay = els.video.play;
-    els.video.play = function(){
-      try{ if(state.userPaused){ return Promise.resolve(); } }catch(e){}
-      return _khRawPlay.apply(els.video, arguments);
-    };
-    setInterval(function(){
-      try{
-        if(!state.userPaused) return;
-        if(!els.video.paused) els.video.pause();
-        if(state.freezeTimer){ clearInterval(state.freezeTimer); state.freezeTimer = null; }
-      }catch(e){}
-    }, 300);
-  }
-}catch(ePG){}
 function syncPlayBtn(){
   var paused = els.video.paused;
   els.btnPlay.textContent = paused ? '▶' : '❚❚';
@@ -1674,22 +1652,7 @@ function khArmAudioProbe(){
           { code: st.ever ? 'AUDIO-STALL' : 'NO-AUDIO', url: String(state.curUrl || '') });
       }
     }catch(eI){}
-    /* 1.7.190：整段一个音频帧都没有 = 这条线路的片源本身没音轨，重连多少次都不会有声音
-       （实测 vip.ffzy-plays.com 一批片源如此，用户感受就是「播放没声」）。
-       有下一路就直接换过去；只有一路则明确告诉用户是片源问题，别再默默无声。 */
-    if(!st.ever){
-      if(st.noAudioSwaps >= 1) return;
-      var _noSrcs = []; try{ _noSrcs = (typeof currentSources === 'function') ? currentSources(state.movie) : []; }catch(eS){}
-      st.noAudioSwaps = 1;
-      if(state.srcIndex + 1 < _noSrcs.length){
-        try{ toast('该线路片源没有音轨，已自动换下一路'); }catch(eT2){}
-        try{ nextSource(); }catch(eN){}
-        return;
-      }
-      try{ toast('这条片源没有音轨（片源问题），可换其它线路或别的片源'); }catch(eT3){}
-      return;
-    }
-    if(st.heals >= 2 || (state.movie && state.movie.live)) return;
+    if(!st.ever || st.heals >= 2 || (state.movie && state.movie.live)) return;
     st.heals++;
     state.audioHealCount = (state.audioHealCount || 0) + 1;
     try{ toast('检测到声音中断，正在自动重连恢复…'); }catch(eT){}
@@ -1757,14 +1720,6 @@ function khArmFreezeWatch(){
        同样会走 pause 事件；旧版在这里把计时一路往后推，于是画面停十几分钟
        也不自愈，连声音也跟着停（E1 实测 pcm 从 RUNNING 变 SETUP）。 */
     if(vv.paused){
-      /* 1.7.190d：用户自己按的暂停不是卡死。1.7.160 只在 togglePlay 里记了 state.userPaused，
-         这段自愈却从不读它 —— 手动暂停 2.5 秒后被静音续播、6 秒后还弹「点一下画面继续」，
-         客户那边就是「暂停按不住 / 停了又自己走」。这里直接放行，暂停就老实停着。 */
-      if(state.userPaused){
-        state.pausedAt = 0; state.pauseRevive = 0;
-        state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt;
-        return;
-      }
       /* 1.7.130：播完（ended）不是卡死。旧版把「暂停」一律当停摆，短片播完停 10 秒
          就被判 stall 重开 → 从头再播一遍，表现为「时长短就从头反复」（E1 实测）。 */
       if(vv.ended){ state.pausedAt = 0; state.freezeLastAt = Date.now(); state.lastFrameAt = state.freezeLastAt; return; }
@@ -1776,11 +1731,6 @@ function khArmFreezeWatch(){
         state.pauseRevive = (state.pauseRevive || 0) + 1;
         state.pausedAt = Date.now();
         try{ vv.muted = true; var _pr = vv.play(); if(_pr && _pr.catch) _pr.catch(function(){}); }catch(e){}
-        /* 1.7.190d：静音续播只是为了绕过自动播放策略，恢复成功要把声音还回去，
-           否则客户看到的是「画面在走、声音没了」，比暂停不住更难解释。 */
-        setTimeout(function(){
-          try{ var _v2 = els.video; if(_v2 && !_v2.paused && !state.userMuted){ _v2.muted = false; state.__autoMuted = 0; } }catch(e2){}
-        }, 1500);
         return;
       }
       if(_pausedMs > 6000){
@@ -2459,35 +2409,16 @@ function saveProgress(force){
   khTrimProgress(p, KH_PROG_CAP);
   setStore('kh_prog', p);
 }
-/* 1.7.190d：进度条可拖的「有效时长」。
-   原生 HLS（ArkWeb / AVPlayer 内核）对 VOD 清单经常报 duration=Infinity，旧代码一看
-   !isFinite(duration) 就直接 return —— 拖条没反应、条也不动，客户看到的就是「进度条不好使」。
-   这里先用 duration，拿不到就退回 seekable 末端（播放器已解析出的可跳转区间），两者都没有才放弃。
-   只影响拖动与进度显示，不改播放通道，直播（seekable 很短）行为不变。 */
-function khEffDur(v){
-  try{
-    if(v && isFinite(v.duration) && v.duration > 0) return v.duration;
-    if(v && v.seekable && v.seekable.length){
-      var e = v.seekable.end(v.seekable.length - 1);
-      if(isFinite(e) && e > 0) return e;
-    }
-  }catch(e){}
-  return 0;
-}
 function seekBy(delta){
   var v = els.video;
-  var d = khEffDur(v);
-  if(!(d > 0)) return;
-  var t = Math.max(0, Math.min(d - 0.2, (v.currentTime || 0) + delta));
-  try{ v.currentTime = t; }catch(e){}
+  if(!isFinite(v.duration) || v.duration <= 0) return;
+  v.currentTime = Math.max(0, Math.min(v.duration - 0.2, v.currentTime + delta));
   syncSeek();
 }
 function seekToPct(pct){
   var v = els.video;
-  var d = khEffDur(v);
-  if(!(d > 0)) return;
-  var t = Math.max(0, Math.min(d - 0.2, d * pct));
-  try{ v.currentTime = t; }catch(e){}
+  if(!isFinite(v.duration) || v.duration <= 0) return;
+  v.currentTime = Math.max(0, Math.min(v.duration - 0.2, v.duration * pct));
   syncSeek();
 }
 /* 儿童模式时长上限（1.7.91 #48）：按真实播放秒数累计，到点暂停并提示。
@@ -2508,9 +2439,9 @@ function khKidWatch(v){
 }
 function syncSeek(){
   var v = els.video;
-  var d = khEffDur(v);
+  var d = isFinite(v.duration) ? v.duration : 0;
   if(!state.seekDragging){
-    els.seek.value = String(d > 0 ? Math.min(100, (v.currentTime / d) * 100) : 0);
+    els.seek.value = String(d > 0 ? (v.currentTime / d) * 100 : 0);
   }
   els.timeText.textContent = fmtTime(v.currentTime) + ' / ' + fmtTime(d);
   /* 儿童模式按「秒」计数，而 syncSeek 现在被 timeupdate + 1s 定时器高频调用，这里做 1 秒节流，避免时长翻倍 */
@@ -2707,47 +2638,6 @@ function khApplyAudioVolume(){
     els.video.volume = Math.max(0, Math.min(1, vol));
     els.video.muted = state.userMuted;
   }
-}
-/* 1.7.190 有声起播自检：起播 3 秒后若「没静音、音量不为 0、画面在播」却没有任何音频输出，
-   判 silent-start：多音轨就换一条，否则重走一次音量链路，并把结果回传中枢。
-   数据进 /api/play/stats，开发机/客户机有没有声都能远程看见，不再靠客户口述。 */
-function khSilentStartCheck(){
-  try{
-    var v = els.video;
-    if(!v) return;
-    var tok = state.hlsToken;
-    setTimeout(function(){
-      try{
-        if(!v || v.paused || v.muted || state.userMuted || state.userPaused) return;
-        if(state.hlsToken !== tok) return;
-        var how = '';
-        var an = state.audioGraph && state.audioGraph.analyser;
-        if(an){
-          try{
-            var buf = new Float32Array(an.fftSize || 2048);
-            an.getFloatTimeDomainData(buf);
-            var s = 0;
-            for(var i=0;i<buf.length;i++) s += buf[i]*buf[i];
-            if(Math.sqrt(s/buf.length) < 0.0008) how = 'analyser';
-          }catch(e1){}
-        }
-        if(!how && typeof v.webkitAudioDecodedByteCount === 'number' && v.webkitAudioDecodedByteCount === 0){
-          how = 'audiobytes';
-        }
-        if(typeof v.volume === 'number' && v.volume <= 0.001) how = 'volume-zero';
-        if(!how) return;
-        if(typeof khPlayReport === 'function') khPlayReport(khVideoCatalogId(state.movie), 'silentStart', how, 3000);
-        var h = state.hls;
-        if(h && h.audioTracks && h.audioTracks.length > 1){
-          try{
-            h.audioTrack = (Number(h.audioTrack) + 1) % h.audioTracks.length;
-            if(typeof toast === 'function') toast('已自动切换音轨');
-          }catch(e2){}
-        }
-        khApplyAudioVolume();
-      }catch(e){}
-    }, 3000);
-  }catch(e){}
 }
 function khSetLoudnessEq(on, silent){
   state.loudnessEq = on;

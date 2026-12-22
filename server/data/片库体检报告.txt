@@ -1,42 +1,48 @@
 鸿汇影 · 片库体检报告
-时间：2026/12/22 12:00:47
-抽检 400 部 · 可播 364 · 死链 36 · 死链率 9% · 耗时 83s
+时间：2026/12/22 13:17:36
+抽检 400 部 · 可播 358 · 死链 42 · 死链率 10.5% · 耗时 120s
 （本轮没有新增可下架条目）
 
 
-1. [动画] 喜羊羊与灰太狼之开心闯龙年 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/581_4c64b09a/index.m3u8?sign=5049f228c0f737d9b4ac7bc0905c192b
-2. [动画] 赛尔号大电影2之雷伊与迈尔斯 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/539_990755c9/index.m3u8?sign=df7af31b4ac054511b32a8306c20c73b
-3. [动画] 喜羊羊与灰太狼之兔年顶呱呱 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/583_e12e7ae4/index.m3u8?sign=f1977c55b19917f7efbc6bbf1602b30c
-4. [动画] 罗林之心 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221103/3805_4cbd8767/index.m3u8?sign=cc9931b12dd4501c1ecc0981fd3cc7b5
-5. [动画] 熊猫侠 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221103/3776_5761aace/index.m3u8?sign=6735f17a846c15fb5b858028b8fdf76f
-6. [动画] 小乌龟福兰克林 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3733_47a2a69c/index.m3u8?sign=91a4e87972c4b2d3743ddb680d1f0984
-7. [动画] 惊恐小镇 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3658_d6f1f433/index.m3u8?sign=5847faa9b5c5567c14d6f72c9ce45f4e
-8. [动画] 巧舌如父 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3621_c3170b12/index.m3u8?sign=950d71c39e7e24717c0ad4ec569463d4
-9. [动画] 沧海桑田 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3606_9b199510/index.m3u8?sign=d7f3fb394377b460638296765b7a4e18
-10. [动画] 章鱼哥 · 子清单不可用：首分片取不到：The operation was aborted due  · https://vip.ffzy-play6.com/20221101/3415_e9b3a31a/index.m3u8?sign=f1e2328c176655cbc4ad29143adfa75a
-11. [动画] 超人：解放 · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1305_122bbed5/index.m3u8?sign=61579639b443d49980818ca558f7c330
-12. [动画] 宝米恰恰 · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1285_6abc9df8/index.m3u8?sign=f2016c098a22076936e5218e1d70e04d
-13. [动画] 斑马总动员 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1283_40fb5dd4/index.m3u8?sign=194db538dcc1fe53dcf515d4f36bf5b0
-14. [动画] 史酷比 · 全部 2 路都不可用（子清单不可用：首分片取不到：The operation was aborted due ） · https://vip.ffzy-play7.com/20221026/152_ace5edd9/index.m3u8?sign=4f1b579cea4d3d1f20b81bb48a5e7f6b
-15. [动画] 长江7号爱地球 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1069_85410687/index.m3u8?sign=3d2f85a96932580181f2b2e2406edcc1
-16. [动画] 亚瑟和他的迷你王国2 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1043_f31bd414/index.m3u8?sign=735d71aa3911aab2f3d67b9439bbc1e8
-17. [动画] 梦幻飞琴 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221026/97_084c1007/index.m3u8?sign=d75f50715cbe73e799078b21f6590393
-18. [动画] 超人大战猎杀团 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/44_76aea27b/index.m3u8?sign=99a0010d2c6fb1a239c89e1c4c8714d6
-19. [动画] 白猩猩历险记 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/24_c566edc5/index.m3u8?sign=8253b63821684d3718665e3c3f4c22b5
-20. [动画] 奥兹国的桃乐西 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/22_0df741d9/index.m3u8?sign=af37f3644beb0120d1c9c50c3a3f2acf
-21. [动画] 亚瑟3：终极对决 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1042_bbdbec29/index.m3u8?sign=26544698f9d4b63865e33d550dff94f6
-22. [动画] 阿尼娜 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/9_791d049a/index.m3u8?sign=c7fb05a04992c81b87d889d28b83cbda
-23. [剧集] 鬼面忍者 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261211/54326_5a534612/index.m3u8?sign=4d46815999c43d25e58f8889f1a7db75
-24. [动画] 拯救小兔 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/926_9b134a56/index.m3u8?sign=fcfa5aa4a6edd86922ef6d8b111cbdde
-25. [动画] 西柏坡2：英雄王二小 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/890_f31d5363/index.m3u8?sign=f5205fa6651a7d52237f13e8e364345b
-26. [动画] 挑战者联盟 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/867_3c69969b/index.m3u8?sign=fbaacb915456aa26d88a86696ef3b930
-27. [动画] 萨米大冒险 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/835_4e2c6d21/index.m3u8?sign=6bd7c3ac77a56c57ac7660a562416314
-28. [剧集] 桂花打工记 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261211/76689_25cfeedc/index.m3u8?sign=1de649ae32ce18f7fc5ca1887ed40054
-29. [动画] 赛尔号大电影之寻找凤凰神兽 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/834_55a08007/index.m3u8?sign=65aecbedfaee3605ec71247da284ca66
-30. [动画] 魔法总动员 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/809_af146edf/index.m3u8?sign=c4b5b3858e1003d4e77666c7d8154a86
-31. [动画] 秘鲁大冒险 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/805_3c5a7449/index.m3u8?sign=ee118929662dd0ff4b991e74da2759e9
-32. [动画] 洛克王国2：圣龙的心愿 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/801_76742941/index.m3u8?sign=c9009cc6050502073ad55172f91d358b
-33. [动画] 李献计历险记 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/792_73611cb1/index.m3u8?sign=60d7d4c299bf08c7080c8bd337b7e8b3
-34. [动画] 老雷斯的故事 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/791_26bbd401/index.m3u8?sign=017931273d2c794b65a3abc16b0709c0
-35. [剧集] 墨 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261210/76688_64c680b1/index.m3u8?sign=a408b939a0b8451bbe62f70d23f0dcf4
-36. [综艺] 万千星辉贺台庆2026 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261125/76480_7d40f910/index.m3u8?sign=85779e60d8c33e90e4463a4915abb7c0
+1. [动画] 万古神帝 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202607/21/mzs14KjC3L97/video/index.m3u8
+2. [短剧] 物价贬值后我被女明星倒追 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202310/24/q5qQAics6g1/video/index.m3u8
+3. [动画] 凡人修仙传 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202309/08/3FGdqHzdFp1/video/index.m3u8
+4. [短剧] 彩礼谈崩，转身拿下千亿总裁 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202404/25/9qvxeqy42V78/video/index.m3u8
+5. [综艺] 我是单身 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202311/06/3HzHe75Q052/video/index.m3u8
+6. [动画] 火旺 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202612/05/ZWfNaLyaem88/video/index.m3u8
+7. [动画] 死灵法师,我即是天灾(2026) · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202607/31/iiW9Arht9T93/video/index.m3u8
+8. [短剧] 瓦城 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202611/04/1443c7Z80587/video/index.m3u8
+9. [电影] 蜘蛛侠：崭新之日国语 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202611/13/gcJS5LWxCQ95/video/index.m3u8
+10. [短剧] 离婚后，前夫捡到我的孕检单 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202404/17/SJkzF4ateM82/video/index.m3u8
+11. [短剧] 美女老板求放过 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202607/28/xGyX6x16B995/video/index.m3u8
+12. [短剧] 她们的禁忌游戏 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202604/13/UUie31eSjT86/video/index.m3u8
+13. [电影] 标靶 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202610/31/6RUQ7kSUMh93/video/index.m3u8
+14. [动画] 你好、我是受心上人所托来做恋爱药的魔女 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202610/05/fZS4qXJKcq92/video/index.m3u8
+15. [短剧] 完美交换&枯木逢春&公公的逆袭 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202604/13/UXaCwmYtSD96/video/index.m3u8
+16. [动画] 战车椅子 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202610/05/ichP4i3hrb89/video/index.m3u8
+17. [剧集] 碟形世界：魔法的色彩 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261217/54332_ab0de822/index.m3u8?sign=9336e1a06f4bf3c975de47a209da39b7
+18. [短剧] 禁忌之驱邪师 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202604/13/6k4D0T9qNa95/video/index.m3u8
+19. [短剧] 我和姨妈一家的故事 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202604/13/4EXA4AjYTy88/video/index.m3u8
+20. [短剧] 小程翻身记 · 子清单不可用：首分片取不到：fetch failed · https://v12.ppqrrs.com/wjv12/202603/08/6DsgCBaiA290/video/index.m3u8
+21. [短剧] 极品小神农 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202603/08/Xv9zybUMK095/video/index.m3u8
+22. [短剧] 保安也有春天&承欢膝下 · 子清单不可用：首分片取不到：fetch failed · https://v3.ppqrrs.com/wjv3/202603/05/V8gLJxmGes97/video/index.m3u8
+23. [短剧] 龙承医道 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v7.ppqrrs.com/wjv7/202603/05/zd7Px7z9KY92/video/index.m3u8
+24. [短剧] 复仇后的亲密游戏 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v8.ppqrrs.com/wjv8/202603/08/ZEybiLwr5h92/video/index.m3u8
+25. [短剧] 恶女传说 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202603/05/MkTtST1L8Q91/video/index.m3u8
+26. [短剧] 易碎的玫瑰 · 子清单不可用：首分片取不到：fetch failed · https://v10.ppqrrs.com/wjv10/202603/05/sC0u69qvzs97/video/index.m3u8
+27. [短剧] 黄粱一梦 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202603/05/GXUunhFeTB89/video/index.m3u8
+28. [综艺] 音乐缘计划3 · 子清单不可用：首分片取不到：fetch failed · https://v12.ppqrrs.com/wjv12/202611/06/8vJcdmrtaQ89/video/index.m3u8
+29. [短剧] 狂野小农民 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202601/15/ndTi1zF3pb96/video/index.m3u8
+30. [剧集] 鱼肉治百病，钓鱼佬天天爆竿 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202612/01/xQDUgvyQBf93/video/index.m3u8
+31. [剧集] 骑电动车参加校庆，董事长合照被裁 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202612/01/LNP0QGNaJ294/video/index.m3u8
+32. [纪录片] 春日幻游 · The operation was aborted due to timeout · https://svip11.czzyplay.com/play/150595/main/index.m3u8
+33. [纪录片] 雪豹和她的朋友们 · 中段分片 HTTP 502 · https://cdn.dzzybf1.com/20251117/MgTiNZbv/2000kb/hls/index.m3u8
+34. [纪录片] 再会长江 · 中段分片 HTTP 502 · https://cdn.dzzybf1.com/20251119/FWrjGbEM/1228kb/hls/index.m3u8
+35. [纪录片] 一支叫西班牙的球队：世界冠军 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150576/e1/index.m3u8
+36. [纪录片] 过度杀戮：托德·斯特默身上发生了什么？ · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150432/e1/index.m3u8
+37. [纪录片] 复制恋人 · 首分片取不到：fetch failed · https://svip11.czzyplay.com/play/150257/main/index.m3u8
+38. [动画] 暴富系统：我有999个新马甲 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20250306/ldjl425y/index.m3u8
+39. [动画] 只有我能用召唤术 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20250309/8Eq8t5Ay/index.m3u8
+40. [综艺] 美食新闻报道 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/586/e1/index.m3u8
+41. [纪录片] 飞吧！熊鹰 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/150230/main/index.m3u8
+42. [纪录片] 大海浮梦 · 中段分片取不到 · https://svip11.czzyplay.com/play/150258/main/index.m3u8
