@@ -1069,6 +1069,9 @@ function stats() {
     devices[r.deviceId] = 1;
     if (r.receivedAt >= dayAgo) last24 += 1;
     for (const it of r.issues) {
+      /* 1.7.190e：启动同步失败（boot-*）是中枢临时不在线的瞬时态，单次/两次不计入统计。
+         设备端已改成连续 3 次才上报，这里对存量记录兜一层，避免面板把「重启一次」看成故障。 */
+      if (/^boot-/.test(String(it.code || '')) && (Number(it.n) || 1) < 3) continue;
       byKind[it.kind] = (byKind[it.kind] || 0) + (it.n || 1); issues += (it.n || 1);
       const k = [it.kind, it.code || '', it.view || '', it.host || '', it.ver || '', it.plat || '', String(it.msg || '').slice(0, 60)].join('|');
       const e = fp[k] || (fp[k] = { key: k, kind: it.kind, code: it.code || '', host: it.host || '',
@@ -1883,6 +1886,9 @@ function extractProblems() {
     /* 演练记录与过期旧版上报不再每轮重复生成「处理 N 条用户上报」：
        它们留在历史列表里可查，但不该反复占用自治闭环的建议位。 */
     if (/演练|play-fail|测试：|test\s*:/i.test(msg)) return;
+    /* 1.7.190e：启动同步失败（boot-*）是「中枢临时不在线」的瞬时态，单次/两次不记账。
+       设备端已改成连续 3 次才报；这里再兜一层，历史上报里 n<3 的同类记录不再计入问题。 */
+    if (/^boot-/.test(String(i.code || '')) && (Number(i.n) || 1) < 3) return;
     const ts = Number(i.ts || r.receivedAt || 0);
     if (ts && (now - ts) > recentMs) return;
     reportProblems.push({ scope: 'report', device: r.device || i.view || '?', kind: i.kind || '?', msg: msg, sev: i.sev, n: i.n || 1 });

@@ -4967,17 +4967,36 @@ window.KH_ISSUES = window.KH_ISSUES || null;
    失败时回退本机/内置基线，不编造假在线数据。成功后对应失败项自动消除。 */
 window.KH_BOOT = window.KH_BOOT || { errors: {} };
 var BOOT_ERR_LABEL = { sources:'源/平台清单', issues:'问题记录', features:'功能清单', health:'中枢状态' };
+/* 1.7.190e 启动同步失败降噪：中枢临时不在线（升级重启、切双系统）不该被记成「网络故障」。
+   实测 12-22 早上一轮中枢重启就让同一项连报 15 条，出报时看着像长期故障。
+   规则：失败先只在本地提示；同一项连续 3 次仍未成功才上报一次，6 小时内不重复；成功一次立刻清零。 */
+function bootFailBook(){
+  try{ return JSON.parse(localStorage.getItem('kh_boot_fail_book') || '{}') || {}; }catch(e){ return {}; }
+}
+function bootFailSave(b){ try{ localStorage.setItem('kh_boot_fail_book', JSON.stringify(b)); }catch(e){} }
 function bootErr(key, msg){
   window.KH_BOOT.errors[key] = { msg: String(msg || '').slice(0, 80), at: Date.now() };
-  /* 同步失败也进问题队列（断网时落本地，联网补发），支撑「报错能自证」 */
-  try{
-    if(typeof issuePush === 'function'){
-      issuePush('网络', '云端同步失败（' + (BOOT_ERR_LABEL[key] || key) + '）：' + String(msg || ''), { code: 'boot-' + key });
-    }
-  }catch(e0){}
+  var book = bootFailBook();
+  var rec = book[key] || { fails: 0, reportedAt: 0 };
+  rec.fails = (rec.fails || 0) + 1;
+  rec.lastFailAt = Date.now();
+  book[key] = rec;
+  bootFailSave(book);
+  /* 只有「反复失败且一直没成功过」才值得上报，单次断连只留横幅 */
+  if(rec.fails >= 3 && Date.now() - (rec.reportedAt || 0) > 6 * 3600 * 1000){
+    rec.reportedAt = Date.now();
+    bootFailSave(book);
+    try{
+      if(typeof issuePush === 'function'){
+        issuePush('网络', '云端同步失败（' + (BOOT_ERR_LABEL[key] || key) + '）：连续 ' + rec.fails + ' 次 · ' + String(msg || ''), { code: 'boot-' + key, n: rec.fails });
+      }
+    }catch(e0){}
+  }
   if(state && !state.movie) render();
 }
 function bootOk(key){
+  var book = bootFailBook();
+  if(book[key]){ delete book[key]; bootFailSave(book); }
   if(window.KH_BOOT.errors[key]){ delete window.KH_BOOT.errors[key]; if(state && !state.movie) render(); }
 }
 function bootBannerHtml(){

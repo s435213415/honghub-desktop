@@ -1370,10 +1370,11 @@ els.video.addEventListener('playing', function(){
   /* 1.7.130：这台 ArkWeb 在「有声 + 无用户手势」时会把视频秒暂停（hilog 实证：
      paused=true rs=4 ct=18，随后被判 stall 换源，播十几秒就从头，无限循环）。
      一旦触发过这种「策略暂停」，就不再自动解除静音，改静音续播。 */
-  if(state.muteAutoPause){
-    els.video.muted = true;
-  } else if(typeof khApplyAudioVolume === 'function'){ khApplyAudioVolume(); }
+  if(typeof khApplyAudioVolume === 'function'){ khApplyAudioVolume(); }
   else { els.video.muted = state.userMuted; }
+  /* 1.7.190：有声起播自检。muteAutoPause 整套已删除，这里改成「起了 3 秒还没音频」才动手，
+     并把结果回传中枢，开发机/客户机有没有声不再靠口述。 */
+  if(typeof khSilentStartCheck === 'function'){ try{ khSilentStartCheck(); }catch(eSS){} }
   /* 长播冻结自检随起播挂上（见 kh-player.js 的 khArmFreezeWatch） */
   if(typeof khArmFreezeWatch === 'function'){ khArmFreezeWatch(); }
   state.lastFrameAt = Date.now();
@@ -1434,20 +1435,11 @@ els.video.addEventListener('pause', function(){
   /* 切后台才拆自检；播放器自己卡停也会走 pause，这时拆了就再也不会自愈
      （E1 实测：画面停住十几分钟，无提示、无重连）。 */
   if(document.hidden && typeof khClearFreezeWatch === 'function'){ khClearFreezeWatch(); }
-  /* 1.7.130：识别「刚起播有声就被系统暂停」（ArkWeb 自动播放策略）。这种暂停不是
-     卡死，也不能当停摆去换源，否则播十几秒就从头播一遍（hilog 实证）。 */
-  try{
-    var _v = els.video;
-    if(!document.hidden && state.movie && !_v.ended && _v.readyState >= 2 &&
-       state.lastPlayingAt && (Date.now() - state.lastPlayingAt) < 4000 && !state.userMuted){
-      state.muteAutoPause = (state.muteAutoPause || 0) + 1;
-      if(state.muteAutoPause <= 2){
-        _v.muted = true;
-        try{ toast('本机不支持有声自动播放，已保持静音（点🔊可开声音）'); }catch(e){}
-        setTimeout(function(){ try{ els.video.play(); }catch(e){} }, 200);
-      }
-    }
-  }catch(e){}
+  /* 1.7.190：删除了「起播 4 秒内被暂停就当自动播放受限 → muted 并 200ms 后 play()」这条补救。
+     现场两处客户可感知故障都由它产生：① 客户自己按的暂停被 200ms 后顶回去（暂停停一下就又播）；
+     ② 一旦触发就把 muted 钉死，客户看到「画面在走、没声音」，只能自己去点 🔊。
+     自动播放受限改由原生层放开媒体手势解决（HAP Web 组件），JS 不再用静音续播兜底。 */
+  if(state.userPaused){ syncPlayBtn(); return; }
   syncPlayBtn();
   /* 1.7.169：前台主动暂停 → 立刻退掉后台音频长时任务（省电，也避免客户以为还在后台放）。
      切后台触发的暂停不在这里退：那条路要的是「继续出声」。 */
@@ -5567,17 +5559,36 @@ window.KH_ISSUES = window.KH_ISSUES || null;
    失败时回退本机/内置基线，不编造假在线数据。成功后对应失败项自动消除。 */
 window.KH_BOOT = window.KH_BOOT || { errors: {} };
 var BOOT_ERR_LABEL = { sources:'源/平台清单', issues:'问题记录', features:'功能清单', health:'中枢状态' };
+/* 1.7.190e 启动同步失败降噪：中枢临时不在线（升级重启、切双系统）不该被记成「网络故障」。
+   实测 12-22 早上一轮中枢重启就让同一项连报 15 条，出报时看着像长期故障。
+   规则：失败先只在本地提示；同一项连续 3 次仍未成功才上报一次，6 小时内不重复；成功一次立刻清零。 */
+function bootFailBook(){
+  try{ return JSON.parse(localStorage.getItem('kh_boot_fail_book') || '{}') || {}; }catch(e){ return {}; }
+}
+function bootFailSave(b){ try{ localStorage.setItem('kh_boot_fail_book', JSON.stringify(b)); }catch(e){} }
 function bootErr(key, msg){
   window.KH_BOOT.errors[key] = { msg: String(msg || '').slice(0, 80), at: Date.now() };
-  /* 同步失败也进问题队列（断网时落本地，联网补发），支撑「报错能自证」 */
-  try{
-    if(typeof issuePush === 'function'){
-      issuePush('网络', '云端同步失败（' + (BOOT_ERR_LABEL[key] || key) + '）：' + String(msg || ''), { code: 'boot-' + key });
-    }
-  }catch(e0){}
+  var book = bootFailBook();
+  var rec = book[key] || { fails: 0, reportedAt: 0 };
+  rec.fails = (rec.fails || 0) + 1;
+  rec.lastFailAt = Date.now();
+  book[key] = rec;
+  bootFailSave(book);
+  /* 只有「反复失败且一直没成功过」才值得上报，单次断连只留横幅 */
+  if(rec.fails >= 3 && Date.now() - (rec.reportedAt || 0) > 6 * 3600 * 1000){
+    rec.reportedAt = Date.now();
+    bootFailSave(book);
+    try{
+      if(typeof issuePush === 'function'){
+        issuePush('网络', '云端同步失败（' + (BOOT_ERR_LABEL[key] || key) + '）：连续 ' + rec.fails + ' 次 · ' + String(msg || ''), { code: 'boot-' + key, n: rec.fails });
+      }
+    }catch(e0){}
+  }
   if(state && !state.movie) render();
 }
 function bootOk(key){
+  var book = bootFailBook();
+  if(book[key]){ delete book[key]; bootFailSave(book); }
   if(window.KH_BOOT.errors[key]){ delete window.KH_BOOT.errors[key]; if(state && !state.movie) render(); }
 }
 function bootBannerHtml(){
