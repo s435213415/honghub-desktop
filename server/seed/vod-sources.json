@@ -101,11 +101,6 @@
       "name": "玉兔资源"
     },
     {
-      "api": "https://www.heiliaozyapi.com/api.php/provide/vod/",
-      "addedFrom": "probe-1219",
-      "name": "黑料资源"
-    },
-    {
       "name": "量子 | 采集",
       "api": "https://lzzyapi.com/api.php/provide/vod/",
       "tvbox": true,
