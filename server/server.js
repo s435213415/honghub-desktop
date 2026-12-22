@@ -2617,7 +2617,11 @@ function handleRequest(req, res) {
     const last = autoRuns.length ? autoRuns[autoRuns.length - 1] : null;
     const lastG = governRuns.length ? governRuns[governRuns.length - 1] : null;
     const lat = (function () { try { return readManifest().release.latest; } catch (e) { return {}; } })() || {};
-    send(res, 200, { ok: true, app: 'HongHub-Desktop', version: appVersion(), buildId: buildId(), diagKey: _funnel ? null : DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })(),
+    /* 1.7.191b：诊断只读令牌公网也下发。之前 _funnel 时写死 null，导致设备端配的是公网中枢地址时
+       hapDiagKey() 永远取不到 key，/api/diag/text 被当成未授权 → 诊断包回传在公网场景整体断裂。
+       风险边界：该 key 只放行 /api/diag/text 与 /api/diag/upload（见 _diagKeyOk），写入有 IP 限流、
+       40 字节下限、按设备/天数裁剪（pruneDiagPacks），拿不到任何读/运维/发布能力。 */
+    send(res, 200, { ok: true, app: 'HongHub-Desktop', version: appVersion(), buildId: buildId(), diagKey: DIAG_KEY, devMode: DEV_MODE, stored: reports.length, writable, tokenRequired: !!REPORT_TOKEN, fixTokenRequired: !!FIX_TOKEN, accessTokenRequired: !!ACCESS_TOKEN, hubs: hubAddresses(), release: { versionName: lat.versionName, versionCode: lat.versionCode, publishedAt: lat.publishedAt }, features: featureStamp().hash, manifest: readManifest().sources ? readManifest().sources.v : null, auto: { enabled: AUTO_RUN_ENABLED, mode: AUTO_GOVERN ? 'govern' : 'update', nextRunAt: nextRunAt, lastRunOk: last ? last.ok : null, lastRunAt: last ? last.startedAt : null }, govern: { enabled: AUTO_GOVERN, lastRunOk: lastG ? lastG.ok : null, lastRunAt: lastG ? lastG.startedAt : null }, diagnostics: (function () { try { const s = healthMonitor.snapshot(); return { healthy: s.healthy, diskFreeMB: s.diskFreeMB, memUsedPct: s.mem.usedPct, alerts: s.alerts.length }; } catch (e) { return null; } })(),
         /* 1.7.158b ARM 自检：x64 包被 ARM64 机器模拟运行时 process.arch 仍是 x64，
            只有系统级 PROCESSOR_ARCHITECTURE 能看出来，这里如实报出来。 */
         arch: (function () { try { return sysinfo.archCheck(); } catch (e) { return null; } })(),
@@ -2924,6 +2928,39 @@ function handleRequest(req, res) {
       lastVodFetch = { at: new Date().toISOString(), ip, ua, count: body.count, v: body.v };
       fs.appendFile(path.join(__dirname, 'data', 'vod-fetch.log'),
         JSON.stringify(lastVodFetch) + '\n', function () {});
+    } catch (e) {}
+    /* 1.7.191b：片单里同航附直播频道表。设备端 applyRemoteData 对 data.channels 是幂等合并，
+       可此前中枢这边攒到 400+ 个台，设备端永远只有随包那 95 个 —— 因为 /vod-config.json 没带 channels。
+       来源优先最近一次直播抓取结果（live.js 落的 live-all-cache.cache），没有就退回 manifest 的 channels。
+       输出只用 {name,group,url}，甚至不带 logo，避免把 200KB 图标表塞进首装请求。 */
+    try {
+      let chs = [];
+      const dfiles = ['live-all-cache.cache', 'live-all-cache.json'];
+      for (let dfi = 0; dfi < dfiles.length && !chs.length; dfi++) {
+        try {
+          const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', dfiles[dfi]), 'utf8'));
+          if (j && Array.isArray(j.channels) && j.channels.length) chs = j.channels;
+        } catch (e) {}
+      }
+      if (!chs.length) {
+        const mf0 = readManifest();
+        const mc = (mf0 && mf0.sources && Array.isArray(mf0.sources.channels)) ? mf0.sources.channels : [];
+        chs = mc.map((c) => {
+          const list = Array.isArray(c.sources) ? c.sources : [];
+          const pick = list.find((x) => x && x.url && x.status !== 'down') || list[0] || {};
+          return { name: c.name, group: c.group, url: pick.url || '' };
+        });
+      }
+      const _seen = new Set(); const _out = [];
+      for (let ci = 0; ci < chs.length && _out.length < 800; ci++) {
+        const c0 = chs[ci] || {};
+        const nm = String(c0.name || '').trim();
+        const uu = String(c0.url || (Array.isArray(c0.urls) ? c0.urls[0] : '') || '').trim();
+        if (!nm || !/^https?:\/\//i.test(uu) || _seen.has(uu)) continue;
+        _seen.add(uu);
+        _out.push({ name: nm, group: String(c0.group || '直播'), url: uu });
+      }
+      if (_out.length) { body.channels = _out; body.channelCount = _out.length; }
     } catch (e) {}
     /* 1.7.142：把封面改写成中枢自己的 /cover 地址，设备端就不必去碰站点的 HTTPS 证书 */
     try {

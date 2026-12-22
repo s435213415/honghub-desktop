@@ -21,6 +21,69 @@
 import fs from '@ohos.file.fs';
 import deviceInfo from '@ohos.deviceInfo';
 
+/* 1.7.192：HEVC（H.265）能力单独探测。
+   之前诊断包里只有「硬解 hardware/system/unknown」，客户报「某些片黑屏」时无法区分
+   是片源编码不支持还是硬解没起来 —— 随便哪种都只能换源。这里补一条独立结论：
+     ① 系统 codec 配置里登记了 hevc/h265 → hardware（真凭据，读取只是个文本 grep）
+     ② 读到 SoC 型号是出厂带 HEVC 硬解的（RK3568/3588 这类）→ likely（可能，不是保证）
+     ③ 都拿不到 → unknown，如实写，不编。
+   仍然不创建解码器实例（SDK 26 没有 createAVCodecByMimeType，且占实例探测不划算）。 */
+export class KhHevc {
+  private static last: string = '';
+  private static from: string = '';
+
+  private static grep(p: string): boolean {
+    try {
+      const t: string = fs.readTextSync(p).slice(0, 400000).toLowerCase();
+      return t.indexOf('hevc') >= 0 || t.indexOf('h265') >= 0 || t.indexOf('h.265') >= 0 || t.indexOf('x-h265') >= 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static probe(): string {
+    const paths: string[] = [
+      '/vendor/etc/media_codecs.xml',
+      '/vendor/etc/media_codecs_kh.xml',
+      '/vendor/etc/media_codecs_rk.xml',
+      '/vendor/etc/media_codecs_performance.xml',
+      '/vendor/etc/codec_config.xml',
+      '/system/etc/media_codecs.xml',
+      '/etc/media_codecs.xml'
+    ];
+    for (let i = 0; i < paths.length; i++) {
+      if (KhHevc.grep(paths[i])) {
+        KhHevc.last = 'hardware';
+        KhHevc.from = paths[i];
+        return 'hardware';
+      }
+    }
+    try {
+      const c: string = fs.readTextSync('/proc/cpuinfo').toLowerCase();
+      const socs: string[] = ['rk3568', 'rk3566', 'rk3588', 'rk3399', 'hi3751', 'hi3798'];
+      for (let i = 0; i < socs.length; i++) {
+        if (c.indexOf(socs[i]) >= 0) {
+          KhHevc.last = 'likely';
+          KhHevc.from = 'SoC ' + socs[i];
+          return 'likely';
+        }
+      }
+    } catch (e) {}
+    KhHevc.last = 'unknown';
+    KhHevc.from = '';
+    return 'unknown';
+  }
+
+  static summary(): string {
+    if (KhHevc.last === '') {
+      KhHevc.probe();
+    }
+    if (KhHevc.last === 'hardware') return 'HEVC hardware · ' + KhHevc.from;
+    if (KhHevc.last === 'likely') return 'HEVC likely · ' + KhHevc.from;
+    return 'HEVC unknown · codec 配置与 SoC 均未取到';
+  }
+}
+
 export class KhHwDec {
   /* 结论口径：hardware（硬解底座在）/ system（由系统决定）/ unknown（未知） */
   private static verdict: string = '';
@@ -75,6 +138,9 @@ export class KhHwDec {
     KhHwDec.verdict = verdict;
     KhHwDec.reason = reason;
 
+    const hevc: string = KhHevc.probe();
+    const hevcNote: string = KhHevc.summary();
+
     const nodes: Record<string, string> = {
       'rkvdec': rkv,
       'mpp': mpp,
@@ -87,6 +153,8 @@ export class KhHwDec {
     const out: Record<string, Object> = {
       'verdict': verdict,
       'reason': reason,
+      'hevc': hevc,
+      'hevcNote': hevcNote,
       'deviceType': dt,
       'os': osName,
       'sdkApiVersion': String(deviceInfo.sdkApiVersion || 0),
@@ -101,6 +169,6 @@ export class KhHwDec {
     if (KhHwDec.verdict === '') {
       KhHwDec.probe();
     }
-    return '硬解 ' + KhHwDec.verdict + ' · ' + KhHwDec.reason;
+    return '硬解 ' + KhHwDec.verdict + ' · ' + KhHwDec.reason + ' | ' + KhHevc.summary();
   }
 }
