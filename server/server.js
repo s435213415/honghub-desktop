@@ -1064,7 +1064,7 @@ function diagInboxHtml() {
 }
 function stats() {
   const byKind = {}; const devices = {}; const fp = {}; const dayAgo = Date.now() - 86400000;
-  let issues = 0, last24 = 0;
+  let issues = 0, last24 = 0, routine = 0;
   for (const r of reports) {
     devices[r.deviceId] = 1;
     if (r.receivedAt >= dayAgo) last24 += 1;
@@ -1072,6 +1072,13 @@ function stats() {
       /* 1.7.190e：启动同步失败（boot-*）是中枢临时不在线的瞬时态，单次/两次不计入统计。
          设备端已改成连续 3 次才上报，这里对存量记录兜一层，避免面板把「重启一次」看成故障。 */
       if (/^boot-/.test(String(it.code || '')) && (Number(it.n) || 1) < 3) continue;
+      /* 1.7.190g：例行体检汇总（「自动体检：…」「手动体检：…」）只是状态汇报，不是故障。
+         原来它们被算进「问题累计」，实测 99 条里占 76 条，把无音轨/编码不支持/入口不可达全淹了。
+         现在单独计 routine，不计入 issues、不进排行、不进指纹。存量旧上报也一并兜住。 */
+      if (it.kind === '自检' && /^(自动|手动)体检：/.test(String(it.msg || ''))) { routine += (it.n || 1); continue; }
+      /* 「降权线路较多（N 条）」是同一台设备同一时刻的网络质量重复汇报（旧阈值 5，13 条降权属常态，
+         实测同一句话重复 23 次），也不该算 23 个问题。设备端 1.7.190g 已把阈值提到 8 且 6 小时一次。 */
+      if (it.kind === '自检' && /^降权线路较多/.test(String(it.msg || ''))) { routine += (it.n || 1); continue; }
       byKind[it.kind] = (byKind[it.kind] || 0) + (it.n || 1); issues += (it.n || 1);
       const k = [it.kind, it.code || '', it.view || '', it.host || '', it.ver || '', it.plat || '', String(it.msg || '').slice(0, 60)].join('|');
       const e = fp[k] || (fp[k] = { key: k, kind: it.kind, code: it.code || '', host: it.host || '',
@@ -1096,7 +1103,7 @@ function stats() {
     .map((x) => ({ level: x.deviceCount >= 60 ? 'critical' : 'warn', code: 'report-' + x.kind,
       detail: x.msg + ' · 设备 ' + x.deviceCount + ' / 次数 ' + x.n + (x.host ? ' · ' + x.host : ''),
       firstSeen: x.firstSeen, lastSeen: x.lastSeen }));
-  return { reports: reports.length, devices: Object.keys(devices).length, issues, last24, top,
+  return { reports: reports.length, devices: Object.keys(devices).length, issues, last24, routine, top,
     fingerprints, alerts, closure: readClosure(), writable };
 }
 function hostOf(u) { try { return new URL(u).hostname; } catch (e) { return ''; } }
@@ -1889,6 +1896,8 @@ function extractProblems() {
     /* 1.7.190e：启动同步失败（boot-*）是「中枢临时不在线」的瞬时态，单次/两次不记账。
        设备端已改成连续 3 次才报；这里再兜一层，历史上报里 n<3 的同类记录不再计入问题。 */
     if (/^boot-/.test(String(i.code || '')) && (Number(i.n) || 1) < 3) return;
+    /* 1.7.190g：例行体检汇总不是故障，不生成「处理 N 条用户上报」的建议位 */
+    if (i.kind === '自检' && /^(自动|手动)体检：|^降权线路较多/.test(msg)) return;
     const ts = Number(i.ts || r.receivedAt || 0);
     if (ts && (now - ts) > recentMs) return;
     reportProblems.push({ scope: 'report', device: r.device || i.view || '?', kind: i.kind || '?', msg: msg, sev: i.sev, n: i.n || 1 });
@@ -2161,7 +2170,7 @@ const BOARD = [
   'function tm(t){try{return new Date(t).toLocaleString("zh-CN",{hour12:false})}catch(e){return "-"}}',
   /* 1.7.170 自检合并：每台设备每次启动都报一条「自动体检」，原来在「问题类别 Top」里显示成 358 次，
      把真问题淹了。这里把自检单独折一行灰字，不计入问题排行。 */
-  'function topHtml(s){var arr=(s&&s.top||[]).filter(function(x){return x.kind!=="自检";});var self=(s&&s.top||[]).filter(function(x){return x.kind==="自检";});var h=arr.map(function(x){return "<div class=item><div class=t>"+esc(zhKind(x.kind))+" · "+x.n+" 次</div></div>";}).join("");if(self.length){var n=0;self.forEach(function(x){n+=Number(x.n)||0});h+="<div class=item style=opacity:.55><div class=t>例行自检 · "+n+" 次（每台设备每次启动一条，不计入问题）</div></div>";}return h||"<div class=empty>暂无数据</div>";}',
+  'function topHtml(s){var arr=(s&&s.top||[]).filter(function(x){return x.kind!=="自检";});var self=(s&&s.top||[]).filter(function(x){return x.kind==="自检";});var h=arr.map(function(x){return "<div class=item><div class=t>"+esc(zhKind(x.kind))+" · "+x.n+" 次</div></div>";}).join("");if(s&&Number(s.routine)>0){h+="<div class=item style=opacity:.55><div class=t>例行自检 · "+s.routine+" 条（状态汇报，不计入问题）</div></div>";}return h||"<div class=empty>暂无数据</div>";}',
   /* 1.7.170 维护巡检渲染 */
   'function mtLevel(l){return l==="bad"?"❌":(l==="warn"?"⚠️":"✅")}',
   'function mtRender(d){var st=document.getElementById("mtState"),el=document.getElementById("mtList");if(!d||!d.items){if(st)st.textContent=(d&&d.error)||"暂无巡检结果";if(el)el.innerHTML="<div class=empty>还没跑过巡检，点右侧「立即巡检」</div>";return;}var bad=0,warn=0;d.items.forEach(function(i){if(i.level==="bad")bad++;if(i.level==="warn")warn++;});if(st)st.textContent=(bad?("❌ 严重 "+bad+" 项"):"✅ 无严重项")+(warn?(" · ⚠️ 待处理 "+warn+" 项"):"")+" · 巡检于 "+tm(d.checkedAt)+(d.stale?"（已过期，建议重跑）":"");if(el)el.innerHTML=d.items.map(function(i){return "<div class=item"+(i.level==="bad"?" style=margin-right:0;border-color:#B03A2E":"")+"><div class=t>"+mtLevel(i.level)+" "+esc(i.title)+"</div><div class=m>"+esc(i.detail)+(i.fix?(" · 建议："+esc(i.fix)):"")+"</div></div>";}).join("")||"<div class=empty>全部正常 ✅</div>";}',
@@ -2187,7 +2196,7 @@ const BOARD = [
   'function devClearAll(){if(!confirm("清空全部设备？\\n所有设备的上报记录和台账都会被删掉（不可恢复），确定继续？"))return;fetch("/api/devices/purge",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({all:true})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert("清空失败："+(d.error||""));return;}alert("已清空 "+d.cleared+" 台设备");load();}).catch(function(e){alert("清空失败："+e.message)})}',
   'function load(){loadNotes();var sel=document.getElementById("devSel"),dv=sel?sel.value:"";fetch("/api/reports?limit=60"+(dv?("&deviceId="+encodeURIComponent(dv)):""),{cache:"no-store"}).then(r=>r.json()).then(d=>{',
   'var s=d.stats||{},c=document.getElementById("cards");',
-  'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",s.issues||0],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
+  'c.innerHTML=[["上报次数",s.reports||0],["匿名设备",s.devices||0],["问题累计",(s.issues||0)+(s.routine?("（另例行自检 "+s.routine+" 条）"):"")],["近24小时",s.last24||0],["问题闭环率",(s.closure?s.closure.rate+"%":"—")]].map(x=>"<div class=card><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");',
   'document.getElementById("top").innerHTML=topHtml(s);',
   'var dvs=d.devices||[];var _q=((document.getElementById("devQ")||{}).value||"").trim().toLowerCase();if(_q){dvs=dvs.filter(function(x){var hw=x.hw||{};return [x.deviceId,x.version,noteOf(x.deviceId),hw.model,hw.platform,x.device||""].join(" ").toLowerCase().indexOf(_q)>=0;});}if(sel){var keep=dv;sel.innerHTML="<option value=\\"\\">全部设备（"+dvs.length+" 台）</option>"+dvs.map(function(x){var lb=(x.deviceId||"?")+(x.version?(" · v"+zhVer(x.version)):"")+(x.safeMode?" · ⚠安全模式":"");return "<option value=\\""+esc(x.deviceId||"")+"\\""+((x.deviceId||"")===keep?" selected":"")+">"+esc(lb)+"</option>";}).join("");}',
   'var dl=document.getElementById("devList");if(dl)dl.innerHTML=dvs.slice(0,window.__devAll?9999:24).map(function(x){var hw=x.hw||{},cd=x.codec||{};var cdm=Object.keys(cd).map(function(k){return k+":"+(cd[k]||"-")}).join(" / ")||"未上报";return "<div class=item"+(x.safeMode?" style=\\"border-color:#B03A2E\\"":"")+"><div class=t>"+noteTag(x.deviceId)+"<span class=\\"dc\\" data-id=\\""+esc(x.deviceId||"")+"\\" style=\\"cursor:pointer\\" title=\\"点击设置客户名\\">"+esc(x.deviceId||"?")+"</span>"+(x.safeMode?" ⚠ 进过安全模式":"")+((x.aliases&&x.aliases.length)?(" <span style=\\"color:#8A8FA3\\">· 同机多ID ×"+x.aliases.length+"</span>"):"")+offTag(x)+"</div><div class=m>"+esc(zhDev(x))+" · v"+esc(zhVer(x.version||"-"))+" · 上报 "+x.n+" 次</div><div class=m>CPU "+(hw.cores||"?")+" 核 · 内存 "+(hw.memGB?hw.memGB+"GB":"?")+" · "+esc(hw.screen||"?")+(hw.model?(" · 型号 "+esc(zhModel(hw.model))):"")+"</div><div class=m>编解码 "+esc(zhCodec(cd))+" · 最近 "+tm(x.lastAt)+"</div>"+devDelBtn(x.deviceId,x.aliases)+"</div>";}).join("")||"<div class=empty>还没有设备上报</div>";',

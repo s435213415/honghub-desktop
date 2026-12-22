@@ -113,8 +113,56 @@ function normItem(raw) {
   if (tags.length) out.tags = Array.from(new Set(tags)).slice(0, 4);
   const cast = String(raw.cast == null ? '' : raw.cast).trim();
   if (cast) out.cast = cast.slice(0, 60);
+  /* 1.7.190：状态类字段必须原样保留。以前 normItem 只认白名单字段，体检写进去的
+     dead / checkedAt / degraded 在读库时被直接丢掉 —— 下架标记、追更轮转、线路降权全部白写。 */
+  if (raw.dead === true) {
+    out.dead = true;
+    out.deadAt = String(raw.deadAt || '').slice(0, 30);
+    out.deadWhy = String(raw.deadWhy || '').slice(0, 80);
+  }
+  if (raw.disabledWhy) out.disabledWhy = String(raw.disabledWhy).slice(0, 80);
+  if (Number(raw.checkedAt) > 0) out.checkedAt = Number(raw.checkedAt);
+  if (raw.degraded === true) {
+    out.degraded = true;
+    out.degradedAt = String(raw.degradedAt || '').slice(0, 30);
+    out.degradedFrom = String(raw.degradedFrom || '').slice(0, 400);
+    out.degradedTo = String(raw.degradedTo || '').slice(0, 400);
+  }
+  if (raw.restoredAt) out.restoredAt = String(raw.restoredAt).slice(0, 30);
+  if (Number(raw.fragMs) > 0) out.fragMs = Number(raw.fragMs);
+  if (raw.heavy === true) out.heavy = true;
+  if (raw.hostDiff === true) out.hostDiff = true;
   return out;
 }
+
+/* 1.7.190：片库归档自愈。手动/脚本把 vod.jsonl 改成 vod.<yyyyMMdd-HHmmss>.jsonl 后，
+   索引只会读 vod.jsonl，客户侧看到的片库会直接缩水（2026-12-22 实测 21832 部 → 41 部）。
+   这里在模块加载时把同目录下这种归档文件合并回 vod.jsonl（按 id 去重、当前文件覆盖归档），
+   合并后把归档改名成 *.merged.jsonl，避免重复合并。 */
+function mergeArchives(dir, file) {
+  dir = dir || path.dirname(FILE);
+  file = file || FILE;
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  const merged = [];
+  const archs = names.filter((n) => /^vod\.\d{8}-\d{6}\.jsonl$/.test(n));
+  if (!archs.length) return merged;
+  const map = new Map();
+  const readLines = (f) => { try { return fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean); } catch (e) { return []; } };
+  for (const n of archs) for (const l of readLines(path.join(dir, n))) {
+    try { const o = JSON.parse(l); const id = String(o.id || '').trim(); if (id) map.set(id, l); } catch (e) {}
+  }
+  for (const l of readLines(file)) {
+    try { const o = JSON.parse(l); const id = String(o.id || '').trim(); if (id) map.set(id, l); } catch (e) {}
+  }
+  try {
+    fs.writeFileSync(file, [...map.values()].join('\n') + '\n', 'utf8');
+    for (const n of archs) { try { fs.renameSync(path.join(dir, n), path.join(dir, n.replace(/\.jsonl$/, '.merged.jsonl'))); } catch (e) {} merged.push(n); }
+    console.log('[片库自愈] 已合并归档 ' + merged.join(', ') + '，现有 ' + map.size + ' 部');
+  } catch (e) { console.error('[片库自愈] 合并失败：' + e.message); }
+  return merged;
+}
+mergeArchives();
 
 /* 1.7.152：片库不设上限后每次分页都整文件解析会拖慢设备端翻页，按 mtime+size 缓存解析结果 */
 let _readCache = { key: '', items: [] };
@@ -522,7 +570,40 @@ function removeIds(ids) {
   return { ok: true, removed: items.length - keep.length, count: keep.length };
 }
 
-/* 1.7.144：单条完整记录（含分集），供设备点开某部时按需取，避免整包下发分集 */
+/* 1.7.190：批量打标记（死链自动淘汰用）。ids 支持 id / title，patch 直接并到条目上。
+   只合并、不新建：命不中就跳过，绝不因为体检结果反向往库里塞脏数据。 */
+function setFlags(ids, patch) {
+  const set = new Set((Array.isArray(ids) ? ids : [ids]).map((x) => String(x)).filter(Boolean));
+  if (!set.size || !patch || typeof patch !== 'object') return { ok: true, changed: 0 };
+  const items = readAll();
+  let changed = 0;
+  items.forEach((x) => {
+    if (!x) return;
+    if (!set.has(String(x.id)) && !set.has(String(x.title))) return;
+    Object.keys(patch).forEach((k) => { x[k] = patch[k]; });
+    changed++;
+  });
+  if (changed) writeAll(items);
+  return { ok: true, changed };
+}
+
+/* 1.7.190：按 id 精确写字段（线路降权要改 urls 顺序，setFlags 只适合开关类标记）。
+   patch 里的 id 一律忽略，避免一次写错把主键改掉。 */
+function patchItems(ids, patch) {
+  const set = new Set((Array.isArray(ids) ? ids : [ids]).map((x) => String(x)).filter(Boolean));
+  if (!set.size || !patch || typeof patch !== 'object') return { ok: true, changed: 0 };
+  const items = readAll();
+  let changed = 0;
+  items.forEach((x) => {
+    if (!x || !set.has(String(x.id))) return;
+    Object.keys(patch).forEach((k) => { if (k !== 'id') x[k] = patch[k]; });
+    changed++;
+  });
+  if (changed) writeAll(items);
+  return { ok: true, changed };
+}
+
+
 /* 2026-12-16 修复「播放页没有选集」：快照里不下发 id，设备端按 title|urls[0] 现算
    res_<base36>（见 app/kh-core.js 的 hashId），再拿这个 id 请求 /vod-item.json。
    服务端原先只认自己那套 sha1 短 id，接口一律 404「没有这条片子」，分集永远拉不到。
@@ -544,4 +625,4 @@ function itemById(id) {
   return it;
 }
 
-module.exports = { snapshot, query, addMany, removeIds, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE };
+module.exports = { snapshot, query, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };

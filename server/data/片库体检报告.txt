@@ -1,48 +1,42 @@
 鸿汇影 · 片库体检报告
-时间：2026/12/19 17:38:00
-抽检 150 部 · 可播 107 · 死链 43 · 死链率 28.7% · 耗时 36s
-（仅体检，未改动片库）
+时间：2026/12/22 12:00:47
+抽检 400 部 · 可播 364 · 死链 36 · 死链率 9% · 耗时 83s
+（本轮没有新增可下架条目）
 
-1. [动画] 仙逆 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202504/08/67d34d7c7d3b5136eef7f114/g6926f/index.m3u8
-2. [综艺] 京城美食地图 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202511/09/690fa6c2735c28bb2d4fb18a/e5a7c1/index.m3u8
-3. [综艺] 欢乐集结号 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202503/20/67d1be371284bc32e09a8a88/9208a5/index.m3u8
-4. [综艺] 第三调解室 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202508/03/688f781f60f07bbb453f8071/633bgb/index.m3u8
-5. [综艺] 我家那闺女2026 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202608/21/6a87daca13f8cfc0dd21f7de/e0d11e/index.m3u8
-6. [综艺] 你好星期六 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202606/17/6a32835183ea92c0f6c0df2f/fg9800/index.m3u8
-7. [综艺] 打歌2026 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202609/12/6aa4433213f8cfc0dd3af7f2/36fgd9/index.m3u8
-8. [综艺] 拜托了冰箱 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202505/19/68235a4d1bd9b41e0cb1e13d/31c1ac/index.m3u8
-9. [剧集] 女子奇袭队 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/18/6afd8ed81003b025b55765f7/c6g129/index.m3u8
-10. [剧集] 灵珠传：神妙奇珠 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202607/18/6a5b5749cbbb24efb12f8748/01eeee/index.m3u8
-11. [剧集] 此刻的生活 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/03/6b1177c1f9f6ff25c6fa7053/c12692/index.m3u8
-12. [综艺] 听，谁在唱歌2 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/21/6ad8537683ea92c0f64e7d79/c974e1/index.m3u8
-13. [动画] 借命灯 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/25/6add6f7c83ea92c0f6534dae/b2ge05/index.m3u8
-14. [综艺] 当家爸爸的聚会2 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/18/6ad460f213f8cfc0dd640ec4/8add0c/index.m3u8
-15. [剧集] 境遇双生 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/17/6afc3f461163f3d4ef03bb88/e22ab0/index.m3u8
-16. [综艺] 喜人奇妙夜3 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/13/6b1eb0b568e1f82cc63192ed/7e3c54/index.m3u8
-17. [剧集] 云初令 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/09/6b194696f9f6ff25c6065ccd/f0c3b0/index.m3u8
-18. [剧集] 古乐风华录 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/29/6b0c29c11003b025b565e0ee/70ca86/index.m3u8
-19. [动画] 乱马1/2第三季 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/04/6ac1f053bbd92ac0f55f1185/bc6a0c/index.m3u8
-20. [动画] 大叔喜欢可爱小玩意2026 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/05/6ac27bac13f8cfc0dd51fdbd/0g9805/index.m3u8
-21. [综艺] 朋友别见外 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202609/27/6ab8c61fb42238c0dec0c9e9/a57ga1/index.m3u8
-22. [剧集] 好男孩 · 伪 m3u8（分片是图片） · https://b2.bdzybf22.com/videos/202508/01/685b913f9acdff069fbd419b/d90daa/index.m3u8
-23. [综艺] 快乐老家2 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/22/6b028e13f0c2f02ccd5485d6/7e61bf/index.m3u8
-24. [剧集] 胜意昭华 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/10/6b1a42501003b025b575351c/g726e6/index.m3u8
-25. [剧集] 岁岁沉香 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/22/6b02e247f9f6ff25c6ea6a8d/f30cd7/index.m3u8
-26. [综艺] 先出发再说 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/30/6b0d04eb6a19a72cf359e122/6b3efa/index.m3u8
-27. [综艺] 普法剧场 · 子清单不可用：fetch failed · https://vip.ffzy-play9.com/20260721/45130_20ded8fd/index.m3u8
-28. [综艺] Running Man · 子清单不可用：首分片取不到：fetch failed · https://vip.ffzy-play9.com/20260822/48701_971b4cd5/index.m3u8
-29. [剧集] 火场追凶 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/11/6b1b8d9009c384259004d40b/fe6594/index.m3u8
-30. [综艺] 宇宙闪烁请注意第二季 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/13/6b1daade68e1f82cc62fd6e8/4f1d4g/index.m3u8
-31. [综艺] 好好生活2026 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/28/6b0a74cb68e1f82cc61a75bb/g44459/index.m3u8
-32. [剧集] 骤雨2026 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202610/26/6adec75180d729d4e815c313/0ab43g/index.m3u8
-33. [综艺] 此生要去的100个地方 第二季 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/23/6b03de09f0c2f02ccd569fb1/7e2623/index.m3u8
-34. [综艺] 认识的哥哥 · 子清单不可用：The operation was aborted due to timeout · https://vod.feifei-kan.com/20221115/3386_fdc011cd/index.m3u8
-35. [剧集] 兄妹 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202611/15/6af94a8181cb94d4da8ee588/96637d/index.m3u8
-36. [综艺] 哈哈哈哈哈特别篇 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/06/6b151335f0c2f02ccd68ef93/945agc/index.m3u8
-37. [剧集] 斯特莱克探案集：流动的墓碑 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/06/6b157fcef9f6ff25c6015da8/7da3b6/index.m3u8
-38. [综艺] 金牌调解2024 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play2.com/20240623/61017_520a83b8/index.m3u8
-39. [动画] 僵尸搜寻中 · 全部 3 路都不可用（伪 m3u8（分片是图片）） · https://b3.bdzybf22.com/videos/202610/08/6ac66eb4b42238c0decd3916/f4ab2a/index.m3u8
-40. [综艺] 台湾第一等 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.feifei-kan.com/20221107/2402_ff0d05e1/index.m3u8
-41. [剧集] 我拿什么奉献给你 · 伪 m3u8（分片是图片） · https://b3.bdzybf22.com/videos/202612/02/6b0fbe48f9f6ff25c6f79f52/ae77df/index.m3u8
-42. [综艺] 天才冲冲冲 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.feifei-kan.com/20221106/2342_90fdac44/index.m3u8
-43. [综艺] 饥饿游戏 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.feifei-kan.com/20221107/2398_7403fd7c/index.m3u8
+
+1. [动画] 喜羊羊与灰太狼之开心闯龙年 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/581_4c64b09a/index.m3u8?sign=5049f228c0f737d9b4ac7bc0905c192b
+2. [动画] 赛尔号大电影2之雷伊与迈尔斯 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/539_990755c9/index.m3u8?sign=df7af31b4ac054511b32a8306c20c73b
+3. [动画] 喜羊羊与灰太狼之兔年顶呱呱 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221021/583_e12e7ae4/index.m3u8?sign=f1977c55b19917f7efbc6bbf1602b30c
+4. [动画] 罗林之心 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221103/3805_4cbd8767/index.m3u8?sign=cc9931b12dd4501c1ecc0981fd3cc7b5
+5. [动画] 熊猫侠 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221103/3776_5761aace/index.m3u8?sign=6735f17a846c15fb5b858028b8fdf76f
+6. [动画] 小乌龟福兰克林 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3733_47a2a69c/index.m3u8?sign=91a4e87972c4b2d3743ddb680d1f0984
+7. [动画] 惊恐小镇 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3658_d6f1f433/index.m3u8?sign=5847faa9b5c5567c14d6f72c9ce45f4e
+8. [动画] 巧舌如父 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3621_c3170b12/index.m3u8?sign=950d71c39e7e24717c0ad4ec569463d4
+9. [动画] 沧海桑田 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221102/3606_9b199510/index.m3u8?sign=d7f3fb394377b460638296765b7a4e18
+10. [动画] 章鱼哥 · 子清单不可用：首分片取不到：The operation was aborted due  · https://vip.ffzy-play6.com/20221101/3415_e9b3a31a/index.m3u8?sign=f1e2328c176655cbc4ad29143adfa75a
+11. [动画] 超人：解放 · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1305_122bbed5/index.m3u8?sign=61579639b443d49980818ca558f7c330
+12. [动画] 宝米恰恰 · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1285_6abc9df8/index.m3u8?sign=f2016c098a22076936e5218e1d70e04d
+13. [动画] 斑马总动员 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221023/1283_40fb5dd4/index.m3u8?sign=194db538dcc1fe53dcf515d4f36bf5b0
+14. [动画] 史酷比 · 全部 2 路都不可用（子清单不可用：首分片取不到：The operation was aborted due ） · https://vip.ffzy-play7.com/20221026/152_ace5edd9/index.m3u8?sign=4f1b579cea4d3d1f20b81bb48a5e7f6b
+15. [动画] 长江7号爱地球 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1069_85410687/index.m3u8?sign=3d2f85a96932580181f2b2e2406edcc1
+16. [动画] 亚瑟和他的迷你王国2 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1043_f31bd414/index.m3u8?sign=735d71aa3911aab2f3d67b9439bbc1e8
+17. [动画] 梦幻飞琴 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221026/97_084c1007/index.m3u8?sign=d75f50715cbe73e799078b21f6590393
+18. [动画] 超人大战猎杀团 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/44_76aea27b/index.m3u8?sign=99a0010d2c6fb1a239c89e1c4c8714d6
+19. [动画] 白猩猩历险记 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/24_c566edc5/index.m3u8?sign=8253b63821684d3718665e3c3f4c22b5
+20. [动画] 奥兹国的桃乐西 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/22_0df741d9/index.m3u8?sign=af37f3644beb0120d1c9c50c3a3f2acf
+21. [动画] 亚瑟3：终极对决 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/1042_bbdbec29/index.m3u8?sign=26544698f9d4b63865e33d550dff94f6
+22. [动画] 阿尼娜 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play7.com/20221025/9_791d049a/index.m3u8?sign=c7fb05a04992c81b87d889d28b83cbda
+23. [剧集] 鬼面忍者 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261211/54326_5a534612/index.m3u8?sign=4d46815999c43d25e58f8889f1a7db75
+24. [动画] 拯救小兔 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/926_9b134a56/index.m3u8?sign=fcfa5aa4a6edd86922ef6d8b111cbdde
+25. [动画] 西柏坡2：英雄王二小 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/890_f31d5363/index.m3u8?sign=f5205fa6651a7d52237f13e8e364345b
+26. [动画] 挑战者联盟 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/867_3c69969b/index.m3u8?sign=fbaacb915456aa26d88a86696ef3b930
+27. [动画] 萨米大冒险 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/835_4e2c6d21/index.m3u8?sign=6bd7c3ac77a56c57ac7660a562416314
+28. [剧集] 桂花打工记 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261211/76689_25cfeedc/index.m3u8?sign=1de649ae32ce18f7fc5ca1887ed40054
+29. [动画] 赛尔号大电影之寻找凤凰神兽 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/834_55a08007/index.m3u8?sign=65aecbedfaee3605ec71247da284ca66
+30. [动画] 魔法总动员 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/809_af146edf/index.m3u8?sign=c4b5b3858e1003d4e77666c7d8154a86
+31. [动画] 秘鲁大冒险 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/805_3c5a7449/index.m3u8?sign=ee118929662dd0ff4b991e74da2759e9
+32. [动画] 洛克王国2：圣龙的心愿 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/801_76742941/index.m3u8?sign=c9009cc6050502073ad55172f91d358b
+33. [动画] 李献计历险记 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/792_73611cb1/index.m3u8?sign=60d7d4c299bf08c7080c8bd337b7e8b3
+34. [动画] 老雷斯的故事 · The operation was aborted due to timeout · https://vip.ffzy-play6.com/20221022/791_26bbd401/index.m3u8?sign=017931273d2c794b65a3abc16b0709c0
+35. [剧集] 墨 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261210/76688_64c680b1/index.m3u8?sign=a408b939a0b8451bbe62f70d23f0dcf4
+36. [综艺] 万千星辉贺台庆2026 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261125/76480_7d40f910/index.m3u8?sign=85779e60d8c33e90e4463a4915abb7c0

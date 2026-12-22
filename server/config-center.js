@@ -25,6 +25,10 @@ const DEFAULTS = {
   notice: { enabled: false, id: '', title: '', text: '', link: '', level: 'info', from: '', to: '', onboard: true },
   locks: [],
   defaults: {},
+  /* 1.7.190：默认值分维度。以前只有一张全局 defaults 表，给开鸿写的键会灌进 Windows，
+     把桌面端播放内核也改掉（1.7.189 的声音事故根因）。合并顺序：全局 < 平台 < 设备。 */
+  defaultsByPlatform: {},
+  defaultsByDevice: {},
   flags: {},
   sync: { enabled: true }
 };
@@ -53,6 +57,8 @@ function get() {
     notice: Object.assign({}, DEFAULTS.notice, raw.notice || {}),
     locks: Array.isArray(raw.locks) ? raw.locks.filter((x) => typeof x === 'string' && x).slice(0, 200) : [],
     defaults: (raw.defaults && typeof raw.defaults === 'object' && !Array.isArray(raw.defaults)) ? raw.defaults : {},
+    defaultsByPlatform: (raw.defaultsByPlatform && typeof raw.defaultsByPlatform === 'object' && !Array.isArray(raw.defaultsByPlatform)) ? raw.defaultsByPlatform : {},
+    defaultsByDevice: (raw.defaultsByDevice && typeof raw.defaultsByDevice === 'object' && !Array.isArray(raw.defaultsByDevice)) ? raw.defaultsByDevice : {},
     flags: (raw.flags && typeof raw.flags === 'object' && !Array.isArray(raw.flags)) ? raw.flags : {},
     sync: Object.assign({}, DEFAULTS.sync, raw.sync || {})
   };
@@ -139,14 +145,25 @@ function activeNotice(notice, now) {
 /* ---------------- 客户端只读视图 ---------------- */
 function view(ctx) {
   const cfg = get();
+  const c = ctx || {};
+  const plat = String(c.platform || '').toLowerCase();
+  const dev = String(c.device || '');
+  /* 合并顺序：全局 defaults < 平台 defaults < 单设备 defaults。
+     老客户端不带 platform 时只拿到全局那份，行为和旧版一致。 */
+  const merged = Object.assign({},
+    cfg.defaults || {},
+    (plat && cfg.defaultsByPlatform && cfg.defaultsByPlatform[plat]) ? cfg.defaultsByPlatform[plat] : {},
+    (dev && cfg.defaultsByDevice && cfg.defaultsByDevice[dev]) ? cfg.defaultsByDevice[dev] : {}
+  );
   return {
     ok: true,
     rev: cfg.rev,
     updatedAt: cfg.updatedAt,
     notice: activeNotice(cfg.notice),
     locks: cfg.locks,
-    defaults: cfg.defaults,
-    flags: evalFlags(cfg.flags, ctx || {}),
+    defaults: merged,
+    defaultsScope: { platform: plat || null, device: dev || null },
+    flags: evalFlags(cfg.flags, c),
     flagsRaw: cfg.flags,
     sync: { enabled: cfg.sync.enabled !== false }
   };
@@ -165,6 +182,25 @@ function patch(p) {
   }
   if (p && typeof p.defaults === 'object' && p.defaults && !Array.isArray(p.defaults)) {
     cfg.defaults = p.defaults;
+  }
+  /* 1.7.190：按平台 / 按设备的默认值，整体替换。平台键只认 windows / harmony / linux。 */
+  const ALLOW_PLAT = { windows: 1, harmony: 1, linux: 1, macos: 1, darwin: 1, android: 1 };
+  function cleanScoped(src, allowKeys) {
+    const out = {};
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+    Object.keys(src).slice(0, 200).forEach(function (k) {
+      const key = String(k);
+      if (allowKeys && !allowKeys[key.toLowerCase()]) return;
+      const v = src[k];
+      if (v && typeof v === 'object' && !Array.isArray(v)) out[key] = v;
+    });
+    return out;
+  }
+  if (p && p.defaultsByPlatform !== undefined) {
+    cfg.defaultsByPlatform = cleanScoped(p.defaultsByPlatform, ALLOW_PLAT);
+  }
+  if (p && p.defaultsByDevice !== undefined) {
+    cfg.defaultsByDevice = cleanScoped(p.defaultsByDevice, null);
   }
   if (p && typeof p.flags === 'object' && p.flags && !Array.isArray(p.flags)) {
     const nf = {};

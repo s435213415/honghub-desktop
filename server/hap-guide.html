@@ -57,8 +57,20 @@ a.back:hover{color:var(--fg)}
     </div></div>
   </div>
 
-  <a class="btn" href="/download/HongHubMovie.hap" download>下载 HAP 安装包</a>
-  <div class="meta">HongHubMovie.hap · 约 2.7 MB · 适用于开鸿 / OpenHarmony 设备</div>
+  <a class="btn" id="dlBtn" href="/download/HongHubMovie.hap" download>下载 HAP 安装包</a>
+  <div class="meta" id="dlMeta">HongHubMovie.hap · 约 9.4 MB · 适用于开鸿 / OpenHarmony 设备</div>
+  <script>
+    /* 中枢开了局域网访问口令时，本页链接不带 token 会被 401 挡掉（设备端点了没反应）。
+       这里把当前页地址里的 token 原样带到下载链接上，口令只留在本机局域网内。 */
+    (function () {
+      try {
+        var t = new URLSearchParams(location.search).get('token');
+        if (!t) return;
+        var a = document.getElementById('dlBtn');
+        if (a) a.setAttribute('href', '/download/HongHubMovie.hap?token=' + encodeURIComponent(t));
+      } catch (e) {}
+    })();
+  </script>
 
   <h3>装不上时</h3>
   <ul>

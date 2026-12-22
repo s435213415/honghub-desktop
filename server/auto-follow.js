@@ -136,4 +136,4 @@ async function refreshFollowed(opt) {
   return report;
 }
 
-module.exports = { refreshFollowed, followedTitles, parseNote };
+module.exports = { refreshFollowed, followedTitles, parseNote, siteApis };

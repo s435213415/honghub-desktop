@@ -559,8 +559,23 @@ function runIssueSelfCheck(manual){
     var line = resTxt + ' / 直播 ' + LIVE_CHANNELS.length +
       ' 频道 / 源清单 v' + (m.v || 0) + ' / 平台 ' + BUILTIN_SITES.length +
       ' / ' + lineTxt + ' / 已记录问题 ' + issueTotalCount() + ' 次';
-    issuePush('自检', (manual ? '手动体检：' : '自动体检：') + line);
-    if(st.bad >= 5) issuePush('自检', '降权线路较多（' + st.bad + ' 条），建议检查网络或刷新源清单');
+    /* 1.7.190g：自动体检默认静默。
+       原来每台设备每次启动 + 每 10 分钟都推一条「自动体检：…」，中枢「问题累计」被这类状态汇报灌到 76 条，
+       真问题（无音轨 / 编码不支持 / 入口不可达）全被淹。现在只在这三种情况下上报：
+       ① 手动体检（用户主动点，要留痕）；② 线路全废（good+bad 都是 0）；③ 降权线路达到阈值。
+       平时只刷新本地状态，不产生上报条目。 */
+    var allDown = (st.good + st.bad === 0);
+    if(manual) issuePush('自检', '手动体检：' + line);
+    else if(allDown && st.unknown > 0) issuePush('自检', '自动体检：' + line + '（线路探测全部失败）');
+    /* 降权告警：阈值 5→8，且同一降权条数 6 小时内只报一次，避免同一条反复计入问题 */
+    if(st.bad >= 8){
+      var _badKey = 'kh_bad_alert', _bNow = Date.now(), _bOld = 0;
+      try{ _bOld = Number(getStore(_badKey, 0)) || 0; }catch(e){}
+      if(!_bOld || (_bNow - _bOld) > 6 * 3600 * 1000){
+        try{ setStore(_badKey, _bNow); }catch(e){}
+        issuePush('自检', '降权线路较多（' + st.bad + ' 条），建议检查网络或刷新源清单');
+      }
+    }
     var rel = window.KH_RELEASE && window.KH_RELEASE.latest, dev = window.KH_DEVICE;
     if(rel && dev && Number(dev.apiVersion) > 0 && Number(dev.apiVersion) < Number(rel.minApi)){
       issuePush('兼容', '系统 API' + dev.apiVersion + ' 低于最低要求 API' + rel.minApi);
