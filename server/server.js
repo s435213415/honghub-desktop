@@ -6566,10 +6566,13 @@ function handleRequest(req, res) {
        另外 /download/ 只服务 dist/client 目录，dist 根下的 hap 会 404，
        所以这里挑名字之后要能把文件交付出去才行。 */
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
+    /* 1.7.191：对外体验版标识改由版本名单驱动（1.7.175/176 小范围验证后沿用同一策略；
+       1.7.190/191 为当前体验版，收口正式稳定版时把对应版本从名单里去掉即可）。 */
+    const EXP_VER = /^1\.7\.(17[56]|19[01])$/;
     const payload = {
       version: ver,
-      experience: /^1\.7\.17[56]$/.test(ver),
-      feedbackUntil: /^1\.7\.17[56]$/.test(ver) ? '12 月 24 日' : '',
+      experience: EXP_VER.test(ver),
+      feedbackUntil: EXP_VER.test(ver) ? '12 月 25 日' : '',
       libCount: (function () { try { const s = vodLibrary.snapshot(); return Number(s.total) || 0; } catch (e) { return 0; } })(),
       setup: info(setupName, M.desktopSha256 || ''),
       zip: info(zipName, M.portableSha256 || ''),
