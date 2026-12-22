@@ -184,8 +184,24 @@ function setStatus(name, status) {
   return { ok: true, name: k, status: cur.status };
 }
 
-function snapshot() {
+/* 1.7.190c：让下线站立刻进入「待复检」——把 lastAt 往前挪到冷却点之前。
+   下一轮采集就会把它放出来，配合熔断半开（只放 10 条）试水，不用等到下一个冷却周期。 */
+function markDue(name) {
   const d = read();
+  const keys = name ? [String(name).trim()] : Object.keys(d.sites).filter(function (k) { return d.sites[k] && d.sites[k].status === 'off'; });
+  let n = 0;
+  keys.forEach(function (k) {
+    const cur = d.sites[k];
+    if (!cur || cur.status !== 'off') return;
+    cur.lastAt = new Date(Date.now() - cooldownMsOf(cur) - 60 * 1000).toISOString();
+    n++;
+  });
+  d.updatedAt = new Date().toISOString();
+  write(d);
+  return { ok: true, due: n, names: keys.slice(0, 20) };
+}
+
+function snapshot() {  const d = read();
   const list = Object.keys(d.sites).map(function (k) {
     const r = d.sites[k];
     return {
@@ -201,4 +217,4 @@ function snapshot() {
     total: list.length, off: list.filter(function (x) { return x.status === 'off'; }).length, sites: list };
 }
 
-module.exports = { FILE, record, rank, filterActive, setStatus, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, completenessOf, cooldownMsOf, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS, OFF_COOLDOWN_TIERS_MIN };
+module.exports = { FILE, record, rank, filterActive, setStatus, markDue, snapshot, scoreOf, statusOf, retryAtOf, isDueForRetry, completenessOf, cooldownMsOf, OFF_STREAK, KEEP_RUNS, OFF_COOLDOWN_MS, OFF_COOLDOWN_TIERS_MIN };

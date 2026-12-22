@@ -2529,17 +2529,34 @@ function handleRequest(req, res) {
   const _openSourcePath = /^\/(health|vod-config\.json)$/.test(u.pathname)
     || /^\/api\/(manifest|sources\/probe|sources\/health)$/.test(u.pathname)
     || /^\/api\/pair\/(request|status)$/.test(u.pathname)   // 配对码：设备此时还没有口令
+    /* 1.7.190d：远端配置只读视图也放开（仅 GET）。客户端启动 8 秒后就要拉它（公告 / 默认值 /
+       灰度 / 锁定），口令一开就 401，客户机上等于「远端配置永远拉不到、公告与灰度全失效」。
+       写入仍走 POST + DEV_MODE，设备只能读到为自己求值后的视图，拿不到他人数据。 */
+    || (req.method === 'GET' && /^\/api\/config\/center$/.test(u.pathname))
     || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)   // 1.7.154 设备心跳/OS 上报：纯遥测，允许无口令设备上报（有 IP 限流，DEV 路由不在此列）
+    /* 1.7.190c：设备指令队列的「取任务 / 回报」也放开口令。
+       客户装完不会先去设置里填口令，口令一开这条通道就 401，
+       中枢那边「立即回传 / 生成诊断包 / 检查更新」全部下发不出去，
+       看上去就是「设备在线但指令永远没人接」。入队/list/clear 仍是开发端接口（要 DEV_MODE），
+       设备只能取发给自己的那条并回报，取不到别人的、也看不到队列全貌。 */
+    || /^\/api\/devices\/queue\/(next|ack)$/.test(u.pathname)
     || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
     || /^\/api\/live\/(clbug|all|global)$/.test(u.pathname)   // 1.7.166 直播源清单/全球搜索：只读、无用户数据，开屏就要用，不能卡口令
     || /^\/api\/epg$/.test(u.pathname)   // 1.7.166 节目单：公开只读代理
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
     || /^\/(vod-page\.json|vod-item\.json)$/.test(u.pathname); // 片库分页/单条本就是我公开只读，设备端按需拉取不带口令
+  /* 1.7.190d：HLS 分片代理（/api/hlsp 清单、/api/hseg 分片）放开口令。
+     播放器只有「设置里填过口令」才会带 X-KH-Access-Token（kh-player.js xhrSetup），
+     客户装完不填口令 → 代理一律 401 → hls.js 通路整条死掉，只能退回 ArkWeb 原生 HLS；
+     原生 HLS 的 duration 常是 Infinity，seekBy/seekToPct 直接 return，客户看到的就是
+     「进度条拖不动 / 条不动」。这里放行只读代理（hls-proxy 自带目标校验、内网拦截、头部白名单、
+     单文件 64MB 上限、重定向上限，不会变成任意代理）。 */
+  const _openHlsProxy = /^\/api\/(hlsp|hseg)$/.test(u.pathname);
   /* 只读诊断令牌只放行「写诊断」，别的 /api 一律不认 */
   const _diagKeyIn = String(req.headers['x-kh-diag-key'] || u.searchParams.get('diagKey') || '');
   const _diagKeyOk = !!DIAG_KEY && _diagKeyIn === DIAG_KEY
     && (u.pathname === '/api/diag/text' || u.pathname === '/api/diag/upload');
-  if (ACCESS_TOKEN && !_isLoopback && !_openSourcePath && !_diagKeyOk && (u.pathname.indexOf('/api/') === 0 || u.pathname.indexOf('/download/') === 0)) {
+  if (ACCESS_TOKEN && !_isLoopback && !_openSourcePath && !_openHlsProxy && !_diagKeyOk && (u.pathname.indexOf('/api/') === 0 || u.pathname.indexOf('/download/') === 0)) {
     const t = req.headers['x-kh-access-token'] || u.searchParams.get('token') || '';
     if (t !== ACCESS_TOKEN) { send(res, 401, { ok: false, error: '访问口令错误，请在「中枢设置」里填写口令' }); return; }
   }
@@ -3800,7 +3817,6 @@ function handleRequest(req, res) {
       if (!/^\/api\/vod\/collect\/run/.test(u.pathname)) return;
       let collector;
       try { collector = require('./vod-collect'); } catch (e) { send(res, 500, { ok: false, error: '采集器未安装：' + e.message }); return; }
-      if (collector.status && collector.status().running) { send(res, 409, { ok: false, error: '已有采集任务在运行', status: collector.status() }); return; }
       const args = {
         limit: o.limit != null ? Number(o.limit) || 0 : 0,
         pages: o.pages != null ? Number(o.pages) || 0 : 0,
@@ -3811,8 +3827,14 @@ function handleRequest(req, res) {
         dry: !!o.dry,
         mode: o.mode || ''
       };
-      Promise.resolve(collector.run(args)).catch(function () {});
-      send(res, 202, { ok: true, started: true });
+      /* 1.7.190：不再回 409「已有采集任务在运行」——排进任务队列，手动任务优先级最高（10）。
+         采集器忙时抛错，由队列 5 分钟后自动重试，用户在面板能看到排队位次。 */
+      const busy = !!(collector.status && collector.status().running);
+      const q = require('./task-queue').push('手动采集', async function () {
+        if (collector.status && collector.status().running) throw new Error('采集器正在跑（排队等待中）');
+        return collector.run(args);
+      }, { pri: 10, reason: 'manual collect' });
+      send(res, busy ? 202 : 202, { ok: true, started: !busy, queued: busy, task: q.id || null, position: q.position || 1 });
     });
     return;
   }  if (u.pathname === '/api/vod/collect' && req.method === 'POST') {
@@ -3843,9 +3865,13 @@ function handleRequest(req, res) {
   }
   if (u.pathname === '/api/vod/refresh/run' && req.method === 'POST') {
     const mod = require('./vod-refresh');
-    if (mod.status().running) { send(res, 409, { ok: false, error: '片库增量刷新正在运行' }); return; }
-    Promise.resolve(mod.runOnce('手动触发')).catch(function () {});
-    send(res, 202, { ok: true, started: true });
+    /* 1.7.190：追更也在队列里跑，和手动采集互斥排队，不再互相 409 打回 */
+    const busy = mod.status().running;
+    const q = require('./task-queue').push('追更一轮', async function () {
+      if (mod.status().running) throw new Error('上一轮追更还没结束（排队等待中）');
+      return mod.runOnce('手动触发');
+    }, { pri: 8, reason: 'manual refresh' });
+    send(res, 202, { ok: true, started: !busy, queued: busy, task: q.id || null, position: q.position || 1 });
     return;
   }
 
@@ -3870,6 +3896,117 @@ function handleRequest(req, res) {
       send(res, 202, { ok: true, started: true });
       Promise.resolve(mod.run({ limit: o.limit, concurrency: o.concurrency, timeout: o.timeout, remove: !!o.remove }))
         .catch(function () {});
+    });
+    return;
+  }
+
+  /* 1.7.190：片库观测一屏 + 变更账本 + 站点熔断 + 片源适配层 + 任务队列 */
+  if (u.pathname === '/api/vod/ops' && req.method === 'GET') {
+    try { send(res, 200, require('./vod-ops').snapshot()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/consistency' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, require('./vod-ops').consistency())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/seed-sync' && req.method === 'POST') {
+    try { const r = require('./vod-ops').syncSeed(); send(res, r.ok ? 200 : 500, r); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/journal' && req.method === 'GET') {
+    try {
+      const j = require('./vod-journal');
+      send(res, 200, { ok: true, recent: j.recent(50), snapshots: j.listSnapshots() });
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/journal/snapshot' && req.method === 'POST') {
+    try { const r = require('./vod-journal').snapshot('manual'); send(res, r.ok ? 200 : 500, r); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/journal/rollback' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      let r; try { r = require('./vod-journal').rollback(o); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+      send(res, r.ok ? 200 : 500, r);
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/circuits' && req.method === 'GET') {
+    try { send(res, 200, { ok: true, circuits: require('./vod-circuit').list(), openMs: require('./vod-circuit').OPEN_MS }); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/circuits/reset' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      try { send(res, 200, require('./vod-circuit').close(o.site || '')); }
+      catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/adapters' && req.method === 'GET') {
+    try { send(res, 200, { ok: true, adapters: require('./source-adapters').describe() }); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/adapters/harvest' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      Promise.resolve(require('./source-adapters').harvest(o.kind || 'cms', o))
+        .then(function (r) { send(res, r.ok ? 200 : 400, r); })
+        .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+  if (u.pathname === '/api/tasks' && req.method === 'GET') {
+    try { send(res, 200, require('./task-queue').status()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/tasks/cancel' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      try { send(res, 200, require('./task-queue').cancel(o.id || '')); }
+      catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }
+
+  /* 1.7.190c 片库无人值守维护：定时体检/种子同步/快照清理/下线站复检/告警 */
+  if (u.pathname === '/api/vod/maintenance' && req.method === 'GET') {
+    try { send(res, 200, require('./vod-maintenance').status()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/maintenance/run' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      Promise.resolve(require('./vod-maintenance').runNow(o.kind || 'alert'))
+        .then(function (r) { send(res, r && r.ok === false ? 400 : 200, Object.assign({ ok: !!(r && r.ok !== false) }, r)); })
+        .catch(function (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); });
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/fill-retry' && req.method === 'GET') {
+    try { send(res, 200, Object.assign({ ok: true }, require('./vod-ops').retryStats())); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/fill-retry/clear' && req.method === 'POST') {
+    try { const r = require('./vod-ops').clearFillRetry(); send(res, r.ok ? 200 : 500, r); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/sites/retry' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {}; try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      try { send(res, 200, require('./vod-collect').siteScore.markDue(o.name || '')); }
+      catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
     });
     return;
   }
@@ -5231,7 +5368,7 @@ function handleRequest(req, res) {
   /* ---------- 远端配置中心（#69 / #70 / #71 / #77 / #66）：客户端只读，开发端可写 ---------- */
   if (u.pathname === '/api/config/center' && req.method === 'GET') {
     const q = u.searchParams;
-    send(res, 200, cfgCenter.view({ device: q.get('device') || '', version: q.get('ver') || '' }));
+    send(res, 200, cfgCenter.view({ device: q.get('device') || '', version: q.get('ver') || '', platform: q.get('platform') || '' }));
     return;
   }
   if (u.pathname === '/api/config/center' && req.method === 'POST') {
@@ -6979,6 +7116,10 @@ server.listen(PORT, HOST, () => {
       console.log('[HongHub-Desktop] 片库增量刷新已排期：每 ' + Math.round(st0.intervalMs / 60000) + ' 分钟一批 ' + st0.batch + ' 部，当前游标 ' + st0.cursor + '/' + (st0.total || '?'));
     } else { console.log('[HongHub-Desktop] 片库增量刷新已关闭（KH_VOD_REFRESH_MS=0）'); }
   } catch (e) { console.warn('[HongHub-Desktop] 片库增量刷新启动跳过：' + ((e && e.message) || e)); }
+  /* 1.7.190c 片库无人值守维护：02:00 体检高峰 / 03:10 种子同步 / 03:20 快照清理 / 03:25 日快照 /
+     每 6h 体检 400 条 + 下线站半开复检 / 每 30 分钟告警（KH_VOD_MAINT=0 关闭） */
+  try { require('./vod-maintenance').start(); }
+  catch (e) { console.warn('[片库维护] 排期跳过：' + ((e && e.message) || e)); }
   console.log('[HongHub-Desktop] 自动化运行：' + (AUTO_RUN_ENABLED ? ('已开启（' + (AUTO_RUN_HOUR !== null ? ('每日 ' + AUTO_RUN_HOUR + ':00') : (AUTO_RUN_INTERVAL_MS / 3600000 + ' 小时间隔')) + (AUTO_GOVERN ? ' · 模式=智能自治' : ' · 模式=更新+发布') + '）') : '已关闭'));
   // 自动修 Bug：启动后自动跑一轮，之后按周期自动巡检。全程自动处置 + 自动复检，无需人工复核。
   // KH_BUGFIX_INTERVAL_MS=0 可关闭周期巡检（启动那轮仍会跑）；默认 30 分钟。

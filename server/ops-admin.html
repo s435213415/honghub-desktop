@@ -89,6 +89,24 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
 
 <h2>🤖 自动写补丁 · 生成统计</h2>
 <div id="aiStats"><div class="empty">加载中…</div></div>
+
+<h2>📚 片库（采集 / 追更 / 体检 / 维护）</h2>
+<div class="sub">一屏看规模、死链趋势、站点与熔断、补分集退避表、种子一致性；按钮都是后台任务，点完等 30 秒刷新。</div>
+<div class="bar">
+  <button onclick="loadLib()">⟳ 刷新片库</button>
+  <button onclick="libAct('health')">体检 400 条</button>
+  <button class="pub" onclick="libAct('health-peak')">体检 2000 条</button>
+  <button onclick="libAct('seed')">同步种子</button>
+  <button onclick="libAct('snapshot')">拍快照</button>
+  <button onclick="libAct('sites')">下线站复检</button>
+  <button onclick="libAct('alert')">跑一次告警</button>
+  <button class="dan" onclick="libClearRetry()">清空退避表</button>
+  <span class="note" id="libNote"></span>
+</div>
+<div id="libSummary"><div class="empty">加载中…</div></div>
+<div id="libMaint"></div>
+<div id="libSites"></div>
+<div id="libRetry"></div>
 </div>
 <script>
 var KEY='khAdminToken';
@@ -308,7 +326,73 @@ function loadAiStats(){
     box.innerHTML=head+rows+'</div>';
   }).catch(function(){ el('aiStats').innerHTML='<div class="empty">统计读取失败</div>'; });
 }
-function refreshAll(){ loadNotes().then(function(){ loadDevs(); }); loadAlerts(); loadHp(); loadAiStats(); }
+/* ── 片库：采集 / 追更 / 体检 / 维护（1.7.190c） ───────────────── */
+function chip(label,val,cls){ return '<span class="tag '+(cls||'')+'">'+esc(label)+' '+esc(val)+'</span>'; }
+function loadLib(){
+  api('/api/vod/ops',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    if(!d||!d.ok){ el('libSummary').innerHTML='<div class="empty">片库读取失败：'+esc((d&&d.error)||'')+'</div>'; return; }
+    var L=d.library||{}, F=d.fill||{}, H=d.health||{}, C=d.consistency||{}, R=d.refresh||{}, T=d.tasks||{}, RT=d.retry||{};
+    var SC=d.siteCatalog||{};
+    var h='<div class="row" style="display:block"><div class="t">片库 '+L.total+' 部</div><div style="margin-top:6px">'
+      +chip('启用',L.enabled,'ok')+chip('停用',L.disabled,'w')+chip('死链下架',L.dead,'e')
+      +chip('待补分集',F.candidates||0)+chip('站点截断跳过',F.capped||0)
+      +chip('体检抽样',H.total||0)+chip('死链率',(H.deadRate||0)+'%',(H.deadRate>15?'e':(H.deadRate>8?'w':'ok')))
+      +chip('探活 P95',(H.probeMs&&H.probeMs.p95||0)+'ms')
+      +chip('站点 清单/在册',(SC.catalog||0)+'/'+(SC.known||0))+chip('下线',SC.off||0,(SC.off>=3?'w':''))
+      +chip('熔断',(d.circuits||[]).length,((d.circuits||[]).length?'w':''))
+      +chip('队列',(T.busy?'跑着':'空闲')+'/'+(T.depth||0))
+      +chip('种子漂移',C.drift||0,(Math.abs(C.drift||0)>200?'w':''))
+      +chip('账本',C.journalRows||0)+chip('快照',(d.snapshots||[]).length)
+      +'</div><div class="m" style="margin-top:8px">追更：轮次 '+(R.roundNo||0)+' · 热集合 '+(R.hotTotal||0)+' · 冷集合 '+(R.coldTotal||0)+'（可查 '+(R.coldEligible||0)+'）· 连续失败 '+(R.failStreak||0)+' · 上轮补分集 '+((R.lastEpsFill&&R.lastEpsFill.filled)||0)+' 部'
+      +(R.lastRun?(' · 上次 '+tm(R.lastRun.at)+' '+esc(R.lastRun.error?'失败：'+R.lastRun.error:'正常')):'')+'</div>'
+      +'<div class="m">体检 '+tm(H.at)+' · 死链趋势 '+(H.trend||[]).map(function(x){return (x.deadRate||0)+'%';}).join(' → ')+'</div></div>';
+    el('libSummary').innerHTML=h;
+
+    /* 维护排期与最近执行 */
+    return api('/api/vod/maintenance',{cache:'no-store'}).then(function(r){return r.json();}).then(function(m){
+      if(!m||!m.ok) return;
+      var last=m.last||{};
+      var rows=(m.plan||[]).map(function(p){
+        var x=last[p.kind]||{};
+        return '<div class="m" style="margin-top:3px">'+(x.ok===false?'❌':(x.at?'✅':'·'))+' <b>'+esc(p.when)+'</b> '+esc(p.desc)+(x.at?(' · 上次 '+tm(x.at)+' '+esc(x.detail||'')):'')+'</div>';
+      }).join('');
+      el('libMaint').innerHTML='<div class="row" style="display:block"><div class="t">无人值守维护'+(m.enabled?'':('（已关闭）'))+'</div>'+rows+'</div>';
+    });
+  }).catch(function(e){ el('libSummary').innerHTML='<div class="empty">片库读取失败：'+esc(e.message)+'</div>'; });
+
+  api('/api/vod/ops',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var SC=(d&&d.siteCatalog)||{};
+    var rows=(SC.rows||[]).slice(0,40).map(function(x){
+      return '<tr style="border-top:1px solid #262B3B"><td style="padding:4px 8px"><span class="dot '+(x.status==='off'?'off':'on')+'"></span>'+esc(x.name)+'</td>'
+        +'<td style="padding:4px 8px">'+esc(x.status==='off'?'下线':(x.status==='unknown'?'未跑过':'在跑'))+'</td>'
+        +'<td style="padding:4px 8px">'+(x.score||0)+'</td><td style="padding:4px 8px">'+(x.failStreak||0)+'</td>'
+        +'<td style="padding:4px 8px">'+esc(x.circuit||'closed')+'</td>'
+        +'<td style="padding:4px 8px">'+esc(x.why||'-')+'</td>'
+        +'<td style="padding:4px 8px">'+esc(x.retryAt?tm(x.retryAt):'-')+'</td></tr>';
+    }).join('');
+    el('libSites').innerHTML=rows?('<div class="row" style="display:block"><div class="t">采集站（清单 '+(SC.catalog||0)+' 个 · 下线 '+(SC.off||0)+' · 历史记录 '+(SC.historyOnly||[]).length+' 个）</div>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#9AA6BD;text-align:left"><th style="padding:4px 8px">站</th><th style="padding:4px 8px">状态</th><th style="padding:4px 8px">分</th><th style="padding:4px 8px">连败</th><th style="padding:4px 8px">熔断</th><th style="padding:4px 8px">原因</th><th style="padding:4px 8px">下次复检</th></tr>'+rows+'</table></div>'):'<div class="empty">还没有站点记录</div>';
+    var RT=(d&&d.retry)||{}; var its=RT.items||[];
+    el('libRetry').innerHTML='<div class="row" style="display:block"><div class="t">补分集退避表 '+(RT.total||0)+' 条（到期 '+(RT.due||0)+'）</div>'
+      +(its.length?its.map(function(x){return '<div class="m" style="margin-top:3px">'+esc(x.title)+' · 失败 '+(x.fails||0)+' 次 · '+esc(x.why||'')+' · 下次 '+tm(x.nextAt)+'</div>';}).join(''):'<div class="m">空</div>')+'</div>';
+  }).catch(function(){});
+}
+function libAct(kind){
+  el('libNote').textContent='正在跑 '+kind+'…';
+  api('/api/vod/maintenance/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:kind})})
+    .then(function(r){return r.json();}).then(function(d){
+      el('libNote').textContent=(d&&d.ok===false?'失败：'+esc((d&&d.error)||''):('已执行 '+kind));
+      setTimeout(loadLib,1200);
+    }).catch(function(e){ el('libNote').textContent='失败：'+esc(e.message); });
+}
+function libClearRetry(){
+  if(!confirm('清空补分集退避表？清空后下一轮会重新尝试这些条目。')) return;
+  api('/api/vod/fill-retry/clear',{method:'POST'}).then(function(r){return r.json();}).then(function(d){
+    el('libNote').textContent=(d&&d.ok!==false?('已清空 '+(d.cleared||0)+' 条'):('失败：'+esc((d&&d.error)||'')));
+    setTimeout(loadLib,600);
+  }).catch(function(e){ el('libNote').textContent='失败：'+esc(e.message); });
+}
+function refreshAll(){ loadNotes().then(function(){ loadDevs(); }); loadAlerts(); loadHp(); loadAiStats(); loadLib(); }
 refreshAll();
 setInterval(function(){ if(!document.hidden) refreshAll(); }, 60000);
 </script></body></html>

@@ -312,7 +312,10 @@ function normalizeSrcUrl(u) {
   return m ? m[1] + '/index.m3u8' : t;
 }
 
-async function probeOne(url, timeout) {  try {
+/* deep=true 时多验中段/末段分片（体检用）：挡住「首片能播、中段 404」的假活源。
+   采集入库仍走浅探，避免一轮请求量翻三倍。 */
+async function probeOne(url, timeout, deep) {
+  try {
     const { status, buf, isM3u8, contentType: ctypeIn } = await getHead(url, timeout);
     if (status !== 200 && status !== 206) return { ok: false, why: 'HTTP ' + status };
     if (!buf.length) return { ok: false, why: '空响应' };
@@ -383,6 +386,25 @@ async function probeOne(url, timeout) {  try {
           });
           const fragMs = Date.now() - t0;
           if (sr.status !== 200 && sr.status !== 206) return { ok: false, why: '首分片 HTTP ' + sr.status, fragMs: fragMs };
+          /* 1.7.190：假分片判定。2026-12-22 体检 150 部里有 43 部死链（28.7%），
+             绝大多数是「清单 200、分片其实是图片」（暴风 bdzybf22 这批 b2/b3 域）。
+             以前只看分片 HTTP 状态，图片也是 200，于是死链整批入库、客户点开黑屏。
+             这里按 Content-Type + 首字节再确认一次，图片/网页/JSON 一律判死。 */
+          try {
+            const segType = String(sr.headers.get('content-type') || '').toLowerCase();
+            const ab = await sr.arrayBuffer();
+            const b = new Uint8Array(ab || []);
+            const magicTs = b.length > 0 && b[0] === 0x47;                                  /* TS 同步字节 */
+            const magicFtyp = b.length > 11 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70; /* ftyp */
+            const magicStyp = b.length > 7 && b[4] === 0x73 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70;  /* styp */
+            const magicFlv = b.length > 2 && b[0] === 0x46 && b[1] === 0x4c && b[2] === 0x56;                     /* FLV */
+            const videoMagic = magicTs || magicFtyp || magicStyp || magicFlv;
+            if (/^image\//i.test(segType) && !videoMagic) return { ok: false, why: '伪分片（分片是图片 ' + segType.slice(0, 24) + '）', fragMs: fragMs };
+            if (/text\/html|application\/(json|javascript|xml)/i.test(segType) && !videoMagic) return { ok: false, why: '伪分片（分片返回 ' + segType.slice(0, 24) + '）', fragMs: fragMs };
+            /* 未知类型且首字节既不是 TS/FTYP 也不是 FLV：多半是被拦后返回的占位图，判死 */
+            if (!segType && !videoMagic) return { ok: false, why: '伪分片（无类型且非视频头）', fragMs: fragMs };
+            if (!videoMagic && /^image\//i.test(segType)) return { ok: false, why: '伪分片（分片是图片）', fragMs: fragMs };
+          } catch (e) { /* 读不到分片体时按原逻辑放行，交给播放端兜底 */ }
           /* 1.7.158b：分片域与清单域不同时单独记一笔。vN.ppqrrs → vN.wujintsbf 这一批
              就是靠这个特征整批失效的：清单常年 200，分片域 https 早已不通。 */
           let fragHost = '';
@@ -393,7 +415,30 @@ async function probeOne(url, timeout) {  try {
           if (fragMs > FRAG_SLOW_MS) {
             return { ok: false, why: '首分片过慢 ' + fragMs + 'ms（阈值 ' + FRAG_SLOW_MS + '）', fragMs: fragMs, fragHost: fragHost, hostDiff: hostDiff, listKB: listKB, segs: segCount };
           }
-          return Object.assign({ ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : ''), fragMs: fragMs, fragHost: fragHost, hostDiff: hostDiff }, meta);
+          /* 1.7.190 分片级探活（deep）：首片通不代表整集能看。抽中段 + 末段各取 1KB，
+             状态码/文件头/类型三样都要对。只给体检用（采集入库仍浅探，不翻三倍请求）。 */
+          if (deep && segCount >= 6) {
+            const allSegs = txt.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== '#' && /\.(ts|m4s)/i.test(l); }).map(function (l) { return l.trim(); });
+            const picks = [allSegs[Math.floor(allSegs.length / 2)], allSegs[allSegs.length - 1]].filter(Boolean);
+            for (let si = 0; si < picks.length; si++) {
+              const sUrl = new URL(picks[si], url).href;
+              let dr;
+              try {
+                dr = await fetch(sUrl, { headers: { 'User-Agent': UA, Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(timeout || 8000), redirect: 'follow' });
+              } catch (e) { return { ok: false, why: '中段分片取不到', fragMs: fragMs, listKB: listKB, segs: segCount }; }
+              if (dr.status !== 200 && dr.status !== 206) return { ok: false, why: '中段分片 HTTP ' + dr.status, fragMs: fragMs, listKB: listKB, segs: segCount };
+              let db = new Uint8Array(0);
+              try { db = new Uint8Array(await dr.arrayBuffer()); } catch (e) {}
+              const dct = String(dr.headers.get('content-type') || '').toLowerCase();
+              const dmagic = (db.length > 0 && db[0] === 0x47) || (db.length > 11 && db[4] === 0x66 && db[5] === 0x74 && db[6] === 0x79 && db[7] === 0x70)
+                || (db.length > 7 && db[4] === 0x73 && db[5] === 0x74 && db[6] === 0x79 && db[7] === 0x70)
+                || (db.length > 2 && db[0] === 0x46 && db[1] === 0x4c && db[2] === 0x56);
+              if (!db.length) return { ok: false, why: '中段分片空响应', fragMs: fragMs, listKB: listKB, segs: segCount };
+              if (/^image\/|text\/html|application\/json/i.test(dct) && !dmagic) return { ok: false, why: '中段伪分片（' + dct.slice(0, 20) + '）', fragMs: fragMs, listKB: listKB, segs: segCount };
+              if (!dmagic && !/^video\/|octet-stream/i.test(dct)) return { ok: false, why: '中段分片非视频内容', fragMs: fragMs, listKB: listKB, segs: segCount };
+            }
+          }
+          return Object.assign({ ok: true, why: 'm3u8' + (dur ? ' ' + Math.round(dur) + 's' : '') + (deep ? ' · 分片抽检通过' : ''), fragMs: fragMs, fragHost: fragHost, hostDiff: hostDiff }, meta);
         } catch (e) {
           return Object.assign({ ok: false, why: '首分片取不到：' + String((e && e.message) || e).slice(0, 30) }, meta);
         }
@@ -425,12 +470,13 @@ async function probeOne(url, timeout) {  try {
 /* 一条片可能带 1~3 路源，以前只探第一路 —— 第一路是加密流就整条丢掉，
    于是「库里 51 条、能播 13 条」。改成逐路试：任一路通过体检就把该路提到首位，
    其余线路原样保留当备用，可用片数量直接上一次台阶。 */
-async function probeItem(c, timeout) {
+async function probeItem(c, timeout, opts) {
   const urls = Array.isArray(c.urls) ? c.urls.slice(0, 3) : [];
+  const deep = !!(opts && opts.deep);
   const passed = [];
   let firstWhy = '没有可用线路';
   for (let i = 0; i < urls.length; i++) {
-    const pr = await probeOne(urls[i], timeout);
+    const pr = await probeOne(urls[i], timeout, deep);
     if (pr.ok) passed.push({ i: i, pr: pr, url: pr.resolvedUrl || urls[i] });
     else if (i === 0) firstWhy = pr.why;
   }
@@ -454,7 +500,8 @@ async function probeItem(c, timeout) {
   const winUrl = win.url;
   urls[win.i] = winUrl;
   c.urls = [winUrl].concat(urls.filter(function (u) { return u !== winUrl; }));
-  return { ok: true, why: win.pr.why, url: winUrl, fragMs: win.pr.fragMs, fragHost: win.pr.fragHost, hostDiff: win.pr.hostDiff, listKB: win.pr.listKB, segs: win.pr.segs, heavy: !!win.pr.heavy };
+  /* 1.7.190：主线路挂了、靠备用线路救回来的，标一档降权（不是死链，但用户可能遇到一次换线） */
+  return { ok: true, why: win.pr.why, url: winUrl, lineIdx: win.i, degraded: win.i > 0, fragMs: win.pr.fragMs, fragHost: win.pr.fragHost, hostDiff: win.pr.hostDiff, listKB: win.pr.listKB, segs: win.pr.segs, heavy: !!win.pr.heavy };
 }
 
 /* 1.7.133：从标题/备注里读「更新至第 20 集」「20 集全」这类标称集数，用来判断列表给的分集是不是被截断了 */
@@ -502,19 +549,72 @@ async function fillEpisodes(items, timeout, limit, siteMap) {
     }
   }
   let filled = 0;
+  const failed = [];
   await mapLimit(need, 4, async (c) => {
     try {
       const pe = await fetchDetail(c.api, c.vid, timeout, siteMap && siteMap.get(c.api));
-      if (!pe || !pe.eps || !pe.eps.length) return;
+      if (!pe || !pe.eps || !pe.eps.length) { failed.push({ id: c.id || c.title, why: '详情无分集' }); return; }
       const have = Array.isArray(c.eps) ? c.eps.length : 1;
       if (pe.eps.length > have) {
         c.eps = pe.eps.length > 1 ? pe.eps : undefined;
         if (pe.eps[0] && pe.eps[0].urls && pe.eps[0].urls.length) c.urls = pe.eps[0].urls.slice(0, 3);
         filled++;
+      } else {
+        failed.push({ id: c.id || c.title, why: '集数未变多' });
       }
-    } catch (e) { /* 单条失败静默，不影响整轮采集 */ }
+    } catch (e) {
+      /* 单条失败静默，不影响整轮采集；但要记下来给退避重试用 */
+      failed.push({ id: c.id || c.title, why: String((e && e.message) || e).slice(0, 40) });
+    }
   });
-  return { checked: need.length, filled };
+  return { checked: need.length, filled: filled, failed: failed };
+}
+
+/* 1.7.190c 多站同剧择优：同一部剧在不同采集站的集数差很多（A 站 186 集、B 站 190 集）。
+   本站在详情接口里补不出更多分集时，按片名去其它站搜同一部剧，取集数最多的那份合并进来。
+   只在「同片名」命中时采用，不做模糊匹配，避免把翻拍/同名不同剧混进来。 */
+async function searchSiteEps(site, title, timeout) {
+  const sep = site.api.indexOf('?') >= 0 ? '&' : '?';
+  const tk = vod.titleKey(title);
+  if (!tk) return null;
+  const acts = ['detail', 'videolist'];
+  let best = null;
+  for (const ac of acts) {
+    try {
+      const txt = await getText(site.api + sep + 'ac=' + ac + '&wd=' + encodeURIComponent(title), timeout || 8000, site);
+      let data; try { data = JSON.parse(txt); } catch (e) { continue; }
+      const list = Array.isArray(data.list) ? data.list : (Array.isArray(data.data) ? data.data : (Array.isArray(data.videos) ? data.videos : []));
+      for (const v of list) {
+        if (vod.titleKey(v.vod_name) !== tk) continue;
+        const pe = parseEpisodes(v);
+        if (pe && pe.eps && pe.eps.length && (!best || pe.eps.length > best.eps.length)) {
+          best = { eps: pe.eps, urls: pe.urls, site: site.name || site.api, api: site.api, vid: String(v.vod_id || '') };
+        }
+      }
+      if (best) break;
+    } catch (e) { /* 该站搜不到就换下一个口径/下一个站 */ }
+  }
+  return best;
+}
+
+async function bestEpsAcrossSites(title, have, timeout, maxSites) {
+  let sites = [];
+  try {
+    const src = loadSources();
+    const circuitMod = require('./vod-circuit');
+    sites = (src.sites || []).filter(function (s) { return !circuitMod.isOpen(s.name || s.api); });
+  } catch (e) { sites = []; }
+  if (!sites.length) return null;
+  const cap = Math.max(1, Math.min(20, Number(maxSites) || 8));
+  /* 分集完整率高的站优先搜（虎牙/好看这类常给全量，百度/大众经常只有几集） */
+  try { sites = siteScore.rank(sites); } catch (e) {}
+  const pick = sites.slice(0, cap);
+  let best = null;
+  await mapLimit(pick, 4, async (site) => {
+    const r = await searchSiteEps(site, title, timeout || 8000);
+    if (r && r.eps.length > Number(have || 1) && (!best || r.eps.length > best.eps.length)) best = r;
+  });
+  return best;
 }
 
 async function mapLimit(items, limit, fn) {
@@ -619,13 +719,27 @@ async function run(opt) {
   }
 }
 
+/* 1.7.190：指纹去重。只按片名去重会误杀同名不同剧（《三体》动画/剧版、《射雕》各版本），
+   按「片名 + 年份 + 首位主演」合成指纹，能区分同名不同作品，又不至于像全字段比对那样漏片。 */
+function fpOf(title, subtitle, cast) {
+  const t = vod.titleKey(title);
+  if (!t) return '';
+  const y = (String(subtitle || '').match(/(19|20)\d{2}/) || [''])[0];
+  const a = String(cast || '').split(/[\/,，、\s]+/).filter(Boolean)[0] || '';
+  return t + '|' + y + '|' + a;
+}
+
 async function _runInner(o, live) {
   const src = loadSources(o.sourcesFile);
   if (!src.sites.length) return { ok: false, error: '没有可用的采集站清单', sourcesFile: null, sites: 0, perSite: [], picked: 0 };
   /* 健康度排序 + 下线过滤：连续 3 轮 0 产出的站不再白等超时，好站先跑 */
-  const active = siteScore.rank(siteScore.filterActive(src.sites));
-  live.stage = '拉取站点列表'; live.sitesTotal = active.length; progress('开始采集：站点 ' + active.length + ' 个', { stage: '拉取站点列表', sitesTotal: active.length });
-  const skipped = src.sites.filter(function (s) { return active.indexOf(s) < 0; }).map(function (s) { return s.name || s.api; });
+  const circuitMod = require('./vod-circuit');
+  const ranked = siteScore.rank(siteScore.filterActive(src.sites));
+  const cf = circuitMod.filterSites(ranked);
+  const active = cf.keep;
+  const circuitSkipped = cf.skip;
+  live.stage = '拉取站点列表'; live.sitesTotal = active.length; progress('开始采集：站点 ' + active.length + ' 个' + (circuitSkipped.length ? ('（熔断跳过 ' + circuitSkipped.length + '）') : ''), { stage: '拉取站点列表', sitesTotal: active.length });
+  const skipped = src.sites.filter(function (s) { return ranked.indexOf(s) < 0; }).map(function (s) { return s.name || s.api; }).concat(circuitSkipped);
 
   const report = { ok: true, at: new Date().toISOString(), sourcesFile: src.file, sites: active.length, listed: src.sites.length,
     offSkipped: skipped, perSite: [], picked: 0, probed: 0, alive: 0, imported: null };
@@ -638,6 +752,8 @@ async function _runInner(o, live) {
   const cands = [];
   const seen = new Set();
   const existingTitles = new Set((vod.readAll() || []).map((x) => vod.titleKey(x.title)).filter(Boolean));
+  const existingFps = new Set((vod.readAll() || []).map((x) => fpOf(x.title, x.subtitle, x.cast)).filter(Boolean));
+  const seenFps = new Set();
   const bucket = {};
   /* 1.7.164：一切配额都可以设为 0 = 不设上限。
      总量/每类/每站都不封顶，唯一的边界是「翻页深度」（pages）和「每类深度」（nativePerClass）——
@@ -665,6 +781,14 @@ async function _runInner(o, live) {
     }
     const tk = vod.titleKey(title);
     if (!o.refreshExisting && tk && existingTitles.has(tk)) return false;
+    /* 1.7.190：同名不同剧按指纹放行，同剧不同站按指纹挡掉 */
+    if (!o.refreshExisting) {
+      const fp = fpOf(title, [v.vod_year, v.vod_area, v.vod_remarks].filter(Boolean).join(' · '), v.vod_actor);
+      if (fp) {
+        if (existingFps.has(fp) || seenFps.has(fp)) return false;
+        seenFps.add(fp);
+      }
+    }
     const category = forceCat || catOf(v);
     if (!noQuota && (bucket[category] || 0) >= quota) return false;
     seen.add(title);
@@ -779,7 +903,11 @@ async function _runInner(o, live) {
      take() 用 noQuota 放行，不再被 6 大类配额挡回去。 */
   if (o.nativeCats !== false) {
     const perClass = Number(o.nativePerClass) > 0 ? Number(o.nativePerClass) : Infinity;
-    const nativeMax = Number(o.nativeMax) > 0 ? Number(o.nativeMax) : Infinity;
+    /* 1.7.190b：单轮候选封顶。库本身不设上限，但一轮不能把几万条候选全揽进来——
+       候选越多探活越跑不完，一轮永远收不了尾，面板就一直是「每回都失败、入库 0」。
+       每轮只搬一批，剩下的靠断点（vod-native-cursor.json）下一轮接着搬。 */
+    const nativeMax = Number(o.nativeMax) > 0 ? Number(o.nativeMax)
+      : (Number(o.nativeRoundMax) > 0 ? Number(o.nativeRoundMax) : 1500);
     const stat = { sites: 0, classes: 0, added: 0, byClass: {}, truncated: false, continued: 0 };
     /* 断点续采：每个「站点+原生分类」记录下一页页码，每轮最多推进 60 页/1200 条；
        下一轮从上次停下的页继续往后翻，直到该分类 pagecount 翻完。
@@ -789,6 +917,14 @@ async function _runInner(o, live) {
     try { cursor = JSON.parse(fs.readFileSync(CUR_FILE, 'utf8')) || {}; } catch (e) { cursor = {}; }
     const saveCursor = () => { try { fs.writeFileSync(CUR_FILE, JSON.stringify(cursor)); } catch (e) {} };
     const PAGES_PER_RUN = 60;
+    /* 1.7.190：单轮时间预算。原来一轮要跑「站点×分类×最多60页」上万次请求，
+       面板一直显示「列表采集」，用户看到的就是「采集卡死/追更不动」。
+       这里给本轮一个预算（默认 8 分钟），到点就保存断点退出，下一轮从断点继续。 */
+    const budgetMs = Number(o.nativeBudgetMs) > 0 ? Number(o.nativeBudgetMs) : 8 * 60 * 1000;
+    const deadline = Date.now() + budgetMs;
+    stat.budgetHit = false;
+    live.stage = '原生分类扫库';
+    progress('原生分类扫库开始：站点 ' + active.length + ' 个，本轮预算 ' + Math.round(budgetMs / 60000) + ' 分钟', { stage: '原生分类扫库' });
     await mapLimit(active, Math.max(1, Math.min(8, o.listConcurrency || 6)), async (site) => {
       if (stat.added >= nativeMax) return;
       const list = await classListOf(site.api, site);
@@ -797,6 +933,7 @@ async function _runInner(o, live) {
       const rec = report.perSite.find((x) => x.api === site.api) || { name: site.name, usable: 0 };
       for (const c of list) {
         if (stat.added >= nativeMax) { stat.truncated = true; break; }
+        if (LIVE.cancelReq || Date.now() > deadline) { stat.budgetHit = true; break; }
         const ck = site.api + '|' + c.id;
         if (cursor[ck] && cursor[ck].done) continue;
         const classLimit = perClass;
@@ -805,6 +942,7 @@ async function _runInner(o, live) {
         const endPage = startPage + PAGES_PER_RUN - 1;
         let n = 0, nextPage = startPage, finished = false;
         for (let p = startPage; p <= endPage && n < classLimit; p++) {
+          if (LIVE.cancelReq || Date.now() > deadline) { stat.budgetHit = true; break; }
           let page;
           try { page = await fetchPage(site.api, p, c.id, site); } catch (e) { nextPage = p; break; }
           for (const v of page.list) {
@@ -820,7 +958,9 @@ async function _runInner(o, live) {
         if (n) {
           stat.classes++;
           stat.byClass[c.name] = (stat.byClass[c.name] || 0) + n;
+          progress('分类入库 ' + (site.name || site.api) + ' · ' + c.name + ' +' + n + '（累计 ' + stat.added + '）', { stage: '原生分类扫库' });
         }
+        if (stat.budgetHit) break;
       }
     });
     report.native = stat;
@@ -838,14 +978,89 @@ async function _runInner(o, live) {
     if (isFinite(pickLimit) && pool.length >= pickLimit * 2) break;
   }
 
+  /* 1.7.190b：探活排队。本轮探不完的候选写进 vod-probe-pending.json，下一轮优先探，
+     不丢片、不空转；每轮只探一批，保证这一轮能收尾、能真入库。 */
+  const PEND_FILE = path.join(__dirname, 'data', 'vod-probe-pending.json');
+  try {
+    const pend = JSON.parse(fs.readFileSync(PEND_FILE, 'utf8'));
+    if (Array.isArray(pend) && pend.length) {
+      const seen = new Set(pool.map((x) => x.id));
+      const head = [];
+      pend.forEach((c) => { if (c && c.id && !seen.has(c.id)) { seen.add(c.id); head.push(c); } });
+      if (head.length) { report.pendingIn = head.length; pool.unshift.apply(pool, head); }
+    }
+  } catch (e) { /* 队列不存在或损坏都不影响本轮 */ }
+  const probeMax = Number(o.probeMax) > 0 ? Number(o.probeMax) : 1500;
+  if (pool.length > probeMax) {
+    const rest = pool.slice(probeMax);
+    report.pendingOut = rest.length;
+    pool.length = probeMax;
+    try { fs.writeFileSync(PEND_FILE, JSON.stringify(rest)); } catch (e) { report.pendingOut = 0; }
+  } else {
+    try { fs.unlinkSync(PEND_FILE); } catch (e) {}
+  }
+
+  /* 1.7.190c：熔断半开。冷却到点的站不再一次性放全量，只放 HALF_CAP 条试水：
+     2 条通过就恢复，3 条失败就翻倍冷却。避免「一次抖动关一小时」和「死站每轮白等」两种极端。 */
+  const halfSites = cf.half || [];
+  if (halfSites.length && pool.length) {
+    const cnt = {};
+    let trimmed = 0;
+    for (let i = 0; i < pool.length; i++) {
+      const nm = String(pool[i].from || '-');
+      if (halfSites.indexOf(nm) < 0) continue;
+      cnt[nm] = (cnt[nm] || 0) + 1;
+      if (cnt[nm] > require('./vod-circuit').HALF_CAP) { pool.splice(i, 1); i--; trimmed++; }
+    }
+    if (trimmed) { report.halfTrimmed = trimmed; progress('熔断半开：' + halfSites.join('、') + ' 仅试探 ' + require('./vod-circuit').HALF_CAP + ' 条/站（本轮限流 ' + trimmed + ' 条）', { stage: '探活' }); }
+  }
+
   let final = pool;
   live.stage = '探活'; live.probeTotal = pool.length; live.probeDone = 0; live.alive = 0;
   progress('列表阶段结束：候选 ' + pool.length + ' 条，开始探活（并发 ' + o.concurrency + '）', { stage: '探活', probeTotal: pool.length, probeDone: 0, alive: 0 });
   if (o.probe) {
+    /* 1.7.190：总量并发之外，再加一层「每站并发上限」。原来 20 路一起打，热门站
+       （同一 api 几十条候选）会被瞬间打满，反而整站超时、被误判死链。默认每站 4 路。 */
+    const perSite = Math.max(1, Math.min(10, Number(process.env.KH_PROBE_PER_SITE) || Number(o.probePerSite) || 4));
+    const gate = new Map();
+    function siteSlot(name) {
+      const k = String(name || '-');
+      let g = gate.get(k);
+      if (!g) { g = { n: 0, q: [] }; gate.set(k, g); }
+      return g;
+    }
+    async function withSite(name, fn) {
+      const g = siteSlot(name);
+      if (g.n >= perSite) await new Promise((res) => g.q.push(res));
+      g.n++;
+      try { return await fn(); } finally {
+        g.n--;
+        const next = g.q.shift();
+        if (next) next();
+      }
+    }
     let _pn = 0, _aliveN = 0;
+    /* 1.7.190 轮内熔断：同一站连续失败 8 条且 0 通过 → 开闸 60 分钟，剩余候选直接跳过。
+       避免「一个站被封，几百条候选一条条撞 6 秒超时」把整轮拖死。 */
+    const siteStat = new Map();
     const results = await mapLimit(pool, o.concurrency, async (c) => {
       if (live.cancelReq) return { c, pr: { ok: false, why: '已取消' } };
-      const r = { c, pr: await probeItem(c, o.probeTimeout) };
+      const sname = String(c.from || '-');
+      if (circuitMod.isOpen(sname)) return { c, pr: { ok: false, why: '站点熔断，本轮跳过' } };
+      const r = { c, pr: await withSite(c.from, () => probeItem(c, o.probeTimeout)) };
+      if (halfSites.indexOf(sname) >= 0) {
+        const h = circuitMod.noteProbe(sname, !!(r.pr && r.pr.ok));
+        if (h && h.state === 'closed') { progress('熔断半开恢复：' + sname); report.halfRecovered = (report.halfRecovered || 0) + 1; }
+        if (h && h.state === 'open') { progress('熔断半开复检失败：' + sname + ' 冷却翻倍'); report.halfFailed = (report.halfFailed || 0) + 1; }
+      }
+      const st = siteStat.get(sname) || { alive: 0, dead: 0 };
+      if (r.pr.ok) st.alive++; else st.dead++;
+      siteStat.set(sname, st);
+      if (st.dead >= 8 && st.alive === 0 && !circuitMod.isOpen(sname)) {
+        circuitMod.open(sname, '本轮探活连续失败 ' + st.dead + ' 条', st);
+        report.circuit = report.circuit || []; report.circuit.push({ site: sname, dead: st.dead });
+        progress('站点熔断 ' + sname + '：连续失败 ' + st.dead + ' 条，冷却 ' + Math.round(circuitMod.OPEN_MS / 60000) + ' 分钟');
+      }
       _pn++;
       if (r.pr.ok) _aliveN++;
       live.probeDone = _pn; live.alive = _aliveN;
@@ -958,7 +1173,7 @@ async function _runInner(o, live) {
   return report;
 }
 
-module.exports = { run, status, cancel, probeOne, probeItem, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf };
+module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */
