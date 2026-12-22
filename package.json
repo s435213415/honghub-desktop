@@ -9,6 +9,7 @@
     "build:app": "node scripts/run-python.js build_desktop.py",
     "pack": "node scripts/pack-release.js",
     "pack:release": "node scripts/pack-release.js --bump",
+    "bundle": "node scripts/make-bundle.js",
     "dev:hot": "node scripts/sync-dev-hotdir.js",
     "docs:desktop": "node scripts/desktop-docs.js",
     "docs:index": "node scripts/desktop-handover.js",
