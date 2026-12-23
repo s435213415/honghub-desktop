@@ -37,7 +37,7 @@ function libStats() {
   return out;
 }
 
-/* 分集待补：只数「标称集数 > 现有集数」的，口径与 fillMissingEps 一致 */
+/* 分集待补：口径与 fillMissingEps 一致（1.7.194 起含「剧集/短剧/动画但完全没分集」的） */
 function fillStats() {
   if (Date.now() - cache.at < 60000 && cache.fill) return cache.fill;
   const lib = require('./vod-library');
@@ -47,21 +47,23 @@ function fillStats() {
   try { all = lib.readAll() || []; } catch (e) {}
   let apis = {};
   try { apis = af.siteApis() || {}; } catch (e) {}
-  let candidates = 0; let checked = 0; let capped = 0;
+  let candidates = 0; let checked = 0; let capped = 0; let noEps = 0;
   for (const x of all) {
     if (!x || x.enabled === false) continue;
     checked++;
     const src = af.parseNote(x.note);
     if (!src || !apis[src.site]) continue;
     const have = Array.isArray(x.eps) ? x.eps.length : 1;
-    const dec = col.declaredEps({ subtitle: x.subtitle, remark: x.subtitle, eps: x.eps });
-    const thin = (!Array.isArray(x.eps) || !x.eps.length) && dec >= 2;
+    if ((!Array.isArray(x.eps) || !x.eps.length) && /剧集|短剧|动画|动漫|番/.test(String(x.category || ''))) noEps++;
+    const di = col.declaredInfo({ subtitle: x.subtitle, remark: x.subtitle, eps: x.eps });
+    const dec = di.unit === '期' ? 0 : di.n;
+    const thin = (!Array.isArray(x.eps) || !x.eps.length) && (di.n >= 2 || /剧集|短剧|动画|动漫|番/.test(String(x.category || '')));
     if (!(dec > have || thin)) continue;
     /* 与 fillMissingEps 同口径：站点把 play_url 截在 300 集的不算可补 */
     if (dec >= 250 && have < dec * 0.9) { capped++; continue; }
     candidates++;
   }
-  cache.fill = { candidates: candidates, scanned: checked, capped: capped };
+  cache.fill = { candidates: candidates, scanned: checked, capped: capped, noEpsDrama: noEps };
   return cache.fill;
 }
 

@@ -513,10 +513,18 @@ async function probeItem(c, timeout, opts) {
 }
 
 /* 1.7.133：从标题/备注里读「更新至第 20 集」「20 集全」这类标称集数，用来判断列表给的分集是不是被截断了 */
-function declaredEps(c) {
+/* 1.7.194：把「集数」和「期数」分开返回。
+   综艺的「更新至 2017 期」是累计期号，跟分集数组长度比会造出上千集的假缺口，
+   把真正只缺几集的连载剧挤出每轮 30 条的补集配额。 */
+function declaredInfo(c) {
   const t = String((c.subtitle || '') + ' ' + (c.remark || ''));
-  const m = t.match(/(\d{1,4})\s*(?:集|话|期)/) || t.match(/第\s*(\d{1,4})\s*(?:集|话|期)/);
-  return m ? Math.min(3000, parseInt(m[1], 10) || 0) : 0;
+  const m = t.match(/(\d{1,4})\s*(集|话|期)/) || t.match(/第\s*(\d{1,4})\s*(集|话|期)/);
+  const n = m ? Math.min(3000, parseInt(m[1], 10) || 0) : 0;
+  return { n: n, unit: m ? m[2] : '' };
+}
+
+function declaredEps(c) {
+  return declaredInfo(c).n;
 }
 
 /* 用苹果CMS 详情接口回捞全量分集。各站实现不统一（videodetail / detail / videolist + ids），
@@ -1179,14 +1187,16 @@ async function _runInner(o, live) {
 
   /* 1.7.133：分集补齐 —— 列表接口只给前几集时，回捞详情把整季分集补齐 */
   if (!o.dry && picked.length && o.epsFill !== false) {
-    try { report.epsFill = await fillEpisodes(picked, o.probeTimeout, 80, siteByApi); }
+    /* 1.7.194：入库前补分集的上限从 80 提到 200 —— 一轮入库 800+ 条，原来只补 80 条，
+       剩下的带「1 集」进库，客户点开就是只有一集，全靠追更每小时补 30 条慢慢追。 */
+    try { report.epsFill = await fillEpisodes(picked, o.probeTimeout, 200, siteByApi); }
     catch (e) { report.epsFill = { error: String((e && e.message) || e) }; }
   }
 
   if (!o.dry && picked.length) {
     /* 1.7.190d：入库前先给「只有 1~3 集却标称十几集」的条目换站补一次分集 */
     if (o.epsSwap !== false) {
-      try { report.epsSwap = await swapThinEps(picked, 15, o.probeTimeout); }
+      try { report.epsSwap = await swapThinEps(picked, 30, o.probeTimeout); }
       catch (e) { report.epsSwap = { error: String((e && e.message) || e) }; }
       if (report.epsSwap && report.epsSwap.got) progress('入库前换站补分集：' + report.epsSwap.got + '/' + report.epsSwap.checked + ' 条');
     }
@@ -1232,7 +1242,7 @@ async function _runInner(o, live) {
   return report;
 }
 
-module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites, swapThinEps };
+module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, declaredInfo, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites, swapThinEps };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

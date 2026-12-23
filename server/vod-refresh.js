@@ -24,6 +24,11 @@ const RETRY = path.join(DATA, 'vod-fill-retry.json');
 
 const DEFAULTS = { batch: 1500, hotMax: 2000, intervalMs: 15 * 60 * 1000 };
 const STATION_CAP = 300;
+/* 1.7.194：补分集按「预计可补集数」降序（见 fillMissingEps），每轮默认 60 条（原 30）。
+   片库实测 8940 条剧集/短剧/动画没有分集，30 条/轮要补 5 天，60 条/轮 ≈ 2.5 天。 */
+const FILL_BATCH_DEFAULT = 60;
+const NOCHG_MAX = 3;
+const NOCHG_COOLDOWN = 7 * 24 * 3600 * 1000;
 
 let running = false;
 let lastRun = { at: null, ok: null, picked: null, updated: 0, error: null };
@@ -109,8 +114,14 @@ async function fillMissingEps(limit) {
       const src = af.parseNote(x.note);
       if (!src || !apis[src.site]) continue;
       const have = Array.isArray(x.eps) ? x.eps.length : 1;
-      const dec = col.declaredEps({ subtitle: x.subtitle, remark: x.subtitle, eps: x.eps });
-      const thin = (!Array.isArray(x.eps) || !x.eps.length) && dec >= 2;
+      /* 1.7.194：期号不当集数用。综艺「更新至 2017 期」是累计编号，和分集数组比会造上千集假缺口。 */
+      const di = col.declaredInfo({ subtitle: x.subtitle, remark: x.subtitle, eps: x.eps });
+      const dec = di.unit === '期' ? 0 : di.n;
+      /* 1.7.194：thin 原来只认「有更新至N集标注」的，实测片库 8940 条剧集/短剧/动画完全没有分集
+         （列表阶段只拿到单集链接），这些永远不会进补集队列 —— 客户点开就是「只有一集」。
+         现在按分类也纳入，交给详情回捞去补。 */
+      const isDrama = /剧集|短剧|动画|动漫|番/.test(String(x.category || ''));
+      const thin = (!Array.isArray(x.eps) || !x.eps.length) && (di.n >= 2 || isDrama);
       if (!((dec > have) || thin)) continue;
       /* 站点把 play_url 截在 300 集（实测大量条目标称 300、实际只给 3 集），这类回捞一百次
          也不会变多 —— 直接把「标称接近 300 而实际很少」的排除，别占补分集配额和退避表。 */
@@ -120,12 +131,18 @@ async function fillMissingEps(limit) {
       if (rt && Number(rt.nextAt) > now) { out.skippedRetry++; continue; }
       x.api = apis[src.site];
       x.vid = src.vid;
-      todo.push({ x: x, key: key, ratio: dec ? dec / Math.max(1, have) : 99, dec: dec });
+      /* gain = 这一趟预计能补进多少集。没有标称集数的剧集类给 0.5 的底分，
+         保证它们也能轮到，但不挤掉「标称 120 只有 1 集」这种一次能补上百集的。 */
+      const gain = dec > 0 ? Math.max(0, dec - have) : (have <= 1 ? 0.5 : 0);
+      todo.push({ x: x, key: key, ratio: dec ? dec / Math.max(1, have) : 0.5, dec: dec, gap: Math.max(0, dec - have), gain: gain });
     }
     out.candidates = todo.length;
     if (!todo.length) return out;
-    todo.sort((a, b) => (b.ratio - a.ratio) || (b.dec - a.dec));
-    const batch = todo.slice(0, limit || 30).map((o) => o.x);
+    /* 1.7.194：按「预计可补集数」降序 —— 缺得最多的先补，短剧/漫剧这种标称上百集却只有 1 集的排最前。
+       同分时按比例、再按标称集数。 */
+    todo.sort((a, b) => (b.gain - a.gain) || (b.ratio - a.ratio) || (b.dec - a.dec));
+    out.picked = todo.slice(0, limit || 60).length;
+    const batch = todo.slice(0, limit || 60).map((o) => o.x);
     const keyOf = new Map(batch.map((x) => [String(x.id || x.title), String(x.id || x.title)]));
     const before = new Map(batch.map((x) => [String(x.id), Array.isArray(x.eps) ? x.eps.length : 1]));
     const r = await col.fillEpisodes(batch, 12000, batch.length, null);
@@ -156,7 +173,7 @@ async function fillMissingEps(limit) {
       await Promise.all(swapTry.map(async (x) => {
         try {
           const have = Array.isArray(x.eps) ? x.eps.length : 1;
-          const alt = await col.bestEpsAcrossSites(x.title, have, 8000, 8);
+          const alt = await col.bestEpsAcrossSites(x.title, have, 8000, 12);
           if (alt && alt.eps.length > have) {
             x.eps = alt.eps;
             if (alt.urls && alt.urls.length) x.urls = alt.urls.slice(0, 3);
@@ -181,7 +198,22 @@ async function fillMissingEps(limit) {
        详情回捞成功但集数没变多 —— 这不是我们的错，也不该进 6h/24h 重试表，否则退避表会被它塞满。 */
     (r && Array.isArray(r.failed) ? r.failed : []).forEach((f) => {
       if (swapIds.has(String(f.id))) return;
-      if (String(f.why || '') === '集数未变多') { out.noChange = (out.noChange || 0) + 1; return; }
+      /* 1.7.194：「详情给不出更多」原来只计数不进退避，于是每轮都重新排到前 30 白跑一趟。
+         现在记 nocht 计数，连着 NOCHG_MAX 轮都一样就冷却 7 天（站点分集确实到头了）。 */
+      if (String(f.why || '') === '集数未变多') {
+        out.noChange = (out.noChange || 0) + 1;
+        const nk = keyOf.get(String(f.id)) || String(f.id);
+        const nc = retry[nk] || { fails: 0 };
+        nc.nochg = (Number(nc.nochg) || 0) + 1;
+        nc.at = new Date().toISOString();
+        if (nc.nochg >= NOCHG_MAX) {
+          nc.nextAt = now + NOCHG_COOLDOWN;
+          nc.why = '站点分集已到底（连续 ' + nc.nochg + ' 轮未变多）';
+          out.nochgCool = (out.nochgCool || 0) + 1;
+        }
+        retry[nk] = nc;
+        return;
+      }
       const key = keyOf.get(String(f.id)) || String(f.id);
       if (!key) return;
       const cur = retry[key] || { fails: 0 };
@@ -267,7 +299,7 @@ async function runOnce(reason) {
     const updated = Array.isArray(rep.updated) ? rep.updated.length : 0;
     touchChecked(picked, Date.now());
     const roundNo = (Number(st.roundNo) || 0) + 1;
-    const epsFill = await fillMissingEps(Number(process.env.KH_VOD_FILL_BATCH) || 30);
+    const epsFill = await fillMissingEps(Number(process.env.KH_VOD_FILL_BATCH) || FILL_BATCH_DEFAULT);
     const discover = await discoverNew(roundNo);
     const state = {
       roundNo: roundNo, mode: 'hot-cold',
