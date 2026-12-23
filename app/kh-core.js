@@ -2038,6 +2038,15 @@ function render(){
             '<button class="siteopen" data-act="vodupd-open" data-id="' + esc(u.id) + '">▶ 去看</button></div>';
         }).join('') + '</div>';
     }
+    /* 1.7.198 最新上线：中枢片库带 addedAt，按入库时间倒序取 10 部。
+       以前客户想知道「有没有新片」只能自己翻分类，采集再快也看不见。 */
+    var _newest = allMovies().filter(function(m){ return !!m.addedAt; })
+      .sort(function(a, b){ return String(b.addedAt).localeCompare(String(a.addedAt)); })
+      .slice(0, 10);
+    if(_newest.length >= 3){
+      html += '<div class="section-head"><h2>最新上线</h2><span>中枢片库最近入库 ' + _newest.length + ' 部 · 按采集时间排</span></div>' +
+        cardsHtml(_newest, false);
+    }
     html += '<div class="section-head"><h2>内容直达</h2><span>点播 · 直播 · 平台，一键切换</span></div>';     html += '<div class="chips"><button class="chip" data-act="view" data-view="category">🎬 点播片单</button><button class="chip" data-act="view" data-view="live">📺 电视直播</button><button class="chip" data-act="view" data-view="sites">🌐 平台入口</button><button class="chip" data-act="view" data-view="resources">📦 全部资源</button></div>';
     /* 红果短剧「打开即看」：应用内 WebView 直达官方网页版，无需外部浏览器 */
     var _q = khQuick();
@@ -2270,7 +2279,12 @@ function render(){
                 ? '<div class="empty"><span class="ico">📡</span>本机当前离线：只能搜到内置片单<br>恢复网络后可同步更多资源再搜</div>'
                 : (_sRemote && KH_SRCH.loading && !_sReady
                   ? '<div class="section-head" style="margin-top:4px"><h2>正在搜索全部片库…</h2><span>本地缓存先显示，远端结果回来自动刷新</span></div>' + khSkeletonCards(4)
-                  : '<div class="empty"><span class="ico">🔎</span>没有找到「' + esc(state.keyword) + '」相关的影片<br>' + (state.searchCat ? '该分类下暂无结果，可切换上方分类看看<br>' : '') + '换个片名、演员或标签试试</div>')))
+                  : '<div class="empty"><span class="ico">🔎</span>没有找到「' + esc(state.keyword) + '」相关的影片<br>' + (state.searchCat ? '该分类下暂无结果，可切换上方分类看看<br>' : '') + '换个片名、演员或标签试试' +
+                    '<div class="chips" style="justify-content:center;margin-top:12px">' +
+                    '<button class="chip" data-act="search-allcat" title="清掉分类限制，在整个片库里再搜一次">🔁 全库再搜一次</button>' +
+                    '<button class="chip" data-act="view" data-view="category">🎬 按分类浏览片单</button>' +
+                    '<button class="chip" data-act="view" data-view="sites">🌐 去平台入口找</button>' +
+                    '</div></div>')))
                 : '<div class="empty"><span class="ico">🔎</span>输入片名、演员或标签即可搜索<br>也支持拼音首字母，如「qyn」搜庆余年</div>');
     if(kw && liveHits.length){
       html += '<div class="sitebox" style="margin-top:14px"><h3>直播频道命中 ' + liveHits.length + ' 个</h3><div class="sitelist">' +

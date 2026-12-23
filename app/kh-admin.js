@@ -869,7 +869,16 @@ function resAction(act, node){
     }).catch(function(e){ toast('画中画失败：' + String(e && e.message || e)); });
   }
   else if(act === 'b8-audit'){
-    var ad = khConfigAudit();
+    /* 1.7.198：体检结果必须「一定有分数」。以前 khConfigAudit 抛错（localStorage 被禁 / KHPREF 未就绪）
+       会静默不动 DOM，客户点了像没反应，页面冒烟也因此判失败。现在异常也落成 0 分并写明原因。 */
+    var ad = null;
+    try{ ad = khConfigAudit(); }
+    catch(eA0){
+      ad = { score: 0, ok: false, items: [{ level: 'err', text: '体检脚本异常：' + String((eA0 && eA0.message) || eA0) }] };
+    }
+    if(!ad || typeof ad.score !== 'number'){
+      ad = { score: 0, ok: false, items: [{ level: 'err', text: '体检没有返回分数（设置读取被拦截或本地存储不可用）' }] };
+    }
     var box = document.getElementById('b8AuditOut');
     var htm = '<b>体检 ' + ad.score + ' 分</b> · ' + (ad.ok ? '没有发现问题' : (ad.items.length + ' 项待处理'));
     if(ad.items.length){

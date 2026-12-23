@@ -346,6 +346,15 @@ function openPlayer(m, startIndex){
   updateFavBtn();
   renderSrcBar();
   renderPlayerAside(m);
+  /* 1.7.197：进播放页就先预热当前集（若还没缓存），起播那一刻少等一截；
+     同时把后面两集排进预热队列，连续追剧不用每集都等。 */
+  if(!isLive){
+    try{
+      var _curSrc = (state.movie && state.movie.sources && state.movie.sources[0]) ? state.movie.sources[0].url : '';
+      if(khIsWebPageSrc(_curSrc)) khWebResWarmPush(_curSrc);
+      khWebResWarmAround(state.movie, Number(state.epIndex) || 0);
+    }catch(eWarm){}
+  }
   // 允许指定起始片源：备用线路自检直接指定源序号，不产生换源竞态
   loadSource(startIndex === undefined ? 0 : startIndex);
   /* 1.7.158o：起播后比对音频解码字节，主动抓「画面在动、没声音」的源。
@@ -404,6 +413,16 @@ function khEpsBlockHtml(m){
      这类条目点播放只会打开原站网页，客户容易以为「坏了」，所以先把话说清楚。
      注意它可能同时带着 packed 标记，这里要排在 packed 前面。 */
   if(m && m.noSrc === true){
+    /* 1.7.197：金牌/茶杯狐已支持「播放时现取直链」，这两站不要再吓客户说没有播放地址 */
+    var _webOk = (m.srcSite === 'xfxfxs' || m.srcSite === 'sizhengxt');
+    if(_webOk){
+      return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+        '<div style="font-weight:700;margin-bottom:4px">🔗 播放时自动解析线路</div>' +
+        '<div style="opacity:.8;font-size:12px;line-height:1.6">' +
+        (_dec > 0 ? ('站点标称 ' + _dec + ' 集。') : '') +
+        '这个站点没有开放采集接口，片源地址要现取：点播放后先解析 1–3 秒再起播，之后会记住这条线路。<br>' +
+        '解析不出来就点「换源」，会自动换别的站。</div></div>';
+    }
     return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
       '<div style="font-weight:700;margin-bottom:4px">🔁 本条目只登记片库</div>' +
       '<div style="opacity:.8;font-size:12px;line-height:1.6">' +
@@ -484,6 +503,8 @@ function khSelectEp(i){
   try{ els.title.textContent = m.title + khEpSuffix(m) + '　·　' + m.year; }catch(e1){}
   renderSrcBar();
   renderPlayerAside(m);
+  /* 1.7.197：选集时顺手预热后面几集，连续追剧不用每集都等解析 */
+  khWebResWarmAround(m, i);
   loadSource(0);
   toast('已切到 ' + (ep.name || ('第' + (i+1) + '集')));
 }
@@ -642,6 +663,56 @@ function loadSource(index, keepPos){
   try{ state.curUrl = s ? s.url : ''; }catch(eCur){}
   renderSrcBar();
   setSrcLabel('正在加载 · ' + s.label);
+  /* 1.7.197 网页源：条目只有播放页地址，先让中枢现取直链再进正常播放分支。
+     解析出来的第一路写回本条，其余追加成备路（换源时不用再解析一次）。 */
+  if(s && s.url && !s.__webResolved && khIsWebPageSrc(s.url)){
+    destroyHls();
+    state.hlsToken = (state.hlsToken || 0) + 1;
+    try{ els.video.removeAttribute('src'); els.video.load(); }catch(eWV){}
+    setDiag('state', 'loading');
+    setSrcLabel('正在解析线路 · ' + s.label);
+    khShowBuffering('正在解析线路 · ' + s.label);
+    khResolveWebSrc(s.url, function(ok, urls, err){
+      try{
+        if(!state.movie || state.srcIndex !== index) return;   /* 已经切走，别抢回来 */
+        /* 第一次失败先强刷重试一次（服务端有 60 秒失败缓存，瞬时抖动不该直接判死） */
+        if(!ok && !s.__webRetried){
+          s.__webRetried = 1;
+          khResolveWebSrc(s.url, function(ok2, urls2, err2){
+            applyWebResolve(s, index, keepPos, ok2, urls2, err2);
+          }, true);
+          return;
+        }
+        applyWebResolve(s, index, keepPos, ok, urls, err);
+      }catch(e2){}
+    });
+    return;
+  }
+  /* 解析结果落地：成功就写回本条 + 追加备路再起播；失败就换下一路（并记一次解析失败） */
+  function applyWebResolve(s2, index2, keepPos2, ok, urls, err){
+    try{
+      if(!state.movie) return;
+      if(!ok || !urls || !urls.length){
+        try{ if(window.__khIssue) window.__khIssue('播放', '页面源解析失败：' + err, { code:'WEB-RESOLVE', url: s2.url }); }catch(eI){}
+        try{
+          var wf = plainObject('kh_webfail');
+          wf[s2.url] = (Number(wf[s2.url]) || 0) + 1;
+          setStore('kh_webfail', wf);
+        }catch(eWF){}
+        toast('这条线路没取到直链：' + (err || '未知原因') + '，换下一路');
+        nextSource();
+        return;
+      }
+      s2.__webResolved = 1;
+      s2.url = urls[0];
+      var ms = (state.movie && state.movie.sources) || [];
+      for(var ui = 1; ui < urls.length; ui++){
+        ms.push({ label: (s2.label || '在线') + ' 解析备 ' + ui, url: urls[ui], __webResolved: 1 });
+      }
+      khWebResWarmAround(state.movie, Number(state.epIndex) || 0);
+      loadSource(index2, keepPos2);
+    }catch(e3){}
+  }
   /* 1.7.158b：每换到一路新片源，允许看门狗「证据充分时」自动换一次。
      之前只提示不换源，是为了避免慢源被误杀反复重开；但遇上分片站整段淘汰
      （清单 200、分片域 https 15 秒零字节）时，只提示等于让用户一直盯着转圈。 */
@@ -737,6 +808,97 @@ function khNormalizeSrcUrl(u){
 function setSrcLabel(t){
   var el = document.getElementById('srcLabel');
   if(el) el.textContent = t;
+}
+/* ---------------- 1.7.197 网页源实时解析 ----------------
+   金牌影院 / 茶杯狐这类页面站没有采集接口，播放页里才给真 m3u8，而且直链会轮换域名。
+   片库里只存「播放页 URL」，播放前问中枢现取直链：服务端抓页 + 逐路探活 + 10 分钟缓存，
+   一次 1–3 秒。客户端不直连原站（跨域 + 防盗链都过不去）。 */
+function khIsWebPageSrc(u){
+  if(!u || typeof u !== 'string') return false;
+  if(!/^https?:\/\//i.test(u)) return false;
+  return !/\.(m3u8|mp4|m4v|webm|ts|flv|mkv|mov|mp3|m4a)(\?|#|$)/i.test(u);
+}
+/* 1.7.197 解析结果本地缓存：同一集重看/冷启动不用再吃一遍 1–3 秒解析。
+   服务端也有 10 分钟缓存，但客户端存 1 小时能覆盖「关掉再开继续看」的常见场景。 */
+function khWebResKey(u){
+  var h = 5381;
+  for(var i = 0; i < u.length; i++) h = ((h * 33) ^ u.charCodeAt(i)) >>> 0;
+  return 'kh_webres_' + h.toString(36) + '_' + u.length;
+}
+function khWebResGet(u){
+  try{
+    var raw = localStorage.getItem(khWebResKey(u));
+    if(!raw) return null;
+    var o = JSON.parse(raw);
+    if(!o || !o.urls || !o.urls.length) return null;
+    if(Date.now() - (Number(o.at) || 0) > 3600 * 1000){ localStorage.removeItem(khWebResKey(u)); return null; }
+    return o.urls;
+  }catch(e){ return null; }
+}
+function khWebResPut(u, urls){
+  try{
+    if(!urls || !urls.length) return;
+    localStorage.setItem(khWebResKey(u), JSON.stringify({ at: Date.now(), urls: urls.slice(0, 4) }));
+    /* 顺手清掉超过 1 小时的旧键，避免长期累积把 localStorage 塞满 */
+    var kill = [];
+    for(var i = 0; i < localStorage.length; i++){
+      var k = localStorage.key(i);
+      if(!k || k.indexOf('kh_webres_') !== 0) continue;
+      try{ var o2 = JSON.parse(localStorage.getItem(k)); if(Date.now() - (Number(o2 && o2.at) || 0) > 3600 * 1000) kill.push(k); }catch(e){ kill.push(k); }
+    }
+    kill.forEach(function(k){ localStorage.removeItem(k); });
+  }catch(e){}
+}
+function khResolveWebSrc(u, cb, force){
+  if(!force){
+    var hit = khWebResGet(u);
+    if(hit){ try{ cb(true, hit, ''); }catch(e){} return; }
+  }
+  var done = 0;
+  var fin = function(ok, urls, err){ if(done) return; done = 1; if(ok) khWebResPut(u, urls); try{ cb(ok, urls || [], err || ''); }catch(e){} };
+  var timer = setTimeout(function(){ fin(false, [], '解析超时'); }, 12000);
+  try{
+    khFetch('/api/vod/resolve?u=' + encodeURIComponent(u) + (force ? '&f=1' : ''), { cache:'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        clearTimeout(timer);
+        if(d && d.ok && d.urls && d.urls.length) fin(true, d.urls, '');
+        else fin(false, [], (d && d.error) || '没解析出可播线路');
+      })
+      .catch(function(e){ clearTimeout(timer); fin(false, [], String((e && e.message) || e)); });
+  }catch(e){ clearTimeout(timer); fin(false, [], String((e && e.message) || e)); }
+}
+/* 预热：后台把后面几集的直链先解析好（进本地缓存），客户点下一集/选集时秒开。
+   串行 + 只处理播放页，最多 3 集，避免把中枢和原站同时打爆。 */
+var khWebResWarmQ = [];
+var khWebResWarming = false;
+function khWebResWarmPush(url){
+  if(!url || !khIsWebPageSrc(url)) return;
+  if(khWebResGet(url)) return;
+  if(khWebResWarmQ.indexOf(url) >= 0) return;
+  if(khWebResWarmQ.length >= 6) return;
+  khWebResWarmQ.push(url);
+  khWebResWarmRun();
+}
+function khWebResWarmRun(){
+  if(khWebResWarming || !khWebResWarmQ.length) return;
+  khWebResWarming = true;
+  var u = khWebResWarmQ.shift();
+  khResolveWebSrc(u, function(){
+    khWebResWarming = false;
+    setTimeout(khWebResWarmRun, 600);
+  });
+}
+function khWebResWarmAround(m, idx){
+  try{
+    var eps = (m && Array.isArray(m.eps)) ? m.eps : [];
+    if(!eps.length) return;
+    for(var k = 1; k <= 3; k++){
+      var e = eps[idx + k];
+      if(!e || !e.urls || !e.urls[0]) break;
+      khWebResWarmPush(e.urls[0]);
+    }
+  }catch(e){}
 }
 /* 1.7.82 播放层请求头：按片源 URL 的 host 记录 Referer / UA / 其他头。
    默认取同源 Referer（绝大多数防盗链站只要求「来源像是自己站里点的」）。

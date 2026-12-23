@@ -131,6 +131,11 @@ els.main.addEventListener('keydown', function(e){
     if(typeof khSearchMore === 'function' && khSearchMore()){ toast('正在加载更多结果…'); render(); }
   } else if(act === 'search-cat'){
     state.searchCat = node.getAttribute('data-cat') || ''; render();
+  } else if(act === 'search-allcat'){
+    /* 1.7.198：搜索空态的「全库再搜一次」—— 清掉分类限制，关键词不动 */
+    state.searchCat = '';
+    try{ if(typeof khSearchMore === 'function') khSearchMore(); }catch(e0){}
+    render();
   } else if(act === 'search-actor'){
     /* 1.7.196：点主演标签 → 关播放器回到列表，按这位演员搜全库。
        顺手记下刚才在看哪部，搜索页顶部给「回到《xx》」。 */

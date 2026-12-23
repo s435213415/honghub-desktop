@@ -1664,6 +1664,9 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
       : [];
     item.cast = (typeof r.cast === 'string' && r.cast) ? r.cast.slice(0, 60) : '';
   if (typeof r.director === 'string' && r.director) item.director = r.director.slice(0, 60);
+    /* 1.7.198：入库时间（中枢 addedAt），首页「最新上线」按它排序；webplay 用于卡片标「首播解析」 */
+    if (typeof r.addedAt === 'string' && r.addedAt) item.addedAt = r.addedAt.slice(0, 24);
+    if (r.webplay === true) item.webplay = true;
     /* 1.7.141：中枢下发带封面/评分就直接用，卡片不再只能显示渐变占位 */
     if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
     var rr = Number(r.rating);

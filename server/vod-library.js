@@ -327,6 +327,8 @@ function toResource(x) {
   /* 1.7.198：网页型源（茶杯狐这类）要点了才去解析真 m3u8，卡片上标个「首播解析」，
      免得客户以为点开卡住。带 webplay 出去，前端只做提示、不参与选源。 */
   if (x.webplay === true) r.webplay = true;
+  /* 1.7.198：把入库时间带给设备端，首页才能按真实时间排「最新上线」 */
+  if (x.addedAt) r.addedAt = String(x.addedAt);
   return r;
 }
 
@@ -343,6 +345,15 @@ function snapshot() {
   const items = all.filter((x) => x.enabled !== false);
   const cap = MAX > 0 ? MAX : LEGACY_SNAPSHOT_CAP;
   const resources = items.slice(0, cap).map(toResource);
+  /* 1.7.198：最近更新流。客户最常问「有没有新片」，以前得自己翻分类。
+     按 addedAt 倒序取 60 条单独带出去（只多十几 KB），前端首页做成一行「最新上线」。
+     不带 hash，避免为了这 60 条让整包指纹变化。 */
+  let latest = [];
+  try {
+    latest = items.slice()
+      .sort(function (a, b) { return String(b.addedAt || '').localeCompare(String(a.addedAt || '')); })
+      .slice(0, 60).map(toResource);
+  } catch (e) { latest = []; }
   return {
     schema: 1,
     app: 'HongHubMovie',
@@ -353,6 +364,7 @@ function snapshot() {
     max: MAX,
     categories: CATS,
     generatedAt: new Date().toISOString(),
+    latest,
     resources
   };
 }
