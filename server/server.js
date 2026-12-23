@@ -79,6 +79,7 @@ function coverPlaceholderSvg(name) {
 }
 const deviceQueue = require('./device-queue');      // 设备批量队列：待下发动作排期
 const hapPush = require('./hap-push');              // 开鸿设备一键推送升级（电脑端 hdc 覆盖安装 HAP）
+const media = require('./media');                   // 1.7.199 鸿媒体：本地探测 + 转码队列（MP4 / HLS / 只换封装）
 const logJanitor = require('./log-janitor');        // 1.7.154 日志自动清理（轮转压缩/保留最近/体积上限）
 const healthCheck = require('./health-check');      // 1.7.154 开发端一键体检（版本/端口/hdc/签名/缓存/磁盘）
 const pairCode = require('./pair-code');            // 配对码（类似 Jellyfin Quick Connect，设备免手填口令接入）
@@ -6166,6 +6167,95 @@ function handleRequest(req, res) {
         send(res, 500, { ok: false, error: '推送启动失败：' + String(e && e.message || e) });
       }
     });
+    return;
+  }
+  /* 鸿媒体 0.1（1.7.199）：本地片源探测与转码队列。
+     场景：客户下到的 MKV / HEVC 双端放不了，转成 MP4(H.264) 或 HLS 就能直接播；
+     没装 ffmpeg 时 status 里 found=false 并给出安装位置，前端据此只显示「未安装」，不让客户白等。 */
+  if (u.pathname === '/api/media/status' && req.method === 'GET') {
+    send(res, 200, media.status());
+    return;
+  }
+  if (u.pathname === '/api/media/probe' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      try { send(res, 200, media.probe(p.path)); }
+      catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/media/transcode' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      try {
+        const r = media.enqueue({ path: p.path, mode: p.mode, name: p.name, crf: p.crf });
+        send(res, r.ok ? 200 : 400, r);
+      } catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/media/cancel' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      try {
+        const r = media.cancel(p.id);
+        send(res, r.ok ? 200 : 400, r);
+      } catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/media/install' && req.method === 'POST') {
+    /* 一键装 ffmpeg：客户机上没有二进制时，「鸿媒体」就是空壳。
+       只下官方静态包（国内镜像），装完立刻 -version 校验，进度走 /api/media/status 的 install 字段。 */
+    try { send(res, 200, media.startInstall()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/media/set' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      try {
+        if (p.out) { send(res, 200, media.setOut(p.out)); return; }
+        send(res, 200, media.setBins(p.ffmpeg, p.ffprobe));
+      } catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/media/file' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const f = media.download(u.searchParams.get('name') || '');
+    if (!f) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const headOnly = req.method === 'HEAD';
+    try {
+      const st = fs.statSync(f);
+      const common = {
+        'Content-Type': /\.m3u8$/i.test(f) ? 'application/vnd.apple.mpegurl'
+          : (/\.ts$/i.test(f) ? 'video/mp2t' : (/\.mp4$/i.test(f) ? 'video/mp4' : 'application/octet-stream')),
+        'Cache-Control': 'no-cache',
+        'Accept-Ranges': 'bytes'
+      };
+      const range = String(req.headers.range || '');
+      const m = range.match(/bytes=(\d*)-(\d*)/);
+      if (m) {
+        let start = m[1] ? Number(m[1]) : 0;
+        let end = m[2] ? Number(m[2]) : st.size - 1;
+        if (start > end || start >= st.size) { send(res, 416, { ok: false, error: 'range' }); return; }
+        if (end >= st.size) end = st.size - 1;
+        res.writeHead(206, Object.assign({}, common, {
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + st.size,
+          'Content-Length': end - start + 1
+        }));
+        if (headOnly) { res.end(); return; }
+        fs.createReadStream(f, { start: start, end: end }).pipe(res);
+        return;
+      }
+      res.writeHead(200, Object.assign({}, common, { 'Content-Length': st.size }));
+      if (headOnly) { res.end(); return; }
+      fs.createReadStream(f).pipe(res);
+    } catch (e) { send(res, 500, { ok: false, error: String(e && e.message || e) }); }
     return;
   }
   /* 设备侧轮询安装进度：只回阶段文字与状态，不暴露任务内部细节 */

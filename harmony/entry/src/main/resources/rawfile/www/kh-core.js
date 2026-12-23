@@ -3306,6 +3306,45 @@ if(MOVIES.length){
           '设备端 HAP 与外接遥控同样走这套逻辑，不需要单独配置。</div></div>';
     })() +
     (function(){
+      /* 1.7.199 鸿媒体：本地探测 + 转码（MP4 / HLS / 只换封装）
+         客户手上的 MKV、HEVC、怪封装，内置内核放不了；以前只能换源或外播。
+         这里调中枢 ffmpeg 转一份双端都能播的，转完自动 ffprobe 复检。
+         没装 ffmpeg 时状态行如实写「未安装」并给放置路径，不显示可点的假按钮。 */
+      /* 面板渲染完立刻读一次状态；DOM 还没插进树，所以延到下一轮事件循环 */
+      setTimeout(function(){ try { if(typeof khMediaDraw === 'function') khMediaDraw(); } catch(eM){ } }, 40);
+      return '<div class="sitebox"><h3>鸿媒体 · 本地转码</h3>' +
+        '<p>拿到 <b>MKV / HEVC / 非常规封装</b>放不了时，用本机 ffmpeg 转一份：' +
+        '<b>MP4</b>（H.264+AAC，电脑与开鸿都能直接播）、<b>HLS</b>（6 秒分片，长片与弱机更稳），' +
+        '或<b>只换封装</b>（原片已是 H.264，几秒完事）。单任务串行，转完自动复检，产物可在这里直接播。</p>' +
+        '<div id="mediaState" class="platnote">正在读取 ffmpeg 状态…</div>' +
+        '<div class="siteform">' +
+          '<input id="mediaPath" class="u" type="text" placeholder="源文件绝对路径，如 D:\\影片\\某片.mkv" aria-label="源文件路径">' +
+          '<select id="mediaMode" aria-label="转码模式">' +
+            '<option value="mp4">转 MP4（H.264/AAC，双端都能播）</option>' +
+            '<option value="hls">转 HLS（6 秒分片，长片/弱机）</option>' +
+            '<option value="copy">只换封装（原是 H.264，最快）</option>' +
+          '</select>' +
+          '<button class="btn-primary" data-act="media-go">开始转码</button>' +
+          '<button class="mini" data-act="media-probe">先探测这文件</button>' +
+          '<button class="mini" data-act="media-refresh">刷新进度</button>' +
+        '</div>' +
+        '<div id="mediaProbe" class="platnote">还没探测。建议先「先探测这文件」看清编码与是否真需要转。</div>' +
+        '<div id="mediaTasks"></div>' +
+        '<details style="margin-top:10px"><summary style="cursor:pointer;color:#9aa6bd">高级：产物目录 / 自定义 ffmpeg</summary>' +
+          '<div class="siteform">' +
+            '<input id="mediaOut" class="u" type="text" placeholder="产物目录，如 D:\影视转码（留空不改）" aria-label="产物目录">' +
+            '<button class="mini" data-act="media-set-out">保存目录</button>' +
+          '</div>' +
+          '<div class="siteform">' +
+            '<input id="mediaFf" class="u" type="text" placeholder="ffmpeg.exe 完整路径（留空不改）" aria-label="ffmpeg 路径">' +
+            '<input id="mediaFp" class="u" type="text" placeholder="ffprobe.exe 完整路径（留空不改）" aria-label="ffprobe 路径">' +
+            '<button class="mini" data-act="media-set-bin">保存二进制</button>' +
+          '</div>' +
+          '<p class="platnote" id="mediaCfg">当前配置读取中…</p>' +
+        '</details>' +
+        '</div>';
+    })() +
+    (function(){
       /* 1.7.95 设备码账号 / 云同步 / 跨端续播 / 手机遥控（台账 P1-01 P1-02 P1-03 P2-B09 P2-B10）
          诚实边界写进面板：没有密码也没有找回；只同步四类数据；自定义源 id 跨端对不上就是点不开。 */
       var acc = window.KHACCT || null;

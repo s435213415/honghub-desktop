@@ -70,7 +70,12 @@ async function runInBrowser(lib, calls, out) {
        它会盖在页面上吃掉指针事件，把面板真点全拦掉。这里在页面脚本跑之前当成「已看过」，
        与下面摘 khConsentOverlay 同属冒烟环境处理，不改产品逻辑。 */
     try {
-      const markWinGuideSeen = () => { try { localStorage.setItem('kh_win_guide_v1', '1'); } catch (e) {} };
+      /* 1.7.199：首启声明（#khConsentOverlay）是在页面脚本里异步 append 的，goto 之后再摘会赶不上，
+         经常留一层全屏遮罩把「配置体检」等真点全拦成 20/21。这里同样预置成「已同意」。 */
+      const markWinGuideSeen = () => {
+        try { localStorage.setItem('kh_win_guide_v1', '1'); } catch (e) {}
+        try { localStorage.setItem('kh_consent', JSON.stringify({ at: '2026-01-01T00:00:00.000Z', versionCode: 1 })); } catch (e) {}
+      };
       if (page.addInitScript) await page.addInitScript(markWinGuideSeen);
       else if (page.evaluateOnNewDocument) await page.evaluateOnNewDocument(markWinGuideSeen);
     } catch (e) {}

@@ -976,6 +976,10 @@ els.main.addEventListener('keydown', function(e){
   } else if(act.indexOf('b8-') === 0){
     /* 高级与本地能力（台账 #167 · 1.7.91）：音轨 / 字幕 / 通知 / 快捷键 / 外部播放器 / 置顶画中画 / 儿童 / 体检 */
     resAction(act, node);
+  } else if(act.indexOf('media-') === 0){
+    /* 1.7.199 鸿媒体：探测 / 入队 / 取消 / 播放产物 / 目录与二进制设置。
+       前缀漏在这里注册时按钮会静默无反应（1.7.199 实测踩过），所以单独列一条并留给下面的兜底告警。 */
+    resAction(act, node);
   } else if(act.indexOf('cfg-') === 0 || act.indexOf('theme-') === 0 || act.indexOf('share-') === 0 ||
             act.indexOf('prof-') === 0 || act.indexOf('meta-') === 0 || act.indexOf('ai-') === 0 ||
             act.indexOf('net-') === 0 || act.indexOf('r-') === 0 || act === 'sub-sites-save' ||
@@ -999,6 +1003,11 @@ els.main.addEventListener('keydown', function(e){
     if(!surl){ toast('请先填入要打开的影视网站网址'); return; }
     if(!/^https?:\/\//i.test(surl)){ toast('请填入 http(s) 开头的网站网址'); return; }
     openSite(surl);
+  } else if(act){
+    /* 1.7.199 兜底：新加的前缀忘了在分发链里注册时，以前是点了完全没反应（连提示都没有），
+       客户只会觉得按钮坏了。现在至少说清「这个按钮当前没接上」，方便回传日志定位。 */
+    toast('这个按钮当前没接上（' + act + '），已记录到问题反馈');
+    try{ if(typeof resAction === 'function') resAction(act, node); }catch(e0){}
   }
 }
 /* 1.7.158i 换页面自动暂停：以前只有切后台/最小化（__KH_ON_PAGE_STATE）会暂停，
@@ -1962,7 +1971,6 @@ setDiag('state','ready');
 })();
 
 window.KH_NO_LANSCAN = true;
-window.KH_LOCAL_BUILD = "1223-1913";
 
 /* ===================== 深开鸿 KaihongOS / OpenHarmony 端适配 ===================== */
 (function () {

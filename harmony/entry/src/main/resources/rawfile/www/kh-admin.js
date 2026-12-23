@@ -4,6 +4,85 @@
    不做假地址，也不假装有投诉通道。只用于内容/入口下架请求，不收集其他信息。 */
 var KH_ABUSE_MAIL = '435213415@qq.com';
 var KH_ABUSE_SLA_HOURS = 72;
+
+/* 1.7.199 鸿媒体面板：状态 / 任务表 / 进度轮询。
+   面板不在页面上时自动停表，避免后台空转把中枢问爆。 */
+var __khMediaTimer = null;
+function khMediaTasksHtml(d){
+  var list = (d && d.tasks) || [];
+  if(!list.length) return '<div class="platnote">还没有转码任务。填好路径选模式点「开始转码」即可。</div>';
+  return '<div class="sitelist">' + list.map(function(t){
+    var st = '排队中';
+    if(t.state === 'done') st = '✅ 完成';
+    else if(t.state === 'failed') st = '❌ 失败';
+    else if(t.state === 'cancelled') st = '已取消';
+    else if(t.state === 'running') st = '⏳ ' + (t.percent || 0) + '%';
+    var acts = '';
+    if(t.state === 'running' || t.state === 'queued') acts += '<button class="mini" data-act="media-cancel" data-id="' + esc(String(t.id)) + '">取消</button>';
+    if(t.state === 'done'){
+      var nm = (t.mode === 'hls') ? (String(t.name) + '-' + t.id + '/index.m3u8') : (String(t.name) + '-' + t.id + '.mp4');
+      acts += '<button class="siteopen" data-act="media-play" data-name="' + esc(nm) + '">▶ 播放产物</button>';
+    }
+    return '<div class="siteitem"><div class="siteico" style="background:#2B4B6F">🎞</div>' +
+      '<div class="sitemeta"><div class="n">' + esc(String(t.name || '')) + ' · ' + esc(String(t.mode || '')) + '</div>' +
+      '<div class="u">' + st + ' · ' + esc(String(t.message || '')) + (t.outSize ? ' · ' + Math.round(Number(t.outSize)/1048576) + ' MB' : '') + '</div></div>' +
+      acts + '</div>';
+  }).join('') + '</div>';
+}
+function khMediaDraw(){
+  var box = document.getElementById('mediaState');
+  if(!box){
+    if(__khMediaTimer){ clearTimeout(__khMediaTimer); __khMediaTimer = null; }
+    return;
+  }
+  if(__khMediaTimer){ clearTimeout(__khMediaTimer); __khMediaTimer = null; }
+  khFetch('/api/media/status', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    var b2 = document.getElementById('mediaState');
+    if(!b2) return;
+    if(!d || !d.ok){
+      b2.innerHTML = '读不到中枢的媒体状态：确认中枢在跑，或到「连接」里看地址是否可用。';
+    } else if(d.found){
+      b2.innerHTML = '<b>已就绪</b> · ffmpeg ' + esc(String(d.version || '').slice(0, 44)) +
+        '<br>产物目录 <code>' + esc(String(d.outDir || '')) + '</code> · 单任务上限 ' + Math.round(Number(d.maxSeconds || 0) / 60) + ' 分钟 · 排队 ' + (d.queued || 0) + ' 个';
+    } else {
+      var canI = !!(d && d.canInstall);
+      b2.innerHTML = '<b>未安装 ffmpeg</b>：' + esc(String(d.hint || '')) +
+        '<br>装好后点「刷新进度」即可，不用重启应用。' +
+        (canI ? '<br><button class="btn-primary" data-act="media-install">一键安装 ffmpeg（约 49MB）</button>' : '');
+    }
+    /* 安装进度：下载/解包时每 2 秒刷一次，装完自动变「已就绪」 */
+    var ins = d && d.install;
+    if(ins){
+      if(ins.running){
+        var ib = document.getElementById('mediaState');
+        if(ib) ib.innerHTML = '<b>正在安装 ffmpeg · ' + (ins.percent || 0) + '%</b><br>' + esc(String(ins.message || '')) +
+          '<br><span class="platnote">下载走国内 npm 镜像，慢网络可能要几分钟；这期间别关中枢。</span>';
+      } else if(ins.error){
+        var ib2 = document.getElementById('mediaState');
+        if(ib2) ib2.innerHTML = '<b>安装失败</b>：' + esc(String(ins.message || ins.error)) +
+          '<br><button class="mini" data-act="media-install">重试</button>';
+      }
+    }
+    var tb = document.getElementById('mediaTasks');
+    if(tb) tb.innerHTML = khMediaTasksHtml(d);
+    /* 高级区当前值：只在输入框还空着时回填，避免把正在编辑的内容冲掉 */
+    var oc = document.getElementById('mediaCfg');
+    if(oc){
+      oc.innerHTML = (d && d.found ? 'ffmpeg <code>' + esc(String(d.ffmpeg || '')) + '</code><br>ffprobe <code>' + esc(String(d.ffprobe || '')) + '</code>' : '二进制定位：' + esc(String((d && d.hint) || '未找到'))) +
+        '<br>产物目录 <code>' + esc(String((d && d.outDir) || '')) + '</code>';
+    }
+    var oi = document.getElementById('mediaOut');
+    if(oi && !oi.value && d && d.outDir) oi.value = String(d.outDir);
+    var busy = !!(d && (d.running || Number(d.queued) > 0));
+    if(busy){
+      __khMediaTimer = setTimeout(function(){ khMediaDraw(); }, 2000);
+    }
+  }).catch(function(){
+    var b3 = document.getElementById('mediaState');
+    if(b3) b3.innerHTML = '连不上中枢，稍后点「刷新进度」重试。';
+  });
+}
+window.khMediaDraw = khMediaDraw;
 function khAbuseLine(){
   if (KH_ABUSE_MAIL) {
     return '侵权投诉：' + KH_ABUSE_MAIL + '。收到可核实的投诉后，' + KH_ABUSE_SLA_HOURS + ' 小时内下线对应入口或片源条目。';
@@ -869,7 +948,16 @@ function resAction(act, node){
     }).catch(function(e){ toast('画中画失败：' + String(e && e.message || e)); });
   }
   else if(act === 'b8-audit'){
-    var ad = khConfigAudit();
+    /* 1.7.198：体检结果必须「一定有分数」。以前 khConfigAudit 抛错（localStorage 被禁 / KHPREF 未就绪）
+       会静默不动 DOM，客户点了像没反应，页面冒烟也因此判失败。现在异常也落成 0 分并写明原因。 */
+    var ad = null;
+    try{ ad = khConfigAudit(); }
+    catch(eA0){
+      ad = { score: 0, ok: false, items: [{ level: 'err', text: '体检脚本异常：' + String((eA0 && eA0.message) || eA0) }] };
+    }
+    if(!ad || typeof ad.score !== 'number'){
+      ad = { score: 0, ok: false, items: [{ level: 'err', text: '体检没有返回分数（设置读取被拦截或本地存储不可用）' }] };
+    }
     var box = document.getElementById('b8AuditOut');
     var htm = '<b>体检 ' + ad.score + ' 分</b> · ' + (ad.ok ? '没有发现问题' : (ad.items.length + ' 项待处理'));
     if(ad.items.length){
@@ -901,6 +989,93 @@ function resAction(act, node){
     khPrefApply();
     toast(fixed.length ? ('已修复：' + fixed.join(' · ')) : '没有需要修复的项');
     resAction('b8-audit', node);
+  }
+  else if(act === 'media-install'){
+    toast('开始下载 ffmpeg（约 49MB），下完自动校验；进度在这个卡片里看');
+    khFetch('/api/media/install', { method: 'POST', cache: 'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok) toast('没能开始安装：' + String((d && (d.reason || d.error)) || '未知原因'));
+        khMediaDraw(true);
+      })
+      .catch(function(e){ toast('安装请求失败：' + String(e && e.message || e)); khMediaDraw(true); });
+  }
+  else if(act === 'media-set-out'){
+    var mo = String((document.getElementById('mediaOut') || {}).value || '').trim();
+    if(!mo){ toast('请先填产物目录'); return; }
+    khFetch('/api/media/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ out: mo }) })
+      .then(function(r){ return r.json(); }).then(function(d){
+        if(d && d.ok){ toast('产物目录已设为：' + mo); khMediaDraw(); }
+        else toast('保存失败：' + String((d && d.reason) || '未知'));
+      }).catch(function(e){ toast('保存失败：' + String(e && e.message || e)); });
+  }
+  else if(act === 'media-set-bin'){
+    var bf = String((document.getElementById('mediaFf') || {}).value || '').trim();
+    var bp = String((document.getElementById('mediaFp') || {}).value || '').trim();
+    if(!bf && !bp){ toast('两栏都空着，没有要保存的路径'); return; }
+    khFetch('/api/media/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ffmpeg: bf, ffprobe: bp }) })
+      .then(function(r){ return r.json(); }).then(function(d){
+        if(d && d.ok){
+          var sb = d.status || d;
+          toast(sb.found ? ('已切换二进制：' + String(sb.version || '').slice(0, 32)) : '路径已存下，但没找到可执行文件，检查路径');
+          khMediaDraw();
+        }
+        else toast('保存失败：' + String((d && d.reason) || '未知'));
+      }).catch(function(e){ toast('保存失败：' + String(e && e.message || e)); });
+  }
+  else if(act === 'media-refresh'){
+    khMediaDraw(true);
+  }
+  else if(act === 'media-probe'){
+    var mp = String((document.getElementById('mediaPath') || {}).value || '').trim();
+    var mbox = document.getElementById('mediaProbe');
+    if(!mp){ toast('先填源文件绝对路径'); return; }
+    if(mbox) mbox.textContent = '正在探测…';
+    khFetch('/api/media/probe', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ path: mp }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok){ if(mbox) mbox.textContent = '探测失败：' + ((d && (d.reason || d.error)) || '未知原因'); return; }
+        var v = d.video || {};
+        var cp = d.compat || {};
+        if(mbox) mbox.innerHTML = '<b>' + esc(String(v.codec || '?')) + '</b> ' + esc(String(v.w || '?')) + 'x' + esc(String(v.h || '?')) +
+          ' · ' + Math.round(Number(d.duration) || 0) + 's · ' + esc(String(d.format || '')) + ' · ' + (Math.round((Number(d.size)||0)/1048576)) + ' MB<br>' +
+          (cp.playable ? '✅ 双端应当能直接播（' : '⚠️ 需要转码（') + esc(String(cp.why || '')) + '）· 建议模式 <b>' + esc(String(cp.suggest || 'mp4')) + '</b>';
+        var sel = document.getElementById('mediaMode');
+        if(sel && cp.suggest && cp.suggest !== 'none') sel.value = cp.suggest;
+        toast('探测完成');
+      })
+      .catch(function(e){ if(mbox) mbox.textContent = '探测请求失败：' + String((e && e.message) || e); });
+  }
+  else if(act === 'media-go'){
+    var mgp = String((document.getElementById('mediaPath') || {}).value || '').trim();
+    var mgm = String((document.getElementById('mediaMode') || {}).value || 'mp4');
+    if(!mgp){ toast('先填源文件绝对路径'); return; }
+    khFetch('/api/media/transcode', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ path: mgp, mode: mgm }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!d || !d.ok){ toast('没能入队：' + ((d && (d.reason || d.error)) || '未知原因')); return; }
+        toast('已入队 ' + d.task.id + ' · ' + d.task.mode + '，转完会自动复检');
+        khMediaDraw(true);
+      })
+      .catch(function(e){ toast('入队失败：' + String((e && e.message) || e)); });
+  }
+  else if(act === 'media-cancel'){
+    var mcid = node.getAttribute('data-id') || '';
+    khFetch('/api/media/cancel', { method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: mcid }) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){ toast(d && d.ok ? '已取消 ' + mcid : ('取消失败：' + ((d && d.reason) || '未知'))); khMediaDraw(true); })
+      .catch(function(e){ toast('取消请求失败：' + String((e && e.message) || e)); });
+  }
+  else if(act === 'media-play'){
+    var mpn = node.getAttribute('data-name') || '';
+    if(!mpn) return;
+    /* video 元素不走 fetch 包装，必须拼绝对地址：远端中枢用 khHubBase，本机用页面源 */
+    var mbase = '';
+    try{ mbase = String(window.khHubBase || '').replace(/\/+$/, ''); }catch(eM1){}
+    if(!mbase){ try{ mbase = String(location.origin || '').replace(/\/+$/, ''); }catch(eM2){} }
+    var mpu = mbase + '/api/media/file?name=' + encodeURIComponent(mpn);
+    if(typeof khPlayUrlInApp === 'function') khPlayUrlInApp(mpu, '鸿媒体产物 · ' + mpn);
+    else window.open(mpu, '_blank');
   }
   else if(act === 'p2-dir-pick'){
     if(window.khBackupFile && typeof window.khBackupFile.pickDir === 'function'){

@@ -123,3 +123,11 @@ server/data/停用复核清单.txt
 server/manifest.before-*
 # 直播源池缓存：每次刷新重写，属运行期产物
 server/data/live-all-cache.cache
+
+# ---------- 鸿媒体运行期产物（2026-12-23 补：1.7.199）----------
+# 转码产物与任务/安装记录都是本机运行生成，绝不入库
+server/data/media-out/
+server/data/media-out.json
+server/data/media-tasks.json
+server/data/media-ffmpeg.json
+server/data/live-official-check.json

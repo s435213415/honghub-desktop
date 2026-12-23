@@ -52,14 +52,17 @@ const CCTV_OFFICIAL = [
   ['CCTV-13 新闻', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-13-HQ/G_CCTV-13-HQ.m3u8'],
   ['CCTV-14 少儿', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-14-HQ/G_CCTV-14-HQ.m3u8'],
   ['CCTV-15 音乐', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-15-HQ/G_CCTV-15-HQ.m3u8'],
-  ['CCTV-17 农业农村', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-17-HQ/G_CCTV-17-HQ.m3u8'],
-  ['CCTV-16 奥林匹克', 'https://hlslive1-txy-w4.live.cntv.cn/live/hls_cdrm/enc1/av1/cctv16/main.m3u8?b=200-2100']
+  ['CCTV-17 农业农村', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-17-HQ/G_CCTV-17-HQ.m3u8']
 ];
+/* 1.7.199 实测剔除：CCTV-16 奥林匹克只有 DRM 加密线路（hls_cdrm/enc1/av1），
+   Chromium/Electron 与开鸿 ArkWeb 都解不开；原来那条「占位」源点开必转圈，
+   已从内置表移除，改由运行时 refill 从第三方池自动补位（有可用源才出现）。
+   原址留档：https://hlslive1-txy-w4.live.cntv.cn/live/hls_cdrm/enc1/av1/cctv16/main.m3u8?b=200-2100 */
 /* 1.7.176c：全网聚合清单（IPTV-source、mytv、Guovin 等）逐条分片吞吐实测后筛出的卫视稳定源。
    只在探活通过时进入频道列表；写进内置表保证每次冷启动都在，不依赖第三方清单当天是否更新。 */
 const SATELLITE_OFFICIAL = [
   ['湖南卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_HUNAN-HQ/G_HUNAN-HQ.m3u8'],
-  ['东方卫视', 'https://bp-resource-dfl.bestv.cn/148/3/video.m3u8'],
+  ['东方卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_DONGFANG-HQ/G_DONGFANG-HQ.m3u8'],
   ['江西卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JIANGXI-HQ/G_JIANGXI-HQ.m3u8'],
   ['河北卫视', 'https://event.pull.hebtv.com/live/live101.m3u8'],
   ['广西卫视', 'https://hlscdn.liangtv.cn/live/0c4ef3a44b934cacb8b47121dfada66c/d7e04258157b480dae53883cc6f8123b.m3u8'],
@@ -67,7 +70,7 @@ const SATELLITE_OFFICIAL = [
   ['西藏卫视', 'https://live.vtibet.cn/live/ZYWS20261016.stream.m3u8'],
   ['浙江卫视', 'https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8'],
   ['黑龙江卫视', 'https://idclive.hljtv.com:4430/live/hljws_own.m3u8'],
-  ['吉林卫视', 'http://221.7.175.154:8445/tsfile/live/1014_1.m3u8?key=txiptv&playlive=1&authid=0'],
+  ['吉林卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_JILIN-HQ/G_JILIN-HQ.m3u8'],
   ['内蒙古卫视', 'http://play1-qk.nmtv.cn/live/1769652018126032.m3u8'],
   ['甘肃卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_GANSU-HQ/G_GANSU-HQ.m3u8'],
   ['北京卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_BEIJING-HQ/G_BEIJING-HQ.m3u8'],
@@ -85,7 +88,9 @@ const SATELLITE_OFFICIAL = [
   ['贵州卫视', 'https://qnhi-hls.gzstv.com/livegztv-hi/CH01_hd.m3u8'],
   ['辽宁卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_LIAONING-HQ/G_LIAONING-HQ.m3u8'],
   ['陕西卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHANXI-HQ/G_SHANXI-HQ.m3u8'],
-  ['山西卫视', 'http://119.39.9.8:9901/tsfile/live/0118_1.m3u8'],
+  /* 1.7.199 实测：山西卫视原 tsfle 源（119.39.9.8:9901）已死，山西官网与常见聚合 13 条候选全不通，
+     与陕西共用 G_SHANXI-HQ 又会放错台（抓帧确认该流台标是「陕西卫视」）。
+     故从内置表移除，改由运行时 refill 自动补位；补位前该台不出现，不给客户「点了转圈」的假条目。 */
   ['宁夏卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_NINGXIA/G_NINGXIA.m3u8'],
   ['青海卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_QINGHAI/G_QINGHAI.m3u8'],
   ['新疆卫视', 'http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_XINJIANG/G_XINJIANG.m3u8'],
@@ -316,12 +321,23 @@ async function build() {
   /* TVBox/影视仓多仓同步落盘的直播表（server/tvbox-sync.js）。
      这些源未经分片深度验证，只走清单级探活，避免客户导入大仓后几千次分片请求。 */
   let tvboxRaw = 0;
+  /* 1.7.199 多仓订阅的分组名是各家自拟的（cluntop_test / Kimentanm / 卫视频道v4 / 虎牙一起看 …），
+     直接透传会让客户在直播面板里看到一串英文和测试名。这里统一归到既有中文分组，不改订阅数据本身。 */
+  const TVBOX_GROUP_FIX = {
+    cluntop_test: '网络直播', Kimentanm: '网络直播', 卫视频道v4: '卫视频道',
+    虎牙一起看: '网络直播', YY轮播: '网络直播', 'BIPTV(IPV6,可回看)': '网络直播'
+  };
   try {
     const extraFile = path.join(__dirname, 'data', 'live-extra.json');
     const extra = JSON.parse(fs.readFileSync(extraFile, 'utf8'));
     if (Array.isArray(extra.channels)) {
       for (const c of extra.channels) {
-        if (c && c.name && c.url) { raw.push({ name: c.name, group: c.group || '多仓直播', logo: c.logo || '', tvg: '', url: c.url, src: 'tvbox', deep: false }); tvboxRaw++; }
+        if (c && c.name && c.url) {
+          const g0 = String(c.group || '');
+          const g1 = TVBOX_GROUP_FIX[g0] || (/^[\x00-\x7F]+$/.test(g0) ? '网络直播' : (g0 || '多仓直播'));
+          raw.push({ name: c.name, group: g1, logo: c.logo || '', tvg: '', url: c.url, src: 'tvbox', deep: false });
+          tvboxRaw++;
+        }
       }
     }
   } catch (e) {}
