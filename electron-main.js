@@ -90,6 +90,60 @@ if (KH_DISABLE_GPU) {
   console.log('[兼容] 已按本机开关关闭硬件加速（软渲染模式）');
 }
 
+/* 1.7.193：Windows 原生窗口遮挡检测（CalculateNativeWinOcclusion）会造成「页面活着、窗口纯白」。
+   实测（戴尔 Win11 10.0.26300 / i5-6200U / 930M+HD520）：不加开关时窗口标题栏正常、内容区整片白，
+   但页面侧同步、采集、日志全部正常，DevTools 抓页面也有完整内容 —— 属于合成被停。
+   加该开关后画面立刻恢复。默认关闭此特性；确需保留的极端场景可设 KH_KEEP_OCCLUSION=1。 */
+(function khDisableNativeWinOcclusion() {
+  try {
+    if (process.platform !== 'win32') return;
+    if (process.env.KH_KEEP_OCCLUSION === '1') return;
+    const FEAT = 'CalculateNativeWinOcclusion';
+    let cur = '';
+    for (const a of process.argv.slice(1)) {
+      const m = /^--disable-features=(.*)$/i.exec(String(a));
+      if (m) cur = m[1];
+    }
+    const list = cur.split(',').map((s) => s.trim()).filter(Boolean);
+    if (list.indexOf(FEAT) < 0) list.push(FEAT);
+    app.commandLine.appendSwitch('disable-features', list.join(','));
+    console.log('[兼容] 已关闭 Windows 原生遮挡检测（防白屏）：disable-features=' + list.join(','));
+  } catch (e) { /* 兼容开关失败不影响启动 */ }
+})();
+
+/* 1.7.193 白屏自愈：遮挡检测关掉后理论上不会再白，但老驱动仍可能「窗口在、内容不合成」。
+   判据 webContents.isPainting()：窗口可见却连续 32 秒无绘制 → 写 soft-gpu.flag（下次软渲染）并重启一次；
+   同一台机器最多自愈 2 次，超过就只记日志，避免无限重启。 */
+function startPaintGuard(win) {
+  try {
+    if (!win || win.__khPaintGuard) return;
+    win.__khPaintGuard = true;
+    let miss = 0;
+    const file = (function () { try { return path.join(app.getPath('userData'), 'paint-guard.json'); } catch (e) { return ''; } })();
+    const readN = function () { try { return Number((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).n) || 0; } catch (e) { return 0; } };
+    const timer = setInterval(function () {
+      try {
+        if (!win || win.isDestroyed()) { clearInterval(timer); return; }
+        if (!win.isVisible() || win.isMinimized()) { miss = 0; return; }
+        let painting = true;
+        try { painting = win.webContents.isPainting(); } catch (e) { painting = true; }
+        if (painting) { miss = 0; return; }
+        miss += 1;
+        if (miss < 4) return;
+        clearInterval(timer);
+        const n = readN() + 1;
+        try { fs.writeFileSync(file, JSON.stringify({ n: n, at: new Date().toISOString() }), 'utf8'); } catch (e) {}
+        if (n > 2) { console.log('[白屏自愈] 已自愈 ' + (n - 1) + ' 次仍不绘制，停止自动重启'); return; }
+        try { fs.writeFileSync(path.join(app.getPath('userData'), 'soft-gpu.flag'), 'auto-paint-guard ' + new Date().toISOString(), 'utf8'); } catch (e) {}
+        recordCrash('paint', '窗口可见但连续 32 秒未绘制，已切软渲染并重启（第 ' + n + ' 次）');
+        console.log('[白屏自愈] 窗口可见但未绘制，已写 soft-gpu.flag 并重启（第 ' + n + ' 次）');
+        setTimeout(function () { try { app.relaunch(); app.exit(0); } catch (e) {} }, 500);
+      } catch (e) { clearInterval(timer); }
+    }, 8000);
+    if (typeof timer.unref === 'function') timer.unref();
+  } catch (e) { /* 忽略 */ }
+}
+
 /* 1.7.180：视频解码方式开关（自动 / 硬解优先 / 软解优先）。
    软解优先只关 Chromium 的硬件视频解码（disable-accelerated-video-decode），
    保留界面合成；必须在 app ready 之前 appendSwitch 才生效。 */
@@ -2555,6 +2609,8 @@ function createWindow() {
       const okFile = path.join(app.getPath('userData'), 'update-ok.json');
       fs.writeFileSync(okFile, JSON.stringify({ version: app.getVersion(), at: new Date().toISOString() }));
     } catch (e) {}
+    /* 1.7.193：窗口「在但不绘制」自愈（防白屏卡死） */
+    try { startPaintGuard(mainWin); } catch (e) {}
   });
   /* 开发端从「开发端 → 影视页」切进来后，页面里没有回运维面板的入口，
      只能靠菜单 Ctrl+1，容易被当成"卡死回不来"。三条退路：悬浮按钮 / Alt+← / 鼠标侧键返回。 */
