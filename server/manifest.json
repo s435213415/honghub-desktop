@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-22T10:41:51.208Z",
+    "generatedAt": "2026-12-23T05:33:11.984Z",
     "latest": {
-      "versionName": "1.7.193",
-      "versionCode": 1000309,
-      "publishedAt": "2026-12-22T10:41:51.208Z",
+      "versionName": "1.7.194",
+      "versionCode": 1000310,
+      "publishedAt": "2026-12-23T05:33:11.984Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1861,13 +1861,13 @@
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
       "generatedAt": "2026-12-22T10:41:51.208Z",
-      "contentVersion": 297
+      "contentVersion": 299
     },
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.193",
-      "versionCode": 1000309,
+      "versionName": "1.7.194",
+      "versionCode": 1000310,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",

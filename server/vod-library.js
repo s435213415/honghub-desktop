@@ -133,6 +133,12 @@ function normItem(raw) {
   if (Number(raw.fragMs) > 0) out.fragMs = Number(raw.fragMs);
   if (raw.heavy === true) out.heavy = true;
   if (raw.hostDiff === true) out.hostDiff = true;
+  /* 1.7.194：合集识别结果。packed=true 表示「标称 N 集、实际整部打包成一个点播流」，
+     界面要写「全 N 集 · 一集到底」，不能让客户以为是丢集。durMs 兼作「已探测过」的标记。 */
+  if (raw.packed === true) out.packed = true;
+  else if (raw.packed === false) out.packed = false;
+  if (Number(raw.durMs) > 0) out.durMs = Number(raw.durMs);
+  if (Number(raw.packedEps) > 0) out.packedEps = Number(raw.packedEps);
   return out;
 }
 

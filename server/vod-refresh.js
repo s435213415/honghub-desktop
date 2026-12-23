@@ -48,7 +48,25 @@ function readRetry() {
   try { const j = JSON.parse(fs.readFileSync(RETRY, 'utf8')); return (j && j.items) || {}; } catch (e) { return {}; }
 }
 function writeRetry(items) {
-  try { fs.writeFileSync(RETRY, JSON.stringify({ at: new Date().toISOString(), items: items || {} }) + '\n', 'utf8'); } catch (e) {}
+  try {
+    /* 1.7.194：退避表只增不减，实测已经 59 条且一直在长。超过 30 天没有任何动静的直接清掉，
+       免得 trueRead 每轮都要把陈年条目判一遍。 */
+    const now = Date.now();
+    const out = {};
+    const keys = Object.keys(items || {});
+    for (const k of keys) {
+      const it = items[k] || {};
+      const last = Number(it.at ? Date.parse(it.at) : 0) || 0;
+      const nextAt = Number(it.nextAt) || 0;
+      if (nextAt && now - nextAt > 30 * 24 * 3600 * 1000) continue;
+      if (last && now - last > 30 * 24 * 3600 * 1000) continue;
+      out[k] = it;
+    }
+    if (Object.keys(out).length !== keys.length) {
+      console.log('[追更] 退避表清理：' + keys.length + ' → ' + Object.keys(out).length);
+    }
+    fs.writeFileSync(RETRY, JSON.stringify({ at: new Date().toISOString(), items: out }) + '\n', 'utf8');
+  } catch (e) {}
 }
 const RETRY_STEPS = [6 * 3600 * 1000, 24 * 3600 * 1000, 72 * 3600 * 1000];
 
@@ -98,6 +116,15 @@ function collectTitles() {
 /* 采集入库时常只拿到列表页那 3 集（站点把 vod_play_url 截断），客户看到「更新到 20 集、
    点开只有 3 集」。每轮补一小批，按「缺集比例」排序，差的多的先补。
    失败的进退避台账：6h → 24h → 72h，别每轮都去撞同一个坏源。 */
+/* 补集卡在某个 await 时看不到任何输出（进程静默退出），设 KH_TRACE_FILL=1 打阶段日志排障 */
+function fillTrace(msg) {
+  if (String(process.env.KH_TRACE_FILL || '') !== '1') return;
+  try {
+    require('fs').appendFileSync(require('path').join(__dirname, 'data', 'fill-trace.log'),
+      new Date().toISOString() + ' ' + msg + '\n');
+  } catch (e) { /* 打点失败不影响补集 */ }
+}
+
 async function fillMissingEps(limit) {
   const out = { checked: 0, filled: 0, candidates: 0, skippedRetry: 0, cappedSkip: 0, error: null };
   try {
@@ -134,28 +161,49 @@ async function fillMissingEps(limit) {
       /* gain = 这一趟预计能补进多少集。没有标称集数的剧集类给 0.5 的底分，
          保证它们也能轮到，但不挤掉「标称 120 只有 1 集」这种一次能补上百集的。 */
       const gain = dec > 0 ? Math.max(0, dec - have) : (have <= 1 ? 0.5 : 0);
-      todo.push({ x: x, key: key, ratio: dec ? dec / Math.max(1, have) : 0.5, dec: dec, gap: Math.max(0, dec - have), gain: gain });
+      todo.push({ x: x, key: key, ratio: dec ? dec / Math.max(1, have) : 0.5, dec: dec, gap: Math.max(0, dec - have), gain: gain, site: src.site });
     }
     out.candidates = todo.length;
     if (!todo.length) return out;
     /* 1.7.194：按「预计可补集数」降序 —— 缺得最多的先补，短剧/漫剧这种标称上百集却只有 1 集的排最前。
        同分时按比例、再按标称集数。 */
     todo.sort((a, b) => (b.gain - a.gain) || (b.ratio - a.ratio) || (b.dec - a.dec));
-    out.picked = todo.slice(0, limit || 60).length;
-    const batch = todo.slice(0, limit || 60).map((o) => o.x);
+    const stats = require('./vod-site-stats');
+    const siteByApi = new Map(Object.keys(apis).map(function (k) { return [apis[k], k]; }));
+    /* 1.7.194：站点分集能力打分。详情成功率 <15%（样本≥10）的站先不问它了，
+       直接把条目丢进跨站择优队列 —— 实测无尽/巨量/牛牛这类站问一百次也给不出分集。 */
+    const lowSite = {};
+    const pool = todo.slice(0, limit || 60);
+    const normal = [];
+    const skippedLow = [];
+    pool.forEach(function (o) {
+      if (!(o.site in lowSite)) {
+        let low = false;
+        try { const sr = stats.epsRate(o.site); low = !!(sr && sr.rate < 0.15); } catch (e) {}
+        lowSite[o.site] = low;
+      }
+      if (lowSite[o.site]) skippedLow.push(o); else normal.push(o);
+    });
+    out.lowSiteSkipped = skippedLow.length;
+    out.picked = normal.length;
+    fillTrace('pool=' + pool.length + ' normal=' + normal.length + ' skippedLow=' + skippedLow.length);
+    const batch = normal.map((o) => o.x);
     const keyOf = new Map(batch.map((x) => [String(x.id || x.title), String(x.id || x.title)]));
     const before = new Map(batch.map((x) => [String(x.id), Array.isArray(x.eps) ? x.eps.length : 1]));
-    const r = await col.fillEpisodes(batch, 12000, batch.length, null);
+    const r = await col.fillEpisodes(batch, 12000, batch.length, siteByApi);
+    fillTrace('fillEpisodes done checked=' + ((r && r.checked) || 0));
     out.checked = (r && r.checked) || 0;
     /* 只统计「分集真变多」的，别把写库条数当成补全数 */
     const changed = batch.filter((x) => (Array.isArray(x.eps) ? x.eps.length : 1) > (before.get(String(x.id)) || 1));
     out.grew = changed.length;
     if (changed.length) {
+      fillTrace('addMany start n=' + changed.length);
       const w = await lib.addMany(changed.map((x) => {
         const c = Object.assign({}, x);
         delete c.api; delete c.vid;
         return c;
       }));
+      fillTrace('addMany done');
       out.filled = changed.length;
       out.updated = (w && w.updated) || 0;
       changed.forEach((x) => { delete retry[String(x.id)]; });
@@ -166,9 +214,13 @@ async function fillMissingEps(limit) {
       .filter((f) => /详情无分集|集数未变多/.test(String((f && f.why) || '')))
       .map((f) => String(f.id)));
     const changedIds = new Set(changed.map((x) => String(x.id)));
-    const swapTry = batch.filter((x) => swapIds.has(String(x.id)) && !changedIds.has(String(x.id))).slice(0, 8);
+    /* 1.7.194：跨站择优队列里补上「本站详情成功率过低」的条目，它们本来就不用问本站 */
+    const swapTry = batch.filter((x) => swapIds.has(String(x.id)) && !changedIds.has(String(x.id)))
+      .concat(skippedLow.map((o) => o.x))
+      .slice(0, 14);
     if (swapTry.length) {
       out.swapTried = swapTry.length;
+      fillTrace('swap start n=' + swapTry.length);
       const swapped = [];
       await Promise.all(swapTry.map(async (x) => {
         try {
@@ -183,15 +235,68 @@ async function fillMissingEps(limit) {
         } catch (e) { /* 换站也失败就照常进退避，不因一条影响整轮 */ }
       }));
       if (swapped.length) {
+        fillTrace('swap addMany start n=' + swapped.length);
         await lib.addMany(swapped.map((x) => {
           const c = Object.assign({}, x);
           delete c.api; delete c.vid;
           return c;
         }));
+        fillTrace('swap addMany done');
         out.swapped = swapped.length;
         out.filled = (out.filled || 0) + swapped.length;
         swapped.forEach((x) => { delete retry[String(x.id)]; swapIds.delete(String(x.id)); });
         try { require('./vod-journal').record('eps-swap', { tried: swapTry.length, got: swapped.length }); } catch (e) {}
+      }
+      /* 1.7.194：跳过本站的条目如果跨站也没补上，照样进退避，别每轮重复来 */
+      if (skippedLow.length) {
+        const okIds = new Set(swapped.map((x) => String(x.id)));
+        skippedLow.forEach(function (o) {
+          if (okIds.has(String(o.x.id))) return;
+          const k = String(o.x.id || o.x.title);
+          const cur = retry[k] || { fails: 0 };
+          cur.fails = (Number(cur.fails) || 0) + 1;
+          cur.why = '跨站也没更多分集';
+          cur.at = new Date().toISOString();
+          const step = RETRY_STEPS[Math.min(RETRY_STEPS.length - 1, cur.fails - 1)];
+          cur.nextAt = now + (cur.fails > RETRY_STEPS.length ? 30 * 24 * 3600 * 1000 : step);
+          retry[k] = cur;
+        });
+      }
+    }
+    /* 1.7.194 合集识别：补不出分集、标称 >=5 集的，探一次总时长。
+       每集 >=40 秒 = 整部打包成一个点播流 → 标 packed，界面写「全 N 集 · 一集到底」，
+       别让客户以为丢集。durMs 兼作「已探过」标记，每轮最多 12 条。 */
+    const durCand = batch.concat(skippedLow.map((o) => o.x)).filter(function (x) {
+      const hv = Array.isArray(x.eps) ? x.eps.length : 1;
+      if (hv > 1) return false;
+      if (Number(x.durMs) > 0) return false;
+      if (!x.urls || !x.urls.length) return false;
+      /* 只管 HLS：mp4/网页地址拿不到 #EXTINF，别白跑（那些按「只有 1 集」照实显示） */
+      if (!/\.m3u8/i.test(String(x.urls[0] || ''))) return false;
+      const dd = col.declaredInfo({ subtitle: x.subtitle, remark: x.subtitle });
+      return dd.unit !== '期' && dd.n >= 5;
+    }).slice(0, 12);
+    if (durCand.length) {
+      fillTrace('dur probe start n=' + durCand.length);
+      const dur = require('./vod-duration');
+      const marked = [];
+      await Promise.all(durCand.map(async function (x) {
+        try {
+          const pr = await dur.probeMs(x.urls[0], 8000);
+          out.durProbed = (out.durProbed || 0) + 1;
+          if (!pr.ok) { fillTrace('dur fail ' + String(x.title).slice(0, 12) + ' ' + (pr.err || '')); return; }
+          const dd = col.declaredInfo({ subtitle: x.subtitle, remark: x.subtitle });
+          const j = dur.judge(pr.ms, dd.n);
+          x.durMs = pr.ms;
+          x.packed = !!j.packed;
+          /* 存估出来的实际集数（按分片时长反推），比站点的「更新至 N 集」靠谱 */
+          if (j.packed) x.packedEps = j.estEps || dd.n;
+          marked.push(x);
+        } catch (e) { /* 单条探测失败不影响其它 */ }
+      }));
+      if (marked.length) {
+        await lib.addMany(marked.map(function (x) { const c = Object.assign({}, x); delete c.api; delete c.vid; return c; }));
+        out.packedFound = (out.packedFound || 0) + marked.filter(function (x) { return x.packed; }).length;
       }
     }
     /* 失败退避：只有「真的没拿到」才算失败。实测大量条目的是站点标称 187 集、play_url 只给 186 集，
@@ -225,6 +330,7 @@ async function fillMissingEps(limit) {
       retry[key] = cur;
     });
     writeRetry(retry);
+    fillTrace('writeRetry done hold=' + Object.keys(retry).length);
     out.retryHold = Object.keys(retry).length;
     try { require('./vod-journal').record('eps-fill', { checked: out.checked, grew: out.grew, candidates: out.candidates, skippedRetry: out.skippedRetry }); } catch (e) {}
   } catch (e) {

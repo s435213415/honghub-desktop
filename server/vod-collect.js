@@ -566,21 +566,30 @@ async function fillEpisodes(items, timeout, limit, siteMap) {
   }
   let filled = 0;
   const failed = [];
-  await mapLimit(need, 4, async (c) => {
+  /* 1.7.194：顺手记站点体检台账（哪个站详情给得出分集 / 哪个给不出），供补集排队时避坑。 */
+  const stats = require('./vod-site-stats');
+  const siteOf = function (c) { try { return (siteMap && siteMap.get && siteMap.get(c.api)) || c.site || ''; } catch (e) { return ''; } };
+  /* 1.7.194：并发 4 → 8。补分集是纯等待（站点详情接口 1-3 秒），这条路不碰播放带宽，
+     8 路能把 8214 条待补从 2.5 天压到 1.2 天左右。 */
+  await mapLimit(need, 8, async (c) => {
+    const sn = siteOf(c);
     try {
       const pe = await fetchDetail(c.api, c.vid, timeout, siteMap && siteMap.get(c.api));
-      if (!pe || !pe.eps || !pe.eps.length) { failed.push({ id: c.id || c.title, why: '详情无分集' }); return; }
+      if (!pe || !pe.eps || !pe.eps.length) { failed.push({ id: c.id || c.title, why: '详情无分集' }); try { stats.recordEps(sn, false); } catch (e0) {} return; }
       const have = Array.isArray(c.eps) ? c.eps.length : 1;
       if (pe.eps.length > have) {
         c.eps = pe.eps.length > 1 ? pe.eps : undefined;
         if (pe.eps[0] && pe.eps[0].urls && pe.eps[0].urls.length) c.urls = pe.eps[0].urls.slice(0, 3);
         filled++;
+        try { stats.recordEps(sn, true); } catch (e0) {}
       } else {
         failed.push({ id: c.id || c.title, why: '集数未变多' });
+        try { stats.recordEps(sn, false); } catch (e0) {}
       }
     } catch (e) {
       /* 单条失败静默，不影响整轮采集；但要记下来给退避重试用 */
       failed.push({ id: c.id || c.title, why: String((e && e.message) || e).slice(0, 40) });
+      try { stats.recordEps(sn, false); } catch (e0) {}
     }
   });
   return { checked: need.length, filled: filled, failed: failed };
@@ -799,6 +808,10 @@ async function _runInner(o, live) {
   const bucket = {};
   /* 1.7.190i：被分类拦截的条目计数（按分类名聚合，进采集报告） */
   const catBlocked = {}; let catBlockedN = 0;
+  /* 1.7.194：按站统计「这轮扫过多少条 / 其中多少条是脏内容」。
+     玉兔资源那次是人工发现的，太晚。现在每轮采集顺手统计，命中率超 5%（样本>=20）
+     收尾时自动下线该站并写告警 —— 下一个「玉兔」不用人盯。 */
+  const dirtyBySite = {};
   /* 1.7.164：一切配额都可以设为 0 = 不设上限。
      总量/每类/每站都不封顶，唯一的边界是「翻页深度」（pages）和「每类深度」（nativePerClass）——
      那两个是时间成本，不是条数上限。片库能长多大，取决于站点真有多少片。 */
@@ -815,6 +828,12 @@ async function _runInner(o, live) {
        拦截点放在所有入口（原生分类扫库 / 大类翻页 / 缺口补采）共用的这里，一处挡住全部。 */
     const _cat = String(v.type_name || v.vod_class || v.vod_type_name || '');
     const _name = String(v.vod_name || '').trim();
+    /* 1.7.194：按站累计体检样本（每条都算） */
+    const _sn = String((rec && rec.name) || '');
+    if (_sn) {
+      if (!dirtyBySite[_sn]) dirtyBySite[_sn] = { hit: 0, total: 0 };
+      dirtyBySite[_sn].total++;
+    }
     /* 1.7.194：分类名 + 标题 + 来源站三重判定。
        实测玉兔资源把色情条目标成「电影」返回，分类名不含成人字样，原闸门被绕过。 */
     if (isBlockedCat(_cat) || adult.blockTitle(_name) || adult.blockSite(rec.name)) {
@@ -822,6 +841,7 @@ async function _runInner(o, live) {
         ? (_cat.slice(0, 12) || '(无分类)')
         : (adult.blockSite(rec.name) ? ('站:' + String(rec.name || '').slice(0, 10)) : ('标题:' + _name.slice(0, 10)));
       catBlocked[k] = (catBlocked[k] || 0) + 1; catBlockedN++;
+      if (_sn && dirtyBySite[_sn]) dirtyBySite[_sn].hit++;
       return false;
     }
     const pe = parseEpisodes(v);
@@ -1183,6 +1203,25 @@ async function _runInner(o, live) {
   report.picked = picked.length;
   /* 1.7.190i：本轮被成人分类拦下的条数（面板可见，便于确认拦截生效） */
   report.catBlocked = { n: catBlockedN, byCat: catBlocked };
+  /* 1.7.194：脏站自动下线。某站本轮扫过的条目里脏内容超 5%（样本>=20），
+     说明它已经不可信（玉兔资源就是靠这个能提前一天发现），自动停用 + 记报告。 */
+  try {
+    const st = require('./vod-site-stats');
+    const autoOff = [];
+    Object.keys(dirtyBySite).forEach(function (n) {
+      const d = dirtyBySite[n];
+      if (!d || !d.total) return;
+      try { st.recordDirty(n, d.hit, d.total); } catch (e0) {}
+      const rate = d.hit / d.total;
+      if (d.total >= 20 && rate > 0.05) {
+        try { siteScore.setStatus(n, 'off'); } catch (e0) {}
+        autoOff.push({ site: n, hit: d.hit, total: d.total, rate: Math.round(rate * 1000) / 10 });
+        try { require('./vod-journal').record('site-auto-off', { site: n, hit: d.hit, total: d.total, why: '脏内容比例超 5%' }); } catch (e0) {}
+        console.warn('[采集] 自动下线站点 ' + n + '：脏内容 ' + d.hit + '/' + d.total);
+      }
+    });
+    report.autoOff = autoOff;
+  } catch (e) { /* 台账失败不影响入库 */ }
   report.pickedTitles = picked.map((c) => c.category + '｜' + c.title);
 
   /* 1.7.133：分集补齐 —— 列表接口只给前几集时，回捞详情把整季分集补齐 */

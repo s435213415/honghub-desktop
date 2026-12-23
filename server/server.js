@@ -7134,8 +7134,10 @@ server.listen(PORT, HOST, () => {
       console.log('[HongHub-Desktop] 国内源候选池已排期：启动 60s 后首轮，之后每 ' + Math.round((feedMs || 6 * 60 * 60 * 1000) / 3600000) + ' 小时');
     } else { console.log('[HongHub-Desktop] 国内源候选池周期刷新已关闭（KH_FEED_INTERVAL_MS=0）'); }
   } catch (e) { console.warn('[HongHub-Desktop] 国内源候选池启动跳过：' + (e && e.message || e)); }
-  /* 自动追新：启动 6 分钟后首轮，之后每 3 小时抓各站最新 4 页（新剧/电影/动画/短剧/综艺/纪录片），
-     与每日 03:30 全量深采互补；KH_VOD_FRESH_MS=0 关闭，环境变量可改周期。 */
+  /* 自动追新：启动 6 分钟后首轮，之后每 1 小时抓各站最新 4 页（新剧/电影/动画/短剧/综艺/纪录片），
+     与每日 03:30 全量深采互补；KH_VOD_FRESH_MS=0 关闭，环境变量可改周期。
+     1.7.194：3 小时 → 1 小时。追新只翻前 4 页、有任务队列排队，成本可控，
+     客户「新剧多久能看见」从最长 3 小时缩到 1 小时。 */
   try {
     const freshMod = require('./vod-auto-collect');
     const runFreshTick = function () {
@@ -7146,8 +7148,9 @@ server.listen(PORT, HOST, () => {
     const frFirst = setTimeout(runFreshTick, 6 * 60 * 1000); if (frFirst.unref) frFirst.unref();
     const frMs = Number(process.env.KH_VOD_FRESH_MS);
     if (frMs !== 0) {
-      const frIv = setInterval(runFreshTick, frMs || 3 * 60 * 60 * 1000); if (frIv.unref) frIv.unref();
-      console.log('[自动追新] 已排期：启动 6 分钟后首轮，之后每 ' + Math.round((frMs || 3 * 60 * 60 * 1000) / 3600000) + ' 小时');
+      const frInterval = frMs || 60 * 60 * 1000;
+      const frIv = setInterval(runFreshTick, frInterval); if (frIv.unref) frIv.unref();
+      console.log('[自动追新] 已排期：启动 6 分钟后首轮，之后每 ' + Math.round(frInterval / 60000) + ' 分钟');
     }
   } catch (e) { console.warn('[自动追新] 启动跳过：' + ((e && e.message) || e)); }
   /* 1.7.153 追剧自动补新集：启动 3 分钟后首轮，之后每 6 小时（KH_AUTOFOLLOW_MS=0 关闭周期） */
@@ -7183,6 +7186,21 @@ server.listen(PORT, HOST, () => {
      每 6h 体检 400 条 + 下线站半开复检 / 每 30 分钟告警（KH_VOD_MAINT=0 关闭） */
   try { require('./vod-maintenance').start(); }
   catch (e) { console.warn('[片库维护] 排期跳过：' + ((e && e.message) || e)); }
+  /* 1.7.194 同剧多站去重：片库 25k 条里同一部剧常在不同站各存一条（地址不通就整条播不了）。
+     每天 04:10（错开 03:30 全量采集）合并一次：同名只留最早一条，多路地址/分集并进去。
+     KH_VOD_DEDUPE=0 可关。 */
+  try {
+    if (String(process.env.KH_VOD_DEDUPE || '') !== '0') {
+      const runDedupe = function () {
+        try {
+          const r = require('./vod-library').dedupeByTitle();
+          if (r && r.removed) console.log('[片库去重] ' + (r.before || 0) + ' → ' + (r.after || 0) + ' 条（合并同剧重复 ' + r.removed + ' 条）');
+        } catch (e) { console.warn('[片库去重] 本轮跳过：' + ((e && e.message) || e)); }
+      };
+      const firstDedupe = setTimeout(runDedupe, 20 * 60 * 1000); if (firstDedupe.unref) firstDedupe.unref();
+      const ddIv = setInterval(runDedupe, 24 * 60 * 60 * 1000); if (ddIv.unref) ddIv.unref();
+    }
+  } catch (e) { console.warn('[片库去重] 排期跳过：' + ((e && e.message) || e)); }
   console.log('[HongHub-Desktop] 自动化运行：' + (AUTO_RUN_ENABLED ? ('已开启（' + (AUTO_RUN_HOUR !== null ? ('每日 ' + AUTO_RUN_HOUR + ':00') : (AUTO_RUN_INTERVAL_MS / 3600000 + ' 小时间隔')) + (AUTO_GOVERN ? ' · 模式=智能自治' : ' · 模式=更新+发布') + '）') : '已关闭'));
   // 自动修 Bug：启动后自动跑一轮，之后按周期自动巡检。全程自动处置 + 自动复检，无需人工复核。
   // KH_BUGFIX_INTERVAL_MS=0 可关闭周期巡检（启动那轮仍会跑）；默认 30 分钟。
