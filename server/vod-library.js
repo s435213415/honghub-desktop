@@ -38,8 +38,33 @@ function normFormat(raw, urls) {
 }
 
 function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; }
-function titleKey(title) {
-  return String(title == null ? '' : title).toLowerCase().replace(/[\s·:：\-—_()（）【】\[\]《》]/g, '');
+/* 片名归一化键（合并去重用，不入库）。
+   1.7.198：季数写法统一 —— 《庆余年 第二季》《庆余年第2季》《庆余年 Season 2》《庆余年2》
+   以前是四个不同的键，同片在库里堆成好几条，客户搜出来一堆「共 12 集」的重复条目。
+   现在全部归到「庆余年#2」。末尾纯数字只在剧集/动画/短剧里当季号（电影不碰，
+   否则《流浪地球2》会被并进《流浪地球》）。 */
+function titleKey(title, category) {
+  let s = String(title == null ? '' : title).toLowerCase().replace(/[\s·:：\-—_()（）【】\[\]《》"'’“”]/g, '');
+  let season = 0;
+  const take = function (re, pick) {
+    const m = s.match(re);
+    if (!m) return false;
+    const n = pick(m);
+    if (!(n > 0)) return false;
+    season = n;
+    s = s.slice(0, m.index);
+    return true;
+  };
+  if (!take(/第([0-9一二三四五六七八九十百零两]{1,4})(?:季|部|期)$/, function (m) { return /^[0-9]+$/.test(m[1]) ? Number(m[1]) : cnToNum(m[1]); })) {
+    if (!take(/(?:season|the)([0-9]{1,2})$/, function (m) { return Number(m[1]); })) {
+      take(/s([0-9]{1,2})$/, function (m) { return Number(m[1]); });
+    }
+  }
+  if (!season && /剧集|动画|短剧/.test(String(category || ''))) {
+    const m = s.match(/^(.+?)([0-9]{1,2})$/);
+    if (m && m[1]) { season = Number(m[2]); s = m[1]; }
+  }
+  return season > 0 ? (s + '#' + season) : s;
 }
 
 /* 一条记录的合法形态：{ id, title, category, subtitle, urls[1..3], eps?, note, enabled }
@@ -166,6 +191,10 @@ function normItem(raw) {
   /* 1.7.196：导演字段原样保留（页面源详情里有，以前入库即丢） */
   const director = String(raw.director == null ? '' : raw.director).trim();
   if (director) out.director = director.slice(0, 60);
+  /* 1.7.197：webplay = 「播放时现取直链」的页面源条目（金牌 / 茶杯狐）。
+     这个标记决定体检怎么判活（走现解析而不是直接探 urls[0]，否则必然判死、三振下架），
+     以前没放行，标记写进去读库就丢，等于白写。 */
+  if (raw.webplay === true) out.webplay = true;
   /* 1.7.190：状态类字段必须原样保留。以前 normItem 只认白名单字段，体检写进去的
      dead / checkedAt / degraded 在读库时被直接丢掉 —— 下架标记、追更轮转、线路降权全部白写。 */
   if (raw.dead === true) {
@@ -295,6 +324,9 @@ function toResource(x) {
     r.srcSite = x.srcSite || '';
     if (x.pageUrl) r.pageUrl = x.pageUrl;
   }
+  /* 1.7.198：网页型源（茶杯狐这类）要点了才去解析真 m3u8，卡片上标个「首播解析」，
+     免得客户以为点开卡住。带 webplay 出去，前端只做提示、不参与选源。 */
+  if (x.webplay === true) r.webplay = true;
   return r;
 }
 
@@ -668,7 +700,7 @@ function addMany(list) {
   const byTitleAll = new Map();   /* 片名 → 下标列表（无年份兜底用） */
   items.forEach((x, i) => {
     idx.set(x.id, i);
-    const tk = titleKey(x.title);
+    const tk = titleKey(x.title, x.category);
     if (!tk) return;
     const y = yearOf(x);
     if (y > 0) { const k = tk + '|' + y; if (!byTY.has(k)) byTY.set(k, i); }
@@ -701,7 +733,7 @@ function addMany(list) {
       items[idx.get(it.id)] = it;
       updated++;
     } else {
-      const tk = titleKey(it.title);
+      const tk = titleKey(it.title, it.category);
       const y = yearOf(it);
       let hit = -1;
       if (tk) {
@@ -772,7 +804,7 @@ function dedupeByTitle() {
   const out = [];
   const map = new Map();
   for (const x of items) {
-    const tk = titleKey(x.title) || x.id;
+    const tk = titleKey(x.title, x.category) || x.id;
     const y = yearOf(x);
     const k = y > 0 ? (tk + '|' + y) : tk;
     if (map.has(k)) mergeInto(out[map.get(k)], x);
@@ -782,8 +814,47 @@ function dedupeByTitle() {
   return { ok: true, before, after: out.length, removed: before - out.length };
 }
 
-function removeIds(ids) {
-  const set = new Set((Array.isArray(ids) ? ids : [ids]).map((x) => String(x)));
+/* 1.7.198 同片跨类合并：解决「同一部剧在首页出现两张封面」。
+   成因：合并键是「片名|年份」，但库里 4.8 万条几乎都没有 year 字段，只能走
+   「同名候选唯一才合并」的兜底；同一部剧被不同采集站标成 剧集/动画/短剧 时就成了两条。
+   规则：按 titleKey 分组，主记录取分集最多（其次线路最多），其它成员的分集/线路/封面/演员并进来，
+   再删掉多余条目；两边都有年份且年份不同的不合并（防 2010 版和 2024 版混成一条）。 */
+function mergeByTitleKey(opts) {
+  const o = opts || {};
+  const items = readAll();
+  const before = items.length;
+  const groups = new Map();
+  items.forEach((x) => {
+    const tk = titleKey(x.title, x.category);
+    if (!tk) return;
+    if (!groups.has(tk)) groups.set(tk, []);
+    groups.get(tk).push(x);
+  });
+  const drop = new Set();
+  const changes = [];
+  let skipped = 0;
+  for (const arr of groups.values()) {
+    if (arr.length < 2) continue;
+    arr.sort(function (a, b) {
+      return ((b.eps || []).length - (a.eps || []).length) || ((b.urls || []).length - (a.urls || []).length);
+    });
+    const head = arr[0];
+    const hy = yearOf(head);
+    for (let i = 1; i < arr.length; i++) {
+      const other = arr[i];
+      const oy = yearOf(other);
+      if (hy > 0 && oy > 0 && hy !== oy) { skipped++; continue; }
+      mergeInto(head, other);
+      drop.add(other.id);
+      if (changes.length < 40) changes.push({ keep: head.title + '(' + head.category + ')', drop: other.title + '(' + other.category + ')' });
+    }
+  }
+  if (o.dryRun) return { ok: true, dryRun: true, before, after: before - drop.size, removed: drop.size, skipped, samples: changes };
+  if (drop.size) writeAll(items.filter((x) => !drop.has(x.id)));
+  return { ok: true, before, after: before - drop.size, removed: drop.size, skipped, samples: changes };
+}
+
+function removeIds(ids) {  const set = new Set((Array.isArray(ids) ? ids : [ids]).map((x) => String(x)));
   const items = readAll();
   const keep = items.filter((x) => !set.has(x.id) && !set.has(x.title));
   writeAll(keep);
@@ -845,4 +916,4 @@ function itemById(id) {
   return it;
 }
 
-module.exports = { snapshot, query, filterDict, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, epNoOf, diffUpdate, mergeEpsAsUnion, dedupeByTitle, purgeBlocked, exportFiltered, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };
+module.exports = { snapshot, query, filterDict, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, epNoOf, diffUpdate, mergeEpsAsUnion, dedupeByTitle, mergeByTitleKey, purgeBlocked, exportFiltered, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };

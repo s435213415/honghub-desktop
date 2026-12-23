@@ -32,6 +32,20 @@ async function main() {
   async function worker() {
     while (i < items.length) {
       const it = items[i++];
+      /* 1.7.197：网页源条目（webplay）urls 是播放页，直接探必然判死；改走中枢现解析 */
+      if (it && it.webplay === true && Array.isArray(it.urls) && it.urls[0]) {
+        let ok = false;
+        let why = '网页源解析失败';
+        try {
+          const wr = await require('./vod-webresolve').resolve(it.urls[0], {});
+          ok = !!wr.ok;
+          why = ok ? ('网页源可解析 ' + wr.urls.length + ' 路') : (wr.error || why);
+        } catch (e) { why = '解析异常'; }
+        (ok ? alive : dead).push({ it, why });
+        done++;
+        if (done % 100 === 0) console.log('  进度 ' + done + '/' + items.length + ' · 可用 ' + alive.length);
+        continue;
+      }
       const urls = Array.isArray(it.urls) ? it.urls.slice(0, 3) : [];
       let ok = false, why = '无播放地址';
       for (const u of urls) {

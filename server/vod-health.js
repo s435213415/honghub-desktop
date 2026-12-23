@@ -112,7 +112,18 @@ async function run(opt) {
         const it = sample[cursor++];
         let r;
         const s = Date.now();
-        try { r = await collector.probeItem(it, timeout, { deep: true }); } catch (e) { r = { ok: false, why: String((e && e.message) || e) }; }
+        /* 1.7.197：网页源条目（webplay）的 urls 是播放页，直接探必然判死、三振就下架；
+           这类条目改走现解析，解析出至少一路才算健康（与客户端起播走的是同一条路）。 */
+        if (it && it.webplay === true && Array.isArray(it.urls) && it.urls[0]) {
+          try {
+            const wr = await require('./vod-webresolve').resolve(it.urls[0], {});
+            r = wr.ok
+              ? { ok: true, url: wr.urls[0], why: '网页源解析 ' + wr.urls.length + ' 路' }
+              : { ok: false, why: String(wr.error || '网页源解析失败') };
+          } catch (e) { r = { ok: false, why: '解析异常：' + String((e && e.message) || e) }; }
+        } else {
+          try { r = await collector.probeItem(it, timeout, { deep: true }); } catch (e) { r = { ok: false, why: String((e && e.message) || e) }; }
+        }
         const ms = Date.now() - s;
         const good = !!(r && r.ok);
         mark[it.id] = { ok: good, ms: ms, why: good ? '' : String((r && r.why) || ''), at: new Date().toISOString() };

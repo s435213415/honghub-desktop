@@ -578,7 +578,16 @@ async function fillEpisodes(items, timeout, limit, siteMap) {
   const failed = [];
   /* 1.7.194：顺手记站点体检台账（哪个站详情给得出分集 / 哪个给不出），供补集排队时避坑。 */
   const stats = require('./vod-site-stats');
-  const siteOf = function (c) { try { return (siteMap && siteMap.get && siteMap.get(c.api)) || c.site || ''; } catch (e) { return ''; } };
+  /* 1.7.198：siteMap 的 value 是站对象，直接拼进台账会记成 "[object Object]"（实测真出现过，
+     fail=123 全记在同一个假站名下）。这里统一取 name。 */
+  const siteOf = function (c) {
+    try {
+      const s = siteMap && siteMap.get && siteMap.get(c.api);
+      if (s && typeof s === 'object') return String(s.name || '');
+      const t = String(s || c.site || '');
+      return t === '[object Object]' ? '' : t;
+    } catch (e) { return ''; }
+  };
   /* 1.7.194：并发 4 → 8。补分集是纯等待（站点详情接口 1-3 秒），这条路不碰播放带宽，
      8 路能把 8214 条待补从 2.5 天压到 1.2 天左右。 */
   await mapLimit(need, 8, async (c) => {
@@ -593,8 +602,11 @@ async function fillEpisodes(items, timeout, limit, siteMap) {
         filled++;
         try { stats.recordEps(sn, true); } catch (e0) {}
       } else {
+        /* 1.7.198：这里原来一律记 fail，导致 29 个站 eps.ok 全是 0、站点评分失真。
+           实际「详情能返回分集，只是没比库里更多」说明该站详情接口是好的（源站本身没更新），
+           体检台账要按 ok 记；只有「详情取不到 / 抛错」才算这个站不行。 */
         failed.push({ id: c.id || c.title, why: '集数未变多' });
-        try { stats.recordEps(sn, false); } catch (e0) {}
+        try { stats.recordEps(sn, pe.eps.length >= 1); } catch (e0) {}
       }
     } catch (e) {
       /* 单条失败静默，不影响整轮采集；但要记下来给退避重试用 */
@@ -1291,7 +1303,86 @@ async function _runInner(o, live) {
   return report;
 }
 
-module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, declaredInfo, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites, swapThinEps };
+const REFILL_STATE = path.join(__dirname, 'data', 'vod-refill.json');
+
+function refillRead() {
+  try { return JSON.parse(fs.readFileSync(REFILL_STATE, 'utf8')) || {}; } catch (e) { return {}; }
+}
+function refillWrite(s) {
+  try { fs.mkdirSync(path.dirname(REFILL_STATE), { recursive: true }); fs.writeFileSync(REFILL_STATE, JSON.stringify(s, null, 2) + '\n', 'utf8'); } catch (e) {}
+}
+
+/* 1.7.198 下架补源（按片名反查 29 个采集站）
+   背景：金牌这类站点拿不到直链（播放页纯 SSR），它带来的 1 万多条只能「先登记、标待补源下架」。
+   这些片客户搜不到、也播不了，但片名是真有需求的。这里按片名去采集站搜同片，
+   搜到真 m3u8 就换源上架。
+   轮转：用 id 顺序 + lastId 游标，跑完一轮从头再来；每轮默认 20 条（每条约 6 站搜索，控制压力）。 */
+async function refillDisabled(limit) {
+  const cap = Math.max(1, Math.min(120, Number(limit) || 20));
+  const all = vod.readAll() || [];
+  const off = all.filter(function (v) {
+    return v && v.enabled === false && v.noSrc === true && !v.webplay;
+  });
+  if (!off.length) return { ok: true, checked: 0, filled: 0, note: '没有待补源的下架条目' };
+  off.sort(function (a, b) { return String(a.id) < String(b.id) ? -1 : (String(a.id) > String(b.id) ? 1 : 0); });
+  const st = refillRead();
+  const lastId = String(st.lastId || '');
+  let start = 0;
+  if (lastId) {
+    start = off.findIndex(function (v) { return String(v.id) > lastId; });
+    if (start < 0) start = 0;    /* 一轮走完，从头再来 */
+  }
+  const slice = off.slice(start, start + cap);
+  const out = { ok: true, total: off.length, checked: 0, filled: 0, failed: 0, lastId: '', ms: 0 };
+  const t0 = Date.now();
+  const patch = [];
+  for (const it of slice) {
+    out.checked++;
+    out.lastId = String(it.id);
+    try {
+      const have = Array.isArray(it.eps) ? it.eps.length : 1;
+      const alt = await bestEpsAcrossSites(it.title, have, 9000, 6);
+      if (alt && Array.isArray(alt.urls) && alt.urls.length) {
+        const o = Object.assign({}, it, {
+          urls: alt.urls.slice(0, 3),
+          format: 'm3u8',
+          enabled: true,
+          note: ('补源自 ' + (alt.site || '采集站')).slice(0, 40)
+        });
+        if (alt.eps && alt.eps.length > 1) o.eps = alt.eps;
+        else delete o.eps;
+        /* 有真源了，摘掉「网页入口 / 播放时解析」这层壳，客户端直接播 m3u8 */
+        delete o.noSrc;
+        delete o.webplay;
+        delete o.pageUrl;
+        delete o.srcSite;
+        patch.push(o);
+        out.filled++;
+      }
+    } catch (e) {
+      out.failed++;
+    }
+  }
+  if (patch.length) {
+    try { await vod.addMany(patch); } catch (e) { out.error = String((e && e.message) || e); }
+  }
+  st.lastId = out.lastId;
+  st.lastAt = new Date().toISOString();
+  st.last = { at: st.lastAt, total: out.total, checked: out.checked, filled: out.filled, failed: out.failed, ms: Date.now() - t0 };
+  refillWrite(st);
+  out.ms = Date.now() - t0;
+  console.log('[下架补源] 查 ' + out.checked + ' 条（共 ' + out.total + ' 条待补）· 补到源 ' + out.filled + ' 条 · 失败 ' + out.failed + ' · ' + Math.round(out.ms / 1000) + 's');
+  return out;
+}
+
+function refillStatus() {
+  const st = refillRead();
+  let left = 0;
+  try { left = (vod.readAll() || []).filter(function (v) { return v && v.enabled === false && v.noSrc === true && !v.webplay; }).length; } catch (e) {}
+  return { ok: true, last: st.last || null, lastId: st.lastId || '', remaining: left };
+}
+
+module.exports = { run, status, cancel, probeOne, probeItem, loadSources, extractM3u8FromHtml, siteScore, fillEpisodes, fetchDetail, parseEpisodes, declaredEps, declaredInfo, fetchPage, classIds, catOf, picOf, scoreOf, fpOf, searchSiteEps, bestEpsAcrossSites, swapThinEps, refillDisabled, refillStatus };
 
 if (require.main === module) {
   /* 采集站健康度查看 / 恢复：--sites-status 或 --enable <站名> */

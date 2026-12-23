@@ -3884,6 +3884,37 @@ function handleRequest(req, res) {
     send(res, r.ok ? 200 : 400, r);
     return;
   }
+  if (u.pathname === '/api/vod/resolve' && req.method === 'GET') {
+    /* 1.7.197 网页源实时解析：页面站（金牌/茶杯狐）只给播放页地址，直链要现取。
+       白名单域名 + 逐路探活 + 10 分钟缓存，返回 { ok, urls:[...] }。 */
+    const page = String(u.searchParams.get('u') || '');
+    const deep = u.searchParams.get('deep') === '1';
+    const force = u.searchParams.get('f') === '1';
+    let wr;
+    try { wr = require('./vod-webresolve'); } catch (e) { send(res, 500, { ok: false, error: '解析模块未安装' }); return; }
+    wr.resolve(page, { deep: deep, force: force }).then(function (r) {
+      send(res, r.ok ? 200 : 404, r);
+    }).catch(function (e) {
+      send(res, 500, { ok: false, error: String((e && e.message) || e) });
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/refill/status' && req.method === 'GET') {
+    /* 1.7.198 下架补源看板：还剩多少条「有片名没线路」的片待反查 */
+    try { send(res, 200, require('./vod-collect').refillStatus()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/refill' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      const limit = Number(o.limit) > 0 ? Number(o.limit) : 40;
+      const q = require('./task-queue').push('下架补源·' + limit + '条', function () { return require('./vod-collect').refillDisabled(limit); }, { pri: 6, reason: 'refill disabled' });
+      send(res, 202, { ok: true, queued: true, limit: limit, task: q.id || null, position: q.position || 1 });
+    });
+    return;
+  }
   if (u.pathname === '/api/vod/htmlsite/status' && req.method === 'GET') {
     /* 1.7.195 页面源自动抓取看板：增量/全量排期、断点位置、暂停原因 */
     try { send(res, 200, require('./vod-htmlsite').status()); }
@@ -3898,8 +3929,24 @@ function handleRequest(req, res) {
       const mod = require('./vod-htmlsite');
       if (mod.status().running) { send(res, 409, { ok: false, error: '页面源正在抓取' }); return; }
       const kind = o.kind === 'full' ? 'full' : 'inc';
-      const q = require('./task-queue').push('页面源抓取', function () { return mod.runRound(kind); }, { pri: 8, reason: 'html site auto' });
-      send(res, 202, { ok: true, queued: true, kind: kind, task: q.id || null, position: q.position || 1 });
+      const site = o.site ? String(o.site).toLowerCase() : '';
+      const q = require('./task-queue').push('页面源抓取' + (site ? '·' + site : ''), function () { return mod.runRound(kind, site); }, { pri: 8, reason: 'html site auto' });
+      send(res, 202, { ok: true, queued: true, kind: kind, site: site || 'all', task: q.id || null, position: q.position || 1 });
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/htmlsite/watch' && req.method === 'POST') {
+    /* 1.7.198 追更：手动触发一轮「未完结剧补集」（定期由 hsTick 自动跑，每 12 小时 20 部） */
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      const mod = require('./vod-htmlsite');
+      const site = o.site ? String(o.site).toLowerCase() : 'xfxfxs';
+      const limit = Number(o.limit) > 0 ? Number(o.limit) : 20;
+      /* mode=eps 补分集（全量入库的壳条目）、mode=up 追更（老剧更新），默认追更 */
+      const mode = o.mode === 'eps' ? 'eps' : 'up';
+      const q = require('./task-queue').push((mode === 'eps' ? '补分集·' : '追更补集·') + site, function () { return mod.runWatch(site, limit, mode); }, { pri: 7, reason: 'html site watch' });
+      send(res, 202, { ok: true, queued: true, site: site, mode: mode, limit: limit, task: q.id || null, position: q.position || 1 });
     });
     return;
   }
@@ -3929,7 +3976,7 @@ function handleRequest(req, res) {
       try { hs = require('./vod-htmlsite'); } catch (e) { send(res, 500, { ok: false, error: '页面源适配器未安装：' + e.message }); return; }
       const args = {
         site: o.site || 'sizhengxt',
-        cats: Array.isArray(o.cats) && o.cats.length ? o.cats : [1, 2, 3, 4, 88],
+        cats: Array.isArray(o.cats) && o.cats.length ? o.cats : null,
         pages: o.pages != null ? (Number(o.pages) || 1) : 1
       };
       const q = require('./task-queue').push('页面源采集', function () {
@@ -7138,6 +7185,27 @@ function readDailyReports() {
   } catch (e) { return []; }
 }
 
+/* 1.7.198 下架补源排期：金牌这类站点拿不到直链，1 万多条片只能先标「待补源下架」。
+   这里按片名去采集站反查同片（实测 6 条能补到 5 条），补到就换真 m3u8 上架。
+   每 30 分钟补 40 条，一天约 1900 条，一周内把这批救完。 */
+function scheduleRefill() {
+  let busy = false;
+  const run = function () {
+    if (busy) return;
+    try { if (require('./vod-collect').status().running) return; } catch (e) {}
+    busy = true;
+    Promise.resolve()
+      .then(function () { return require('./vod-collect').refillDisabled(40); })
+      .catch(function (e) { try { console.warn('[下架补源] 本轮失败：' + String((e && e.message) || e)); } catch (e2) {} })
+      .then(function () { busy = false; });
+  };
+  const boot = setTimeout(run, 7 * 60 * 1000);
+  if (boot.unref) boot.unref();
+  const iv = setInterval(run, 30 * 60 * 1000);
+  if (iv.unref) iv.unref();
+  console.log('[下架补源] 已排期：每 30 分钟补 40 条（按片名反查采集站）');
+}
+
 server.listen(PORT, HOST, () => {
   console.log('[HongHub-Desktop] 服务已启动：http://' + HOST + ':' + PORT + ' （buildId=' + buildId() + '）');
   console.log('[HongHub-Desktop] writable=' + writable + ' reportToken=' + (!!REPORT_TOKEN) + ' fixToken=' + (!!FIX_TOKEN) + ' devMode=' + DEV_MODE);
@@ -7183,6 +7251,7 @@ server.listen(PORT, HOST, () => {
   try { require('./vod-auto-collect').start(); } catch (e) { console.warn('[自动扩容] 排期跳过：' + (e && e.message || e)); }
   /* 1.7.195 页面型源自动抓取：增量每 2 小时 + 全量每天一轮、不限数量、断点续翻 */
   try { require('./vod-htmlsite').start(); } catch (e) { console.warn('[页面源] 排期跳过：' + (e && e.message || e)); }
+  try { scheduleRefill(); } catch (e) { console.warn('[下架补源] 排期跳过：' + (e && e.message || e)); }
   try { require('./tvbox-sync').start(); } catch (e) { console.warn('[TVBox多仓] 排期跳过：' + (e && e.message || e)); }
   /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
      结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */

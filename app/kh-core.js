@@ -1465,7 +1465,7 @@ function poster(m, kw){
       (desc ? '<div class="card-tip"><div class="ct-desc">' + esc(desc) + '</div>' + (m.cast ? '<div class="ct-cast">' + esc(m.cast) + '</div>' : '') + (mposter ? '<div class="ct-cast">海报与简介来自刮削来源</div>' : '') + '</div>' : '') +
     '</div>' +
     '<div class="card-meta">' + (coverSrc ? '<div class="t">' + highlight(esc(m.title), kw) + '</div>' : '') +
-    '<div class="s">' + m.year + ' · ' + esc(m.category) + ((m.tags && m.tags.length) ? ' · ' + esc(m.tags.join(' / ')) : '') + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
+    '<div class="s">' + m.year + ' · ' + esc(m.category) + ((m.tags && m.tags.length) ? ' · ' + esc(m.tags.join(' / ')) : '') + (m.format && m.format !== 'm3u8' ? ' · ' + esc(m.formatLabel || m.format) : '') + (m.webplay ? ' · <span style="color:#8FB4FF" title="这条是网页型片源：点开时才去取真实播放地址，首次约 1–3 秒">首播解析</span>' : '') + (prog > 0 ? ' · ⏱ ' + fmtTime(prog) : '') + '</div></div>' +
   '</div>';
   posterCache[key] = html;
   return html;
