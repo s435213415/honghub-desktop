@@ -418,6 +418,12 @@ const HS_DEFAULTS = {
 function hsCfg(raw) {
   const o = Object.assign({}, HS_DEFAULTS, (raw && typeof raw === 'object') ? raw : {});
   if (String(process.env.KH_VOD_HTMLSITE || '') === '0') o.enabled = false;
+  /* 1.7.197：客户版（electron 传 KH_CLIENT_ONLY=1）默认不跑页面源。
+     这条线产出的条目没有可播直连源（原站网页 + 1 小时签名地址），只能进"待补源"候选池，
+     对客户没有任何可用价值，却要占客户带宽、还可能被站点封 IP。
+     客户机追新靠常规采集站（40+ 站，带直连 m3u8）；页面源由开发端跑，等别的站覆盖后自然合并出可播源。
+     要在一台机器上强行打开：KH_VOD_HTMLSITE=1。 */
+  if (String(process.env.KH_CLIENT_ONLY || '') === '1' && String(process.env.KH_VOD_HTMLSITE || '') !== '1') o.enabled = false;
   const incH = Number(process.env.KH_VOD_HTMLSITE_INC_H);
   if (isFinite(incH) && incH > 0) o.incEveryMs = incH * 3600 * 1000;
   return o;
@@ -470,6 +476,14 @@ async function runRound(kind, siteKey) {
   siteOf(key);
   const cfg = hsCfg(hsRead().config);
   if (hsBusy) return { ok: false, skipped: true, error: '页面源上一轮还在跑' };
+  /* 1.7.197：全量扫站只允许开发端做。
+     理由（2026-12-23 实测）：full 为了压请求量只读列表、不抓详情，一次能推进 7000+ 条，
+     但这些条目只有原站网页地址（1 小时过期）、sources 一路都没有，客户点开就是死路，
+     而播放页还写着「点换源从别的站取线路」——没有线路可切，比搜不到更伤。
+     全量属于"建待补源候选池"的开发端动作，客户机只跑增量（增量带详情，抓到的都能播）。 */
+  if (mode === 'full' && String(process.env.KH_CLIENT_ONLY || '') === '1') {
+    return { ok: false, skipped: true, error: '全量扫站仅开发端执行（客户机只跑增量追新）' };
+  }
   try { if (require('./vod-collect').status().running) return { ok: false, skipped: true, error: '主采集进行中，让路' }; } catch (e) {}
   hsBusy = true;
   const startedAt = Date.now();
@@ -507,6 +521,16 @@ async function runRound(kind, siteKey) {
     let rep = { added: 0, updated: 0, rejected: 0 };
     let addErr = null;
     if (r.items.length) {
+      /* 1.7.197：页面源（只登记片库、不落可播直连）产出的条目一律以下架状态入库，
+         不论全量还是增量——它们的 urls 是原站网页、eps 里的地址带 1 小时签名，
+         上架后客户点开就是死路。等别的站采到同片、合并出真实 sources，
+         addMany 会用新条目整体替换（enabled 回到 true），那时才算能播、自动上架。 */
+      for (const it of r.items) {
+        if (it.noSrc === true && (!Array.isArray(it.sources) || it.sources.length === 0)) {
+          it.enabled = false;
+          it.note = String(it.note || '').slice(0, 100) + ' · 待补源（未上架）';
+        }
+      }
       try { rep = (await lib.addMany(r.items)) || rep; } catch (e) { addErr = String((e && e.message) || e); }
     }
     const allEnd = CAT_IDS.every(function (c) { return !!(r.pages[c] && r.pages[c].end); });
