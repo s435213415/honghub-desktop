@@ -100,10 +100,14 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
   <button onclick="libAct('snapshot')">拍快照</button>
   <button onclick="libAct('sites')">下线站复检</button>
   <button onclick="libAct('alert')">跑一次告警</button>
+  <button onclick="hsAct('inc')">页面源增量</button>
+  <button onclick="hsAct('full')">页面源全量</button>
+  <button onclick="hsResume()">恢复页面源</button>
   <button class="dan" onclick="libClearRetry()">清空退避表</button>
   <span class="note" id="libNote"></span>
 </div>
 <div id="libSummary"><div class="empty">加载中…</div></div>
+<div id="libHtmlsite"></div>
 <div id="libMaint"></div>
 <div id="libSites"></div>
 <div id="libRetry"></div>
@@ -345,7 +349,8 @@ function loadLib(){
       +chip('账本',C.journalRows||0)+chip('快照',(d.snapshots||[]).length)
       +'</div><div class="m" style="margin-top:8px">追更：轮次 '+(R.roundNo||0)+' · 热集合 '+(R.hotTotal||0)+' · 冷集合 '+(R.coldTotal||0)+'（可查 '+(R.coldEligible||0)+'）· 连续失败 '+(R.failStreak||0)+' · 上轮补分集 '+((R.lastEpsFill&&R.lastEpsFill.filled)||0)+' 部'
       +(R.lastRun?(' · 上次 '+tm(R.lastRun.at)+' '+esc(R.lastRun.error?'失败：'+R.lastRun.error:'正常')):'')+'</div>'
-      +'<div class="m">体检 '+tm(H.at)+' · 死链趋势 '+(H.trend||[]).map(function(x){return (x.deadRate||0)+'%';}).join(' → ')+'</div></div>';
+      +'<div class="m">体检 '+tm(H.at)+' · 死链趋势 '+(H.trend||[]).map(function(x){return (x.deadRate||0)+'%';}).join(' → ')+'</div>'
+      +'<div style="margin-top:8px"><button onclick="hsReport()">查看体检报告全文</button></div></div>';
     el('libSummary').innerHTML=h;
 
     /* 维护排期与最近执行 */
@@ -376,6 +381,69 @@ function loadLib(){
     el('libRetry').innerHTML='<div class="row" style="display:block"><div class="t">补分集退避表 '+(RT.total||0)+' 条（到期 '+(RT.due||0)+'）</div>'
       +(its.length?its.map(function(x){return '<div class="m" style="margin-top:3px">'+esc(x.title)+' · 失败 '+(x.fails||0)+' 次 · '+esc(x.why||'')+' · 下次 '+tm(x.nextAt)+'</div>';}).join(''):'<div class="m">空</div>')+'</div>';
   }).catch(function(){});
+  loadHtmlsite();
+}
+/* 1.7.196：页面型源（金牌影院系）抓取状态 —— 游标、上次增量/全量、暂停与冷却原因。
+   连续两轮零产出会自停，这里给红字和恢复按钮，不用去翻 data/vod-htmlsite.json。 */
+function loadHtmlsite(){
+  api('/api/vod/htmlsite/status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var box=el('libHtmlsite'); if(!box) return;
+    if(!d||!d.ok){ box.innerHTML='<div class="empty">页面源状态读取失败：'+esc((d&&d.error)||'')+'</div>'; return; }
+    var st=(d.site)||{};
+    var last=st.last||{};
+    var cur=st.cursor||{};
+    var curTxt=Object.keys(cur).map(function(k){return k+'类 '+cur[k]+'页';}).join(' · ');
+    var zero=(st.zeroStreak||0);
+    var bad=!!st.paused;
+    var col=bad?'e':(zero>0?'w':'ok');
+    var h='<div class="row" style="display:block">'
+      +'<div class="t">页面源 '+(d.enabled?'开启':'关闭')+' · '+(st.paused?'<span class="e">已暂停</span>':'<span class="ok">运行中</span>')+'</div>'
+      +'<div style="margin-top:6px">'
+      +chip('连续零产出',zero,col)
+      +chip('最近列表',last.listed||0)
+      +chip('最近新增',last.added||0,'ok')+chip('最近更新',last.updated||0)
+      +chip('冷却',st.cooldownUntil&&st.cooldownUntil>Date.now()?('至 '+tm(st.cooldownUntil)):'无',(st.cooldownUntil&&st.cooldownUntil>Date.now()?'w':''))
+      +'</div>'
+      +'<div class="m" style="margin-top:8px">上次增量 '+(st.lastIncAt?tm(st.lastIncAt):'—')+' · 上次全量 '+(st.lastFullAt?tm(st.lastFullAt):'—')+(st.sweptAt?(' · 全站扫完 '+tm(st.sweptAt)):'')+'</div>'
+      +(curTxt?('<div class="m">游标 '+esc(curTxt)+'</div>'):'')
+      +(st.pausedReason?('<div class="m e">暂停原因：'+esc(st.pausedReason)+'</div>'):'')
+      +(st.cooldownReason?('<div class="m w">冷却原因：'+esc(st.cooldownReason)+'</div>'):'')
+      +(last.error?('<div class="m e">上次错误：'+esc(String(last.error).slice(0,120))+'</div>'):'')
+      +'</div>';
+    box.innerHTML=h;
+  }).catch(function(e){ var box=el('libHtmlsite'); if(box) box.innerHTML='<div class="empty">页面源状态读取失败：'+esc(e.message)+'</div>'; });
+}
+function hsAct(kind){
+  el('libNote').textContent='页面源 '+kind+' 开跑…';
+  api('/api/vod/htmlsite/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:kind})})
+    .then(function(r){return r.json();}).then(function(d){
+      el('libNote').textContent=(d&&d.ok===false?'跳过：'+esc((d&&(d.error||d.skipped))||''):('页面源 '+kind+' 已排进队列'));
+      setTimeout(loadLib,2000);
+    }).catch(function(e){ el('libNote').textContent='失败：'+esc(e.message); });
+}
+function hsResume(){
+  api('/api/vod/htmlsite',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resume:'sizhengxt'})})
+    .then(function(r){return r.json();}).then(function(d){
+      el('libNote').textContent=(d&&d.ok!==false?'已恢复页面源抓取':'失败：'+esc((d&&d.error)||''));
+      setTimeout(loadLib,800);
+    }).catch(function(e){ el('libNote').textContent='失败：'+esc(e.message); });
+}
+/* 1.7.196：体检报告正文折叠查看。死链率是结论，哪几条死了才是能动手的线索。 */
+function hsReport(){
+  api('/api/vod/health/report',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var pre=document.getElementById('libReportText');
+    if(!pre){
+      pre=document.createElement('pre');
+      pre.id='libReportText';
+      pre.style.cssText='white-space:pre-wrap;max-height:420px;overflow:auto;font-size:12px;line-height:1.55;background:#0d1117;color:#c9d1d9;padding:10px;border-radius:6px;margin-top:8px';
+      el('libSummary').appendChild(pre);
+    }
+    if(pre.style.display!=='none'&&pre.textContent){ pre.style.display='none'; return; }
+    if(!d||!d.ok){ pre.textContent='读取失败'; }
+    else if(!d.exists){ pre.textContent='报告还没生成，先点「体检 400 条」跑一轮。'; }
+    else { pre.textContent=d.text||''; }
+    pre.style.display='block';
+  }).catch(function(e){ try{ el('libNote').textContent='读取报告失败：'+esc(e.message); }catch(_){} });
 }
 function libAct(kind){
   el('libNote').textContent='正在跑 '+kind+'…';

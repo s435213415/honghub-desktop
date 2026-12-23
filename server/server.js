@@ -4028,6 +4028,18 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* 1.7.196：体检报告正文（写盘的那份人读版）。以前只能去 data 目录翻文件，
+     运维面板「看到死链率」却看不到「哪几条死了」，等于半盲。 */
+  if (u.pathname === '/api/vod/health/report' && req.method === 'GET') {
+    try {
+      const fp = require('./vod-health').REPORT;
+      let txt = '';
+      try { txt = fs.readFileSync(fp, 'utf8'); } catch (e) { txt = ''; }
+      send(res, 200, { ok: true, exists: !!txt, len: txt.length, text: txt.slice(0, 24000) });
+    } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+
   /* 1.7.190：片库观测一屏 + 变更账本 + 站点熔断 + 片源适配层 + 任务队列 */
   if (u.pathname === '/api/vod/ops' && req.method === 'GET') {
     try { send(res, 200, require('./vod-ops').snapshot()); }

@@ -30,6 +30,8 @@ const SITES = {
 };
 
 const baseCache = {};   /* 站点 key → { base, at } */
+const deadUntil = {};   /* 域名 → 解禁时间戳（1.7.196：探测失败的域 30 分钟内不再白等一次超时） */
+const DEAD_MS = 30 * 60 * 1000;
 
 function siteOf(key) {
   const s = SITES[String(key || '').toLowerCase()];
@@ -48,14 +50,19 @@ async function pickBase(key, force) {
   for (const b of list) {
     if (!b || seen[b]) continue;
     seen[b] = 1;
+    /* 刚失败的域先跳过，别为了一个已知不通的地址白等整段超时 */
+    if (force !== true && deadUntil[b] && Date.now() < deadUntil[b]) continue;
     try {
       const html = await getText(b.replace(/\/+$/, '') + site.listPath(88, 1), 12000);
       if (/content-card|href="\/detail\//.test(html)) {
         baseCache[k] = { base: b.replace(/\/+$/, ''), at: Date.now() };
+        delete deadUntil[b];
         return baseCache[k].base;
       }
-    } catch (e) { /* 这个域不通就试下一个 */ }
+      deadUntil[b] = Date.now() + DEAD_MS;
+    } catch (e) { deadUntil[b] = Date.now() + DEAD_MS; /* 这个域不通就试下一个 */ }
   }
+  /* 全都不通时，退回上次能用的域名（哪怕还在观察期），总比没有强 */
   return (hit && hit.base) || site.base;
 }
 
@@ -240,6 +247,8 @@ function toItem(site, listRow, detail, baseOverride) {
   const score = Number(d.score) || Number(listRow.score) || 0;
   if (score > 0) item.rating = Math.min(10, score);
   if (d.actor) item.cast = d.actor.slice(0, 60);
+  /* 1.7.196：导演单独入库，播放页给「导演」标签、搜索也能按导演名命中 */
+  if (d.director) item.director = String(d.director).slice(0, 60);
   const tags = String(d.cls || '').split(/[,，\/]/).map((t) => t.trim()).filter(Boolean).slice(0, 4);
   if (tags.length) item.tags = tags;
   const noteBits = [];
@@ -402,7 +411,8 @@ const HS_DEFAULTS = {
   restEvery: 30,                     /* 每 30 条详情歇一次 */
   restMs: 90000,                     /* 歇 90 秒（站点按速率封，长跑必须喘气） */
   coolMs: 15000,                     /* 命中限流后的等待 */
-  zeroStreakMax: 3                   /* 连续 3 轮列表 0 条 → 暂停 */
+  zeroStreakMax: 2,                  /* 1.7.196：连续 2 轮列表 0 条 → 暂停（原来 3 轮，最快 24 小时才发现改版） */
+  banMs: 600000                      /* 1.7.196：403/封 IP 级冷却 10 分钟，再失败才换域名 */
 };
 
 function hsCfg(raw) {
@@ -520,7 +530,16 @@ async function runRound(kind, siteKey) {
     } else t.zeroStreak = 0;
     /* 一条列表都没抓到，且报错看着像域名失效/限流：清掉域名缓存，下一轮重新探测 */
     if (!r.listed && /40[13]|429|redirect|timeout|ENOTFOUND|ECONN/i.test(String(r.error || ''))) {
-      try { resetBase(key); } catch (e) {}
+      if (/40[13]|429/.test(String(r.error || ''))) {
+        /* 1.7.196：403/429 是站点级封禁，接着撞只会把封禁时间拉长。
+           先长退避 10 分钟（这期间不换域名，同一套 CC 防护换域也一样挡），
+           退避结束后仍不通再由上面的 resetBase 走换域名逻辑。 */
+        t.cooldownUntil = Date.now() + (cfg.banMs || 600000);
+        t.cooldownReason = '站点返回 ' + String(r.error || '').slice(0, 40) + '，已退避 10 分钟';
+        console.warn('[页面源] ' + t.cooldownReason);
+      } else {
+        try { resetBase(key); } catch (e) {}
+      }
     }
     hsWrite(s);
     console.log('[页面源] ' + mode + ' 完成：列表 ' + r.listed + ' · 详情 ' + r.detailOk + '/' + (r.detailOk + r.detailFail)
@@ -559,6 +578,8 @@ function hsTick() {
     if (!cfg.enabled || hsBusy) return;
     const st = siteState(hsRead(), 'sizhengxt');
     if (st.paused) return;
+    /* 1.7.196：站点级封禁退避中，这一拍什么都不做 */
+    if (st.cooldownUntil && Date.now() < Number(st.cooldownUntil)) return;
     const now = Date.now();
     const lastFull = st.lastFullAt ? Date.parse(st.lastFullAt) : 0;
     const lastInc = st.lastIncAt ? Date.parse(st.lastIncAt) : 0;

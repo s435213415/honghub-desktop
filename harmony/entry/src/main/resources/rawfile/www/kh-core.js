@@ -2089,14 +2089,16 @@ function render(){
        不用逐类点进去才发现是空的。数据来自中枢 catCounts，没有就不显示。 */
     var _cc = (typeof KH_LIB !== 'undefined' && KH_LIB && KH_LIB.catCounts) || {};
     var _ccAll = Number(_cc['全部']) || 0;
+    /* 1.7.196：条数改「约 N」——字典有 2 分钟缓存 + 前端 5 分钟节流，采集期间数字会滞后，
+       写死「N 部」会和点进去看到的条数对不上，客户会当 bug 报。 */
     html += '<button class="chip ' + (state.category==='全部'?'on':'') + '" data-act="cat" data-cat="全部">全部' +
-      (_ccAll > 0 ? '（' + _ccAll + '）' : '') + '</button>';
+      (_ccAll > 0 ? '（约 ' + _ccAll + '）' : '') + '</button>';
     for(var c=0;c<CATEGORIES.length;c++){
       var cat = CATEGORIES[c];
       if(cat === '全部') continue;   /* 1.7.143：上面已手写一个「全部」，CATEGORIES 里也含它，会重复出两个 */
       var _cn = Number(_cc[cat]) || 0;
       html += '<button class="chip ' + (state.category===cat?'on':'') + '" data-act="cat" data-cat="' + esc(cat) + '">' + esc(cat) +
-        (_cn > 0 ? '（' + _cn + '）' : '') + '</button>';
+        (_cn > 0 ? '（约 ' + _cn + '）' : '') + '</button>';
     }
     html += '</div>';
     /* 1.7.195：年份档优先用中枢下发的字典（每档带条数），拉不到才退回原来的固定三档。
@@ -2183,7 +2185,7 @@ function render(){
     }
   } else if(state.view === 'search'){
     var res = kw ? allMovies().filter(function(m){
-      var hay = (m.title+m.subtitle+m.cast+m.tags.join('')+m.category).toLowerCase();
+      var hay = (m.title+m.subtitle+m.cast+(m.director||'')+m.tags.join('')+m.category).toLowerCase();
       if(hay.indexOf(kw) >= 0) return true;
       /* 拼音首字母：纯字母关键词（如 dxt）匹配片名首字母 */
       if(/^[a-z]{2,}$/.test(kw) && pyInitials(m.title).indexOf(kw) >= 0) return true;
@@ -2253,9 +2255,17 @@ function render(){
         (KH_SRCH.loading ? '正在加载…' : ('加载更多（已显示 ' + KH_SRCH.items.length + ' / 共 ' + KH_SRCH.total + ' 部）')) +
         '</button></div>';
     }
+    /* 1.7.196：从播放页点演员标签会跳到搜索，这里留一条「回到刚才那部」，
+       别让人搜完演员就丢了正在看的片 */
+    if(state.khBack && state.khBack.id && kw){
+      html += '<div class="chips" style="margin-bottom:6px"><button class="chip on" data-act="back-to-movie" data-mid="' + esc(state.khBack.id) + '">← 回到《' + esc(String(state.khBack.title || '').slice(0, 20)) + '》</button></div>';
+    }
     html += '<div class="section-head"><h2>搜索结果</h2><span>关键词「' + esc(state.keyword) + '」· ' + _sHead +
       (liveHits.length ? ' · 直播 ' + liveHits.length : '') + (whHits.length ? ' · 仓站 ' + whHits.length : '') + '</span></div>' + _searchChips +
-            (kw ? (resCat.length ? (cardsHtml(resCat, true, state.keyword.trim()) + _sMore) :
+            (kw ? (resCat.length ? (cardsHtml(resCat.slice(0, 120), true, state.keyword.trim()) +
+              (resCat.length > 120
+                ? '<div class="chips" style="justify-content:center;margin-top:12px"><span class="chip">已显示 120 / 共 ' + resCat.length + ' 部，再多输入两个字缩小范围</span></div>'
+                : '') + _sMore) :
               (offlineNow
                 ? '<div class="empty"><span class="ico">📡</span>本机当前离线：只能搜到内置片单<br>恢复网络后可同步更多资源再搜</div>'
                 : (_sRemote && KH_SRCH.loading && !_sReady

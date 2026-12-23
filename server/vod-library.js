@@ -50,10 +50,28 @@ function titleKey(title) {
    有 eps 时 urls 表示「首集的三路地址」，老客户端只吃 urls 也能照常播第一集。 */
 /* 从分集名解析集号：第01集 / 12 / EP12 / S01E12 / 第1-2集 都按首个数字取。
    解析不出（预告、花絮、正片）返回 0，由调用方按位置兜底。 */
+/* 1.7.196：中文数字集号（第十二集 / 第二十三话 / 第一百零五期）。
+   以前只吃阿拉伯数字，这类站点的分集名会全部解析不出集号、错按顺序兜底。 */
+function cnToNum(str) {
+  const s = String(str || '').replace(/[零〇○]/g, '零').replace(/两/g, '二');
+  if (!s) return 0;
+  const D = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  let total = 0, cur = 0;
+  for (const ch of s) {
+    if (ch === '百') { total += (cur || 1) * 100; cur = 0; }
+    else if (ch === '十') { total += (cur || 1) * 10; cur = 0; }
+    else if (ch === '零') { cur = 0; }
+    else if (D[ch] != null) cur = D[ch];
+    else return 0;
+  }
+  return total + cur;
+}
 function epNoOf(name) {
   const s = String(name == null ? '' : name).trim();
   if (!s) return 0;
-  let m = /第\s*(\d{1,4})\s*[集话期回]/.exec(s);
+  let m = /第\s*([一二三四五六七八九十百零两〇]{1,8})\s*[集话期回]/.exec(s);
+  if (m) { const n = cnToNum(m[1]); if (n > 0) return n; }
+  m = /第\s*(\d{1,4})\s*[集话期回]/.exec(s);
   if (m) return Number(m[1]) || 0;
   m = /(?:S\d{1,2})?E(?:P)?\s*\.?\s*(\d{1,4})/i.exec(s);
   if (m) return Number(m[1]) || 0;
@@ -145,6 +163,9 @@ function normItem(raw) {
   if (tags.length) out.tags = Array.from(new Set(tags)).slice(0, 4);
   const cast = String(raw.cast == null ? '' : raw.cast).trim();
   if (cast) out.cast = cast.slice(0, 60);
+  /* 1.7.196：导演字段原样保留（页面源详情里有，以前入库即丢） */
+  const director = String(raw.director == null ? '' : raw.director).trim();
+  if (director) out.director = director.slice(0, 60);
   /* 1.7.190：状态类字段必须原样保留。以前 normItem 只认白名单字段，体检写进去的
      dead / checkedAt / degraded 在读库时被直接丢掉 —— 下架标记、追更轮转、线路降权全部白写。 */
   if (raw.dead === true) {
@@ -170,6 +191,10 @@ function normItem(raw) {
   else if (raw.packed === false) out.packed = false;
   if (Number(raw.durMs) > 0) out.durMs = Number(raw.durMs);
   if (Number(raw.packedEps) > 0) out.packedEps = Number(raw.packedEps);
+  /* 1.7.196：partial=true 表示「标称 N 集、但一条流只够 M 集」（部分集/仅一集），
+     界面照实写「约 M 集」，不能再写成全集。 */
+  if (raw.partial === true) out.partial = true;
+  if (Number(raw.partialEps) > 0) out.partialEps = Number(raw.partialEps);
   /* 1.7.195：页面型源（只登记片库、不供直连片源）。urls 存官方播放页、format=web，
      noSrc 让客户端优先跨站换源拿真地址，换不到才落回网页入口；pageUrl 留原站详情页便于排查。 */
   if (raw.noSrc === true) {
@@ -217,6 +242,9 @@ function readAll() {
   try { st = fs.statSync(FILE); } catch (e) { return []; }
   const key = st.mtimeMs + ':' + st.size;
   if (_readCache.key === key) return _readCache.items;
+  /* 1.7.196：单文件全量解析的耗时护栏。25259 条实测 857ms，条数再翻一倍就过 1.7s，
+     届时首屏会明显发涩——超阈值就在日志里点名，别等客户先发现。 */
+  const _t0 = Date.now();
   let text = '';
   try { text = fs.readFileSync(FILE, 'utf8'); } catch (e) { return []; }
   const out = [];
@@ -226,6 +254,10 @@ function readAll() {
     try { out.push(normItem(JSON.parse(l))); } catch (e) { /* 坏行跳过，不拖垮整个库 */ }
   }
   _readCache = { key, items: out };
+  const _cost = Date.now() - _t0;
+  if (_cost > 1500) {
+    try { console.warn('[片库] 单文件全量解析 ' + _cost + 'ms / ' + out.length + ' 条，已过安全线，建议切分片'); } catch (e) {}
+  }
   return out;
 }
 

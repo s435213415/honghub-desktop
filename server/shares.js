@@ -140,13 +140,29 @@ function info() {
    secret 落在 data/share-secret.txt，首次自动生成，机器之间不共享（换机后旧链接失效，符合预期）。 */
 const SECRET_FP = path.join(DATA, 'share-secret.txt');
 let _secret = '';
+/* 1.7.196：Windows 上 fs 的 mode 0o600 是不生效的（NTFS 走 ACL），
+   签名密钥等于对所有本机账户可读。这里补一刀：去掉继承，只留当前用户完全控制。
+   失败不影响功能（只影响本机多账户隔离），所以吞掉异常。 */
+function hardenSecret(fp) {
+  try {
+    if (process.platform !== 'win32') { fs.chmodSync(fp, 0o600); return true; }
+    const user = String(process.env.USERNAME || '').trim();
+    if (!user) return false;
+    const { execFileSync } = require('child_process');
+    execFileSync('icacls', [fp, '/inheritance:r', '/grant:r', user + ':F'], { stdio: 'ignore', timeout: 5000, windowsHide: true });
+    return true;
+  } catch (e) { return false; }
+}
 function secret() {
   if (_secret) return _secret;
   try { _secret = String(fs.readFileSync(SECRET_FP, 'utf8') || '').trim(); } catch (e) { _secret = ''; }
-  if (!_secret) {
-    _secret = crypto.randomBytes(24).toString('hex');
-    try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SECRET_FP, _secret, { mode: 0o600 }); } catch (e) { /* 只读目录就只在内存里生效 */ }
-  }
+  if (_secret) { hardenSecret(SECRET_FP); return _secret; }
+  _secret = crypto.randomBytes(24).toString('hex');
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(SECRET_FP, _secret, { mode: 0o600 });
+    hardenSecret(SECRET_FP);
+  } catch (e) { /* 只读目录就只在内存里生效 */ }
   return _secret;
 }
 function signOf(surface, exp) {

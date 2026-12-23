@@ -132,9 +132,11 @@ els.main.addEventListener('keydown', function(e){
   } else if(act === 'search-cat'){
     state.searchCat = node.getAttribute('data-cat') || ''; render();
   } else if(act === 'search-actor'){
-    /* 1.7.195：点主演标签 → 关播放器回到列表，按这位演员搜全库 */
+    /* 1.7.196：点主演标签 → 关播放器回到列表，按这位演员搜全库。
+       顺手记下刚才在看哪部，搜索页顶部给「回到《xx》」。 */
     var _actor = node.getAttribute('data-name') || '';
     if(!_actor) return;
+    try{ if(state.movie && state.movie.id) state.khBack = { id: state.movie.id, title: state.movie.title }; }catch(eA0){}
     try{ closePlayer(); }catch(eA){}
     state.keyword = _actor;
     state.searchCat = '';
@@ -143,6 +145,12 @@ els.main.addEventListener('keydown', function(e){
     try{ khSearchHistPush(_actor); }catch(eC){}
     render();
     toast('按演员「' + _actor + '」找片');
+  } else if(act === 'back-to-movie'){
+    /* 1.7.196：从演员搜索回到刚才那部 */
+    var _mid = node.getAttribute('data-mid') || '';
+    var _mm = _mid ? findMovie(_mid) : null;
+    if(_mm){ state.khBack = null; openPlayer(_mm); }
+    else { toast('这部片已经不在片库里了'); }
   } else if(act === 'shot-log'){
     khShotLogShow();
   } else if(act === 'site-add'){
@@ -1822,7 +1830,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000311;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000312;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1841,7 +1849,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.195')
+  || (window.KH_VERSION_NAME || '1.7.196')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -4439,7 +4447,7 @@ function khSuggestRender(){
     var cands = [], seen = {};
     for(var i=0;i<all.length && cands.length<6;i++){
       var m = all[i];
-      var hay = (m.title + ' ' + (m.subtitle || '') + ' ' + (m.cast || '') + ' ' + (m.tags || []).join(' ')).toLowerCase();
+      var hay = (m.title + ' ' + (m.subtitle || '') + ' ' + (m.cast || '') + ' ' + (m.director || '') + ' ' + (m.tags || []).join(' ')).toLowerCase();
       if(hay.indexOf(q) >= 0 || (/^[a-z]{1,}$/.test(q) && pyInitials(m.title).indexOf(q) === 0)){
         var k0 = String(m.title || '').toLowerCase();
         if(seen[k0]) continue; seen[k0] = 1;
@@ -5372,7 +5380,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.195-desktop', appCode: 1000311
+      densityDPI: 96, appVersion: '1.7.196-desktop', appCode: 1000312
     });
   } catch (e) {}
   function deskUpdate() {

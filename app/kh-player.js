@@ -305,14 +305,26 @@ function openPlayer(m, startIndex){
   if(isLive){
     els.info.textContent = m.desc + '　｜　直播不记录观看进度';
   } else {
-    var _castNames = String(m.cast || '').split(/[,，\/、]/).map(function(s){ return s.trim(); }).filter(function(s){ return s && s.length <= 20; }).slice(0, 6);
+    /* 1.7.196：cast 里常见「张三 饰 某某」「李四(配音)」「王五/饰」这类写法，
+       直接整串当关键词搜不到东西，先截断再当标签。 */
+    var _castNames = String(m.cast || '').split(/[,，\/、|；;]/).map(function(s){
+      return String(s)
+        .replace(/^主演[:：]\s*/, '')
+        .replace(/[（(][^）)]*[）)]/g, '')
+        .replace(/\s*(饰|饰演|演|配音|导演|编剧)\s*[:：]?.*$/, '')
+        .trim();
+    }).filter(function(s){
+      return s && s.length <= 20 && !/^(等|主演|演员|未知|暂无|导演|编剧)$/.test(s);
+    }).slice(0, 6);
     var _castHtml = _castNames.length
       ? _castNames.map(function(nm){
           return '<button class="cast-chip" data-act="search-actor" data-name="' + esc(nm) + '" title="按演员「' + esc(nm) + '」找片">' + esc(nm) + '</button>';
         }).join('')
       : '';
+    var _dirName = String(m.director || '').split(/[,，\/、|]/).map(function(s){ return s.trim(); }).filter(Boolean)[0] || '';
     els.info.innerHTML = esc(m.desc)
       + (m.cast ? '　｜　主演：' + (_castHtml || esc(m.cast)) : '')
+      + (_dirName ? '　｜　导演：<button class="cast-chip" data-act="search-actor" data-name="' + esc(_dirName.slice(0, 20)) + '" title="按导演「' + esc(_dirName.slice(0, 20)) + '」找片">' + esc(_dirName.slice(0, 20)) + '</button>' : '')
       + '　｜　' + (m.tags || []).map(function(t){ return esc(t); }).join(' / ');
   }
   els.favBtn.style.display = (m.custom || isLive) ? 'none' : '';

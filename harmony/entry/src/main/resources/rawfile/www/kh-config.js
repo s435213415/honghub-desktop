@@ -1452,6 +1452,7 @@ function khHubResToItem(r, srcUrl){
     ? r.tags.slice(0, 4).map(function(t){ return String(t).slice(0, 12); })
     : [];
   item.cast = (typeof r.cast === 'string' && r.cast) ? r.cast.slice(0, 60) : '';
+  if (typeof r.director === 'string' && r.director) item.director = r.director.slice(0, 60);
   if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
   var rr = Number(r.rating);
   if (isFinite(rr) && rr > 0) item.rating = Math.min(10, Math.round(rr * 10) / 10);
@@ -1662,6 +1663,7 @@ function applyRemoteData(data, c, silent){  if(!data || typeof data !== 'object'
       ? r.tags.slice(0, 4).map(function(t){ return String(t).slice(0, 12); })
       : [];
     item.cast = (typeof r.cast === 'string' && r.cast) ? r.cast.slice(0, 60) : '';
+  if (typeof r.director === 'string' && r.director) item.director = r.director.slice(0, 60);
     /* 1.7.141：中枢下发带封面/评分就直接用，卡片不再只能显示渐变占位 */
     if (typeof r.cover === 'string' && /^https?:\/\//i.test(r.cover)) item.cover = r.cover.slice(0, 400);
     var rr = Number(r.rating);

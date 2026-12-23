@@ -149,10 +149,14 @@ async function fillMissingEps(limit) {
          现在按分类也纳入，交给详情回捞去补。 */
       const isDrama = /剧集|短剧|动画|动漫|番/.test(String(x.category || ''));
       const thin = (!Array.isArray(x.eps) || !x.eps.length) && (di.n >= 2 || isDrama);
-      if (!((dec > have) || thin)) continue;
+      /* 1.7.196：have 卡在旧本地上限 300 的条目，是被「分集上限 300」截断过的长片
+         （Running Man 700+ 期这类）。上限已放开到 2000，这批要重采才补得齐；
+         没变化会走 retry 表退避，不会无限重跑。 */
+      const atLocalCap = have >= STATION_CAP;
+      if (!((dec > have) || thin || atLocalCap)) continue;
       /* 站点把 play_url 截在 300 集（实测大量条目标称 300、实际只给 3 集），这类回捞一百次
          也不会变多 —— 直接把「标称接近 300 而实际很少」的排除，别占补分集配额和退避表。 */
-      if (dec >= STATION_CAP - 50 && have < dec * 0.9) { out.cappedSkip++; continue; }
+      if (dec >= STATION_CAP - 50 && have < dec * 0.9 && !atLocalCap) { out.cappedSkip++; continue; }
       const key = String(x.id || x.title);
       const rt = retry[key];
       if (rt && Number(rt.nextAt) > now) { out.skippedRetry++; continue; }
@@ -286,9 +290,13 @@ async function fillMissingEps(limit) {
           out.durProbed = (out.durProbed || 0) + 1;
           if (!pr.ok) { fillTrace('dur fail ' + String(x.title).slice(0, 12) + ' ' + (pr.err || '')); return; }
           const dd = col.declaredInfo({ subtitle: x.subtitle, remark: x.subtitle });
-          const j = dur.judge(pr.ms, dd.n);
+          /* 1.7.196：按类型传单集典型时长，让 judge 做「标称 vs 总时长」自洽校验 */
+          const dkind = /短剧|漫剧|微短剧/.test(String(x.category || '')) ? 'short' : 'episode';
+          const j = dur.judge(pr.ms, dd.n, dkind);
           x.durMs = pr.ms;
           x.packed = !!j.packed;
+          /* 标称集数与总时长对不上（部分集/只有一集）：照实标 partial，不写「全集」 */
+          if (j.partial) { x.partial = true; x.partialEps = j.estEps || 0; }
           /* 存估出来的实际集数（按分片时长反推），比站点的「更新至 N 集」靠谱 */
           if (j.packed) x.packedEps = j.estEps || dd.n;
           marked.push(x);
