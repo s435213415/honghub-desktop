@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-23T07:40:11.917Z",
+    "generatedAt": "2026-12-23T07:43:08.018Z",
     "latest": {
       "versionName": "1.7.196",
       "versionCode": 1000312,
-      "publishedAt": "2026-12-23T07:40:11.917Z",
+      "publishedAt": "2026-12-23T07:43:08.018Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1860,7 +1860,7 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-23T07:28:16.201Z",
+      "generatedAt": "2026-12-23T07:43:08.018Z",
       "contentVersion": 299
     },
     "beta": null,

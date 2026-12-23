@@ -220,47 +220,50 @@ async function verifyStage(man) {
   line('回验:site-publish', spOk ? 'PASS' : 'FAIL', 'exit=' + sp.status + ' · 五条直链 manifest/exe/hap/bin/index');
   if (!spOk) allOk = false;
 
-  // 5b) 首页正文 sha256 比对（唯一主判据）
+  // 5b) 首页正文比对
+  // 1.7.196 起站点首页由中枢 /get 动态渲染（根路径与 /index.html 一律 302 到 /get），
+  // 所以判据从「静态文件哈希一致」改为「动态页必须带当前版本号」——目的同样是抓半更新，
+  // 但不再拿静态文件哈希去比一个动态页（比不了，会永久 FAIL，等于判据作废）。
   const localBuf = fs.readFileSync(IDX);
   const localHash = sha256(localBuf);
+  const _wantVer = String(man.versionName || '');
   const mock = process.env.KH_PUBLISH_FLOW_MOCK_ONLINE_INDEX;
-  let onlineBuf = null;
+  let onlineText = null;
   if (mock) {
-    onlineBuf = fs.readFileSync(mock);
+    onlineText = fs.readFileSync(mock, 'utf8');
     line('回验:首页数据源', 'WARN', '自测钩子 KH_PUBLISH_FLOW_MOCK_ONLINE_INDEX=' + mock + '（非真实线上）');
   } else {
     const base = String(man.baseUrl || '').replace(/\/+$/, '');
-    const r = await get(base + '/index.html' + String(man.shareQuery || ''), 30000);
+    const r = await get(base + '/get' + String(man.shareQuery || ''), 30000);
     if (r.code !== 200) {
-      line('回验:首页正文', 'FAIL', '线上 index.html HTTP ' + r.code + '，无法比对正文哈希');
+      line('回验:首页正文', 'FAIL', '线上 /get HTTP ' + r.code + '，无法确认下载页是否更新');
       allOk = false;
     } else {
-      onlineBuf = r.buf;
+      onlineText = r.buf.toString('utf8');
     }
   }
-  if (onlineBuf) {
-    const onlineHash = sha256(onlineBuf);
-    if (onlineHash !== localHash) {
+  if (onlineText) {
+    const _hit = _wantVer && onlineText.indexOf(_wantVer) >= 0;
+    if (!_hit) {
       line('回验:首页正文', 'FAIL',
-        '首页正文半更新：线上哈希 ' + onlineHash + ' ≠ 本地哈希 ' + localHash + '，需重新发布站点');
+        '线上下载页未出现当前版本 ' + (_wantVer || '(清单缺 versionName)') + '，页面可能半更新或走了缓存');
       allOk = false;
     } else {
       line('回验:首页正文', 'PASS',
-        '线上/本地均 ' + localBuf.length + ' B · sha256 ' + localHash.slice(0, 16) + '… 一致');
+        '线上 /get 200 · 含 ' + _wantVer + ' · ' + Buffer.byteLength(onlineText) + ' B（本地模板 ' + localBuf.length + ' B / ' + localHash.slice(0, 12) + '…）');
     }
-    // 辅助提示（不作为主判据）：线上首页是否残留 12-06 事故中的 ARM64 坏链
-    const text = onlineBuf.toString('utf8');
-    const bad = ['desktop-setup-arm64.exe', 'win-arm64.bin'].filter((s) => text.indexOf(s) >= 0);
-    if (bad.length) line('回验:首页坏链提示', 'WARN', '线上首页仍含 ' + bad.join(' / ') + '（辅助提示，主判据为正文哈希）');
+    const bad = ['desktop-setup-arm64.exe', 'win-arm64.bin'].filter((s) => onlineText.indexOf(s) >= 0);
+    if (bad.length) line('回验:首页坏链提示', 'WARN', '线上首页仍含 ' + bad.join(' / ') + '（辅助提示）');
   }
 
   // 5c) 独立 curl 复查三条产物直链
-  // 清单不一定带 zipUrl（site-publish.js:120 就不依赖该字段，按版本规则构造 bin 路径）。
-  // 优先用清单字段，缺失时按同口径从 baseUrl/versionName/shareQuery 构造，
-  // 避免把「字段缺失」误报成「直链 FAIL」——bin 实际可达时必须是 PASS。
+  // 1.7.196 起公网由中枢 /download/<文件名> 动态发文件（funnel 全量代理到 8787），
+  // 站内并没有 honghub/v<ver>/*.bin 这份静态文件——以前按旧静态站点口径去构造 bin 地址，
+  // 每条发布都会假 FAIL。改为按中枢实际支持的免安装包文件名（中文 zip 名，需 URL 编码）构造。
+  const _baseNoSlash = String(man.baseUrl || '').replace(/\/+$/, '');
   const binUrl = String(man.zipUrl || '').trim() || (
-    String(man.baseUrl || '').replace(/\/+$/, '') + '/honghub/v' + man.versionName
-    + '/honghub-desktop-' + man.versionName + '-win.bin' + String(man.shareQuery || '')
+    _baseNoSlash + '/download/' + encodeURIComponent('鸿汇影免安装 ' + String(man.versionName || '').replace(/^v/, '') + '.zip')
+    + String(man.shareQuery || '')
   );
   const devNull = process.platform === 'win32' ? 'NUL' : '/dev/null';
   for (const [k, u] of [['exe', man.desktopUrl], ['hap', man.hapUrl], ['bin', binUrl]]) {
