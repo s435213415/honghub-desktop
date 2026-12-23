@@ -55,6 +55,17 @@
     }
     return sc;
   }
+  /* 1.7.195：与 server/vod-library.js 的 epNoOf 同口径，从分集名取集号 */
+  function epNoOf(name){
+    var s = String(name == null ? '' : name).trim();
+    if(!s) return 0;
+    var m = /第\s*(\d{1,4})\s*[集话期回]/.exec(s);
+    if(m) return Number(m[1]) || 0;
+    m = /(?:S\d{1,2})?E(?:P)?\s*\.?\s*(\d{1,4})/i.exec(s);
+    if(m) return Number(m[1]) || 0;
+    m = /(\d{1,4})/.exec(s);
+    return m ? (Number(m[1]) || 0) : 0;
+  }
   /* 多组 $$$ / 组内 # / 集名$地址 —— 与 server 侧同一套解析，避免两端入库结果不一样 */
   function parseEpisodes(v){
     var raw = String(v.vod_play_url || '');
@@ -84,7 +95,11 @@
           for(var q = 0; q < urls.length; q++){ (/\/share\//i.test(urls[q]) ? share : playable).push(urls[q]); }
           urls = playable.concat(share);
         }
-        eps.push({ name: name.slice(0, 20) || ('第' + (eps.length + 1) + '集'), urls: urls });
+        /* 1.7.195：分集带集号（no），与中枢侧同口径。端上采集离线入库时也按集号对齐，
+           某站缺一集不会让后面每集都错位。 */
+        var _epN = name.slice(0, 20) || ('第' + (eps.length + 1) + '集');
+        var _epNo = epNoOf(_epN) || (eps.length + 1);
+        eps.push({ name: _epN, no: _epNo, urls: urls });
         /* 1.7.170：300 → 2000，长综艺/长篇剧的分集不再被砍掉 */
         if(eps.length >= 2000) break;
       }

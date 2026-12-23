@@ -2555,7 +2555,7 @@ function handleRequest(req, res) {
        看上去就是「设备在线但指令永远没人接」。入队/list/clear 仍是开发端接口（要 DEV_MODE），
        设备只能取发给自己的那条并回报，取不到别人的、也看不到队列全貌。 */
     || /^\/api\/devices\/queue\/(next|ack)$/.test(u.pathname)
-    || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开
+    || /^\/api\/(search\/hot|search-live|collections|douban|vod\/updates|vod\/filters|hotpatch\/check)$/.test(u.pathname)   // 1.7.153 公开片库元数据 + 1.7.165 实时搜源/专题合集，与 /vod-page.json 同源公开（1.7.195 加筛选项字典）
     || /^\/api\/live\/(clbug|all|global)$/.test(u.pathname)   // 1.7.166 直播源清单/全球搜索：只读、无用户数据，开屏就要用，不能卡口令
     || /^\/api\/epg$/.test(u.pathname)   // 1.7.166 节目单：公开只读代理
     || /^\/hotpatch\//.test(u.pathname)   // 热补丁文件（JS/CSS 小文件，只读公开）
@@ -2588,7 +2588,7 @@ function handleRequest(req, res) {
          客户机上表现为「片库不更新、热补丁下不去、日志传不回来、心跳看不到」——
          全部是通道没开，不是客户端 bug。这些接口本身有 schema 校验 + IP 限流 + 脱敏，
          运维/发布/审计类（/diag-view、/api/diag/stats、/admin、/api/publish）依旧挡住。 */
-      || /^\/api\/(search\/hot|vod\/updates|hotpatch\/check|pair\/(request|status))$/.test(u.pathname)
+      || /^\/api\/(search\/hot|vod\/updates|vod\/filters|hotpatch\/check|pair\/(request|status))$/.test(u.pathname)
       || /^\/api\/device\/(heartbeat|report)$/.test(u.pathname)
       || /^\/hotpatch\//.test(u.pathname)   /* 热补丁文件：只读公开小文件，检查通过后要能取到 */
       || (u.pathname === '/api/report' && req.method === 'POST')   /* 客户问题回传：脱敏摘要，带 schema 校验 */
@@ -3042,6 +3042,19 @@ function handleRequest(req, res) {
       } catch (e) { /* 压缩失败退回明文 */ }
     }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(json) });
+    res.end(json);
+    return;
+  }
+
+  /* 1.7.195 筛选项字典（公开只读）：分类条数、年份桶、排序项、格式分布由中枢按真实数据算。
+     客户端不再硬编码年份 chips，避免「换了采集站、年份分布变了，界面还写死那三档」。 */
+  if (u.pathname === '/api/vod/filters' && req.method === 'GET') {
+    let body;
+    try { body = vodLibrary.filterDict(); }
+    catch (e) { body = { ok: false, error: String((e && e.message) || e) }; }
+    const json = JSON.stringify(body);
+    cors(res);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=120', 'Content-Length': Buffer.byteLength(json) });
     res.end(json);
     return;
   }
@@ -3869,6 +3882,61 @@ function handleRequest(req, res) {
     try { r = require('./vod-collect').cancel(); }
     catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     send(res, r.ok ? 200 : 400, r);
+    return;
+  }
+  if (u.pathname === '/api/vod/htmlsite/status' && req.method === 'GET') {
+    /* 1.7.195 页面源自动抓取看板：增量/全量排期、断点位置、暂停原因 */
+    try { send(res, 200, require('./vod-htmlsite').status()); }
+    catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    return;
+  }
+  if (u.pathname === '/api/vod/htmlsite/run' && req.method === 'POST') {
+    /* 手动触发一轮；kind=full 从断点续翻、kind=inc 只翻最新页 */
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      const mod = require('./vod-htmlsite');
+      if (mod.status().running) { send(res, 409, { ok: false, error: '页面源正在抓取' }); return; }
+      const kind = o.kind === 'full' ? 'full' : 'inc';
+      const q = require('./task-queue').push('页面源抓取', function () { return mod.runRound(kind); }, { pri: 8, reason: 'html site auto' });
+      send(res, 202, { ok: true, queued: true, kind: kind, task: q.id || null, position: q.position || 1 });
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/htmlsite' && req.method === 'POST') {
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { send(res, 400, { ok: false, error: 'JSON 解析失败' }); return; }
+      const mod = require('./vod-htmlsite');
+      try {
+        if (o.resume) { send(res, 200, mod.resume(o.site || 'sizhengxt')); return; }
+        const patch = {};
+        if (o.enabled != null) patch.enabled = !(o.enabled === false || o.enabled === 'false' || o.enabled === 0 || o.enabled === '0');
+        if (o.incHours != null) { const h = Number(o.incHours); if (h > 0) patch.incEveryMs = h * 3600 * 1000; }
+        if (o.fullHours != null) { const h = Number(o.fullHours); if (h > 0) patch.fullEveryMs = h * 3600 * 1000; }
+        send(res, 200, mod.update(patch));
+      } catch (e) { send(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    });
+    return;
+  }
+  if (u.pathname === '/api/vod/collect/html' && req.method === 'POST') {
+    /* 1.7.195 页面型源：只登记片库+分集元数据（noSrc），播放走跨站换源。
+       适用于没有苹果CMS 接口、取流地址带短时效签名的站（如 sizhengxt）。 */
+    readBody(req, function (raw) {
+      let o = {};
+      try { o = raw ? JSON.parse(raw) : {}; } catch (e) { o = {}; }
+      let hs;
+      try { hs = require('./vod-htmlsite'); } catch (e) { send(res, 500, { ok: false, error: '页面源适配器未安装：' + e.message }); return; }
+      const args = {
+        site: o.site || 'sizhengxt',
+        cats: Array.isArray(o.cats) && o.cats.length ? o.cats : [1, 2, 3, 4, 88],
+        pages: o.pages != null ? (Number(o.pages) || 1) : 1
+      };
+      const q = require('./task-queue').push('页面源采集', function () {
+        return hs.collect(args);
+      }, { pri: 8, reason: 'html site collect' });
+      send(res, 202, { ok: true, queued: true, task: q.id || null, position: q.position || 1 });
+    });
     return;
   }
   if (u.pathname === '/api/vod/collect/run' && req.method === 'POST') {
@@ -5480,11 +5548,25 @@ function handleRequest(req, res) {
   if (u.pathname === '/api/share' && req.method === 'POST') {
     readBody(req, (body) => {
       let p; try { p = JSON.parse(body || '{}'); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
-      const r = shares.create(p && p.url, p && p.title);
+      /* 1.7.195：ttlSec 可选（分钟级~30天）。外发到群里用短时效，内部长期用不传。 */
+      const r = shares.create(p && p.url, p && p.title, p && p.ttlSec);
       if (!r.ok) { send(res, 400, r); return; }
       const base = (p && typeof p.base === 'string' && /^https?:\/\//i.test(p.base)) ? p.base.replace(/\/+$/, '') : '';
       send(res, 200, Object.assign({ ok: true }, r, { short: base ? base + '/s/' + r.code : '/s/' + r.code }));
     });
+    return;
+  }
+  /* 1.7.195 给外发地址加短时效签名：POST /api/share/sign {url, ttlSec} → {url, exp}。
+     返回的地址带 kh_exp/kh_sig，过期后 /api/share/verify 判定失败，可用作下载/播放页的时效链接。 */
+  if (u.pathname === '/api/share/sign' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p; try { p = JSON.parse(body || '{}'); } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; }
+      send(res, 200, shares.signUrl(p && p.url, p && p.ttlSec));
+    });
+    return;
+  }
+  if (u.pathname === '/api/share/verify' && req.method === 'GET') {
+    send(res, 200, shares.verifySig(u.searchParams.get('url') || ''));
     return;
   }
   if (u.pathname === '/api/share/info' && req.method === 'GET') {
@@ -5498,12 +5580,15 @@ function handleRequest(req, res) {
   }
   if (/^\/s\/[a-z0-9]{5,12}$/.test(u.pathname) && req.method === 'GET') {
     const hit = shares.resolve(u.pathname.slice(3));
-    if (!hit) {
+    if (!hit || hit.expired) {
       cors(res);
+      const _why = hit && hit.expired ? '这个链接是短时效分享，已经到期失效了' : '这个短链不存在';
       const html = '<!doctype html><meta charset="utf-8"><title>分享链接失效</title>' +
         '<div style="font-family:system-ui;padding:40px;color:#E8EDF7;background:#0B0D16">' +
-        '<h2>分享链接不存在或已过期</h2><p style="color:#8F98B5">短链保留 180 天，过期后自动清理。</p></div>';
-      res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        '<h2>' + escapeHtml(_why) + '</h2><p style="color:#8F98B5">' +
+        (hit && hit.expired ? '需要继续观看/下载请联系分享者重新生成链接。' : '短链保留 180 天，过期后自动清理；短时效链接到期即失效。') +
+        '</p></div>';
+      res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(html);
       return;
     }
@@ -7084,6 +7169,8 @@ server.listen(PORT, HOST, () => {
   try { scheduleDailyReport(); } catch (e) { console.warn('[HongHub-Desktop] 每日体检排期跳过：' + (e && e.message || e)); }
   try { scheduleEpsBackfill(); } catch (e) { console.warn('[分集回捞] 排期跳过：' + (e && e.message || e)); }
   try { require('./vod-auto-collect').start(); } catch (e) { console.warn('[自动扩容] 排期跳过：' + (e && e.message || e)); }
+  /* 1.7.195 页面型源自动抓取：增量每 2 小时 + 全量每天一轮、不限数量、断点续翻 */
+  try { require('./vod-htmlsite').start(); } catch (e) { console.warn('[页面源] 排期跳过：' + (e && e.message || e)); }
   try { require('./tvbox-sync').start(); } catch (e) { console.warn('[TVBox多仓] 排期跳过：' + (e && e.message || e)); }
   /* 源主动探测定时跑：启动 20 秒后先跑一轮（等网络就绪），之后每 30 分钟一轮。
      结果落 data/source-probe.json，设备端拉 /api/sources/probe 就能显示真实「实测可用 X 路」。 */

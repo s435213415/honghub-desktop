@@ -87,7 +87,9 @@ async function run(opt) {
   try {
     const lib = require('./vod-library');
     const collector = require('./vod-collect');
-    const items = (lib.readAll() || []).filter((x) => x && x.enabled !== false && (x.urls || []).length);
+    /* 1.7.195：noSrc 是「只登记片库、播放走跨站换源」的条目，它的地址是官方播放页、
+       本来就不该直连探测。放进来必然判死，几轮后会把整批页面源条目下架。 */
+    const items = (lib.readAll() || []).filter((x) => x && x.enabled !== false && (x.urls || []).length && x.noSrc !== true);
     const limit = Number(o.limit) > 0 ? Math.floor(Number(o.limit)) : items.length;
     const conc = Math.max(1, Math.min(40, Number(o.concurrency) || 20));
     const timeout = Math.max(2000, Math.min(15000, Number(o.timeout) || 6000));

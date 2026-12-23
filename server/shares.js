@@ -60,34 +60,47 @@ function newCode(items) {
   return 'x' + Date.now().toString(36).slice(-6);
 }
 
-/* 建一条短链；同目标已存在则复用（避免刷爆存储） */
-function create(target, title) {
+/* 建一条短链；同目标已存在则复用（避免刷爆存储）
+   1.7.195：支持 ttlSec 短时效。客户把播放页/下载页链接转发到微信群时，
+   旧版一律 180 天有效，等于把入口长期撒出去；现在可指定小时级有效期，过期即失效。 */
+function create(target, title, ttlSec) {
   const t = safeTarget(target);
   if (!t) return { ok: false, error: '目标地址不合法（只接受 http(s) 公网地址或 # 开头的应用内路由）' };
   const db = load();
   const items = db.items;
   const now = Date.now();
+  const ttl = Number(ttlSec) > 0 ? Math.min(Number(ttlSec), TTL_DAYS * 86400) : 0;
   /* 过期与超量清理 */
   const keys = Object.keys(items);
   for (const k of keys) {
     const it = items[k];
     if (!it || !it.at || now - it.at > TTL_DAYS * 86400000) delete items[k];
+    else if (it.exp && now > it.exp) delete items[k];
   }
   const sorted = Object.keys(items).sort((a, b) => (items[a].at || 0) - (items[b].at || 0));
   while (sorted.length > CAP) { const k = sorted.shift(); delete items[k]; }
+  /* 复用只认「同目标且同有效期口径」，否则一个 2 小时的链接会被 180 天的复用覆盖 */
+  const exp = ttl ? now + ttl * 1000 : 0;
   let exist = null;
-  for (const k of Object.keys(items)) if (items[k].target === t) { exist = k; break; }
+  for (const k of Object.keys(items)) {
+    if (items[k].target !== t) continue;
+    if (!!items[k].exp !== !!exp) continue;
+    if (exp && items[k].exp && Math.abs(items[k].exp - exp) > 60000) continue;
+    exist = k;
+    break;
+  }
   if (exist) {
     items[exist].hits = (items[exist].hits || 0);
     items[exist].title = safeTitle(title) || items[exist].title || '';
     save(db);
-    return { ok: true, code: exist, target: t, reused: true };
+    return { ok: true, code: exist, target: t, reused: true, exp: items[exist].exp || 0, ttlSec: ttl };
   }
   const code = newCode(items);
   items[code] = { target: t, title: safeTitle(title), at: now, hits: 0 };
+  if (exp) items[code].exp = exp;
   const ok = save(db);
   if (!ok) return { ok: false, error: '短链写入失败（数据目录不可写）' };
-  return { ok: true, code: code, target: t, reused: false };
+  return { ok: true, code: code, target: t, reused: false, exp: exp, ttlSec: ttl };
 }
 
 function resolve(code) {
@@ -96,10 +109,15 @@ function resolve(code) {
   const db = load();
   const it = db.items[c];
   if (!it) return null;
+  /* 1.7.195：短时效链接过期就作废，并把记录清掉，别留着占坑 */
+  if (it.exp && Date.now() > it.exp) {
+    try { delete db.items[c]; save(db); } catch (e) {}
+    return { expired: true };
+  }
   it.hits = (it.hits || 0) + 1;
   it.last = Date.now();
   save(db);
-  return { target: it.target, title: it.title || '' };
+  return { target: it.target, title: it.title || '', exp: it.exp || 0 };
 }
 
 function list(limit) {
@@ -115,4 +133,51 @@ function info() {
   return { count: codes.length, cap: CAP, ttlDays: TTL_DAYS, data: DATA };
 }
 
-module.exports = { create, resolve, list, info, safeTarget, safeTitle, CAP, CODE_LEN };
+/* ---------------- 1.7.195 短时效签名（借鉴金牌影院播放地址的 auth_key 做法） ----------------
+   用法：把要外发的地址（播放页 / 下载页 / 片单页）签一次，链接带 kh_exp + kh_sig 两个参数。
+   好处：客户转发到群里，过期自动失效，不再是一个固定口令被长期白嫖；主机名/IP 变了也不影响
+   （签名面只算 path + query，迁移中枢地址不用重新发链接）。
+   secret 落在 data/share-secret.txt，首次自动生成，机器之间不共享（换机后旧链接失效，符合预期）。 */
+const SECRET_FP = path.join(DATA, 'share-secret.txt');
+let _secret = '';
+function secret() {
+  if (_secret) return _secret;
+  try { _secret = String(fs.readFileSync(SECRET_FP, 'utf8') || '').trim(); } catch (e) { _secret = ''; }
+  if (!_secret) {
+    _secret = crypto.randomBytes(24).toString('hex');
+    try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SECRET_FP, _secret, { mode: 0o600 }); } catch (e) { /* 只读目录就只在内存里生效 */ }
+  }
+  return _secret;
+}
+function signOf(surface, exp) {
+  return crypto.createHmac('sha1', secret()).update(String(surface) + '|' + String(exp)).digest('base64url').slice(0, 24);
+}
+function signUrl(rawUrl, ttlSec) {
+  const t = safeTarget(rawUrl);
+  if (!t || t[0] === '#') return { ok: false, error: '只支持 http(s) 公网地址' };
+  let parsed;
+  try { parsed = new URL(t); } catch (e) { return { ok: false, error: '地址不合法' }; }
+  const sec = Math.max(60, Math.min(Number(ttlSec) || 3600, 30 * 86400));
+  const exp = Math.floor(Date.now() + sec * 1000);
+  parsed.searchParams.delete('kh_exp');
+  parsed.searchParams.delete('kh_sig');
+  const surface = parsed.pathname + (parsed.search || '');
+  parsed.searchParams.set('kh_exp', String(exp));
+  parsed.searchParams.set('kh_sig', signOf(surface, exp));
+  return { ok: true, url: parsed.toString(), exp: exp, ttlSec: sec };
+}
+function verifySig(rawUrl) {
+  let parsed;
+  try { parsed = new URL(String(rawUrl == null ? '' : rawUrl)); } catch (e) { return { ok: false, why: '地址不合法' }; }
+  const exp = Number(parsed.searchParams.get('kh_exp') || 0);
+  const sig = String(parsed.searchParams.get('kh_sig') || '');
+  if (!(exp > 0) || !sig) return { ok: false, why: '缺少签名参数' };
+  if (Date.now() > exp) return { ok: false, why: '签名已过期', exp: exp };
+  parsed.searchParams.delete('kh_exp');
+  parsed.searchParams.delete('kh_sig');
+  const surface = parsed.pathname + (parsed.search || '');
+  if (sig !== signOf(surface, exp)) return { ok: false, why: '签名不匹配', exp: exp };
+  return { ok: true, exp: exp };
+}
+
+module.exports = { create, resolve, list, info, signUrl, verifySig, safeTarget, safeTitle, CAP, CODE_LEN };

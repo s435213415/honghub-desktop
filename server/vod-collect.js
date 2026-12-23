@@ -284,7 +284,10 @@ function parseEpisodes(v) {
         const playable = urls.filter((u) => !/\/share\//i.test(u));
         if (playable.length) urls.splice(0, urls.length, ...playable.concat(urls.filter((u) => /\/share\//i.test(u))));
       }
-      eps.push({ name: name.slice(0, 20) || ('第' + (eps.length + 1) + '集'), urls });
+      /* 1.7.195：分集带集号（no）。跨站合并/补集按集号对齐，不再靠数组位置——
+         某站缺一集时旧逻辑会把后面每集错位一位。 */
+      const _epName = name.slice(0, 20) || ('第' + (eps.length + 1) + '集');
+      eps.push({ name: _epName, no: vod.epNoOf(_epName) || (eps.length + 1), urls });
       /* 1.7.170：原来 300 集就截断，长综艺/长篇剧（Running Man 700+ 期）入库后选集翻不到头。
          放到 2000 集，正常剧集/综艺都够用，也防住异常站返回上万条把内存打爆。 */
       if (eps.length >= 2000) break;
@@ -518,6 +521,13 @@ async function probeItem(c, timeout, opts) {
    把真正只缺几集的连载剧挤出每轮 30 条的补集配额。 */
 function declaredInfo(c) {
   const t = String((c.subtitle || '') + ' ' + (c.remark || ''));
+  /* 1.7.195：先认「(12/24)」这种进度写法（金牌影院/部分苹果CMS 站的下发格式）。
+     它只出现在括号里，和日期 2023/12/01 不会混。总集数取分母，已更集数取分子。 */
+  const pair = t.match(/[（(]\s*(\d{1,4})\s*\/\s*(\d{1,4})\s*[）)]/);
+  if (pair) {
+    const total = Math.min(3000, parseInt(pair[2], 10) || 0);
+    if (total > 0) return { n: total, unit: '集', now: Math.min(3000, parseInt(pair[1], 10) || 0) };
+  }
   const m = t.match(/(\d{1,4})\s*(集|话|期)/) || t.match(/第\s*(\d{1,4})\s*(集|话|期)/);
   const n = m ? Math.min(3000, parseInt(m[1], 10) || 0) : 0;
   return { n: n, unit: m ? m[2] : '' };

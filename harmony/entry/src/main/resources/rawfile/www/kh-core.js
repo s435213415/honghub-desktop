@@ -2085,17 +2085,36 @@ function render(){
     else if(_libActive && KH_LIB.loading) _libHead = '正在从中枢加载片库…';
     else _libHead = '共 ' + allMovies().length + ' 部，点击海报直接播放';
     html += '<div class="section-head"><h2>分类片单</h2><span>' + _libHead + '</span></div><div class="chips">';
-    html += '<button class="chip ' + (state.category==='全部'?'on':'') + '" data-act="cat" data-cat="全部">全部</button>';
+    /* 1.7.195：分类 chips 带条数（全库分布）。客户一眼知道哪个分类有片、有多少，
+       不用逐类点进去才发现是空的。数据来自中枢 catCounts，没有就不显示。 */
+    var _cc = (typeof KH_LIB !== 'undefined' && KH_LIB && KH_LIB.catCounts) || {};
+    var _ccAll = Number(_cc['全部']) || 0;
+    html += '<button class="chip ' + (state.category==='全部'?'on':'') + '" data-act="cat" data-cat="全部">全部' +
+      (_ccAll > 0 ? '（' + _ccAll + '）' : '') + '</button>';
     for(var c=0;c<CATEGORIES.length;c++){
       var cat = CATEGORIES[c];
       if(cat === '全部') continue;   /* 1.7.143：上面已手写一个「全部」，CATEGORIES 里也含它，会重复出两个 */
-      html += '<button class="chip ' + (state.category===cat?'on':'') + '" data-act="cat" data-cat="' + esc(cat) + '">' + esc(cat) + '</button>';
+      var _cn = Number(_cc[cat]) || 0;
+      html += '<button class="chip ' + (state.category===cat?'on':'') + '" data-act="cat" data-cat="' + esc(cat) + '">' + esc(cat) +
+        (_cn > 0 ? '（' + _cn + '）' : '') + '</button>';
     }
     html += '</div>';
-    /* 年份筛选：全部 / 2020 及以后 / 2010–2019 / 2010 以前（yr 已在分类开头取好） */
+    /* 1.7.195：年份档优先用中枢下发的字典（每档带条数），拉不到才退回原来的固定三档。
+       条数为 0 的档直接不出——以前硬编码三档，客户点「2010 以前」看到 0 部以为片库坏了。 */
+    var _yrOpts = [{ key: '全部', label: '全部年份', n: -1 }];
+    var _fd = (typeof KH_VOD_FILTERS !== 'undefined' && KH_VOD_FILTERS && KH_VOD_FILTERS.data) || null;
+    if(_fd && _fd.years && _fd.years.length){
+      _fd.years.forEach(function(y){ if(y && y.n > 0) _yrOpts.push({ key: y.key, label: y.label, n: y.n }); });
+    } else {
+      ['2020 及以后', '2010–2019', '2010 以前'].forEach(function(y){ _yrOpts.push({ key: y, label: y, n: -1 }); });
+    }
+    if(yr && yr !== '全部' && !_yrOpts.filter(function(o){ return o.key === yr; }).length){
+      _yrOpts.push({ key: yr, label: yr, n: -1 });   /* 当前选中的档即使 0 部也要留一个可见，不然选中态消失 */
+    }
     html += '<div class="chips" style="margin-top:6px">' +
-      ['全部', '2020 及以后', '2010–2019', '2010 以前'].map(function(y){
-        return '<button class="chip ' + (yr === y ? 'on' : '') + '" data-act="cat-year" data-y="' + esc(y) + '">' + (y === '全部' ? '全部年份' : y) + '</button>';
+      _yrOpts.map(function(o){
+        return '<button class="chip ' + (yr === o.key ? 'on' : '') + '" data-act="cat-year" data-y="' + esc(o.key) + '">' +
+          esc(o.label) + (o.n > 0 ? '（' + o.n + '）' : '') + '</button>';
       }).join('') + '</div>';
     /* 1.7.95 标签筛选（台账 P2-B04）：内置片源没有「地区」字段，不编造地区维度，
        改用真实存在的标签（开源授权 / 动画 / 科幻 / 剧情 …）做第三维筛选。 */

@@ -1205,7 +1205,14 @@ function khLoadItemEps(m, cb){
         var u = normalizeResUrl(raw[j]);
         if(u && eus.indexOf(u) < 0) eus.push(u);
       }
-      if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), urls: eus });
+      if(eus.length) eps.push({ name: String((e && e.name) || ('第' + (eps.length + 1) + '集')).slice(0, 20), no: Number(e && e.no) || 0, urls: eus });
+    }
+    /* 1.7.195：按集号排序（中枢已排过，这里再保险一次）。全部集号有效且不重复才动顺序，
+       缺失/重复就保持服务端顺序，不做猜测。 */
+    if(eps.length > 1){
+      var _seen = {}, _okSort = true;
+      for(var q=0;q<eps.length;q++){ if(!(eps[q].no > 0) || _seen[eps[q].no]){ _okSort = false; break; } _seen[eps[q].no] = 1; }
+      if(_okSort) eps.sort(function(a,b){ return a.no - b.no; });
     }
     if(eps.length > 1){ m.eps = eps; m.epsN = eps.length; }
     khLog(eps.length > 1 ? 'INFO' : 'WARN', 'eps', String(m.title || m.id || '') + ' 分集 ' + eps.length +
@@ -1246,7 +1253,26 @@ function khLoadItemEps(m, cb){
    片库不再整套塞进 localStorage：分类/搜索/「加载更多」都直接向中枢要一页（/vod-page.json），
    库多大都能一页页翻到头，设备端只留当前页；拉不到（离线）时页面自动退回本机缓存的老逻辑。 */
 var KH_LIB_LIMIT = 120;
-var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null, local: false, retryAt: 0, tagCounts: [] };
+var KH_LIB = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, opt: null, local: false, retryAt: 0, tagCounts: [], catCounts: {}, totalAll: 0 };
+/* 1.7.195 筛选项字典（中枢 /api/vod/filters 下发）：分类条数、年份桶条数、排序项。
+   以前年份 chips 硬编码在客户端，库内年份分布一变就出现「点进去 0 部」，
+   字典跟数据走才不会错。拉取失败时前端自动退回原来的三档硬编码。 */
+var KH_VOD_FILTERS = { at: 0, data: null };
+function khVodFiltersFetch(){
+  if(Date.now() - (KH_VOD_FILTERS.at || 0) < 300000) return;
+  var base = khVodHubBase();
+  if(!base) return;
+  KH_VOD_FILTERS.at = Date.now();
+  fetch(base + '/api/vod/filters', { cache: 'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(d){
+      if(d && d.ok){ KH_VOD_FILTERS.data = d; try{ if(typeof render === 'function') render(); }catch(e){} }
+    })
+    .catch(function(e){
+      KH_VOD_FILTERS.at = 0;   /* 失败不占节流位，下次进分类页再试 */
+      try{ khLog('WARN', 'filters', '筛选项字典拉取失败 ' + ((e && e.message) || e)); }catch(e2){}
+    });
+}
 var KH_SRCH = { key: '', loading: false, loaded: false, err: '', items: [], total: 0, next: 0, local: false, retryAt: 0 };
 var KH_LIB_BYID = {};   /* 当页条目登记表：findMovie 找不到本地缓存时来这里找，播放/选集才拿得到 */
 function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }catch(e){ return false; } }
@@ -1489,12 +1515,18 @@ function khLibFetch(append, keyAt){
     /* 1.7.164：中枢给的全库二级分类统计（按当前大类/年份算），分类页据此出 chips，
        不再只能从已加载的那一页里凑标签。 */
     KH_LIB.tagCounts = Array.isArray(d && d.tagCounts) ? d.tagCounts : (KH_LIB.tagCounts || []);
+    /* 1.7.195：分类条数直接显示在分类 chips 上（以前只有选中后才知道有多少部）。
+       catCounts 是全库分布，与当前年份/搜索无关，正好当"这个分类有多少片"用。 */
+    KH_LIB.catCounts = (d && d.catCounts && typeof d.catCounts === 'object') ? d.catCounts : (KH_LIB.catCounts || {});
+    KH_LIB.totalAll = Number(d && d.totalAll) || KH_LIB.totalAll || 0;
     KH_LIB.next = opt.offset + arr.length;
     KH_LIB.loaded = true; KH_LIB.loading = false; KH_LIB.err = '';
     /* 1.7.161：记住这份数据是不是内置片库兜底。兜底就置 local，让 khLibEnsure 限流重试中枢，
        中枢恢复后自动切回实时片单，不会一直停在旧快照上。 */
     KH_LIB.local = !!(d && d.local);
     if(!KH_LIB.local) KH_LIB.retryAt = 0;
+    /* 1.7.195：顺手拉一次筛选项字典（5 分钟节流），分类页的年份/排序就不会写死 */
+    try{ khVodFiltersFetch(); }catch(eF){}
     try{ if(typeof render === 'function') render(); }catch(e){}
   }).catch(function(e){
     if(KH_LIB.key !== keyAt) return;

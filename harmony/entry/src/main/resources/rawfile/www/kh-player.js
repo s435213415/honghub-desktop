@@ -300,9 +300,21 @@ function openPlayer(m, startIndex){
   els.title.textContent = isLive
     ? ('● LIVE　CH ' + String(m.channel.no).padStart(2,'0') + '　·　' + m.title + '　｜　' + m.channel.group)
     : (m.title + khEpSuffix(m) + '　·　' + m.year + (m.rating > 0 ? '　★ ' + m.rating.toFixed(1) : ''));
-  els.info.textContent = isLive
-    ? (m.desc + '　｜　直播不记录观看进度')
-    : (m.desc + '　｜　主演：' + m.cast + '　｜　' + m.tags.join(' / '));
+  /* 1.7.195：主演改成可点标签 —— 点一下按这位演员找片（借鉴找剧AI 的「按演员继续发现」）。
+     导演维度暂不做：库里还没有 director 字段，等采集侧补上再开。 */
+  if(isLive){
+    els.info.textContent = m.desc + '　｜　直播不记录观看进度';
+  } else {
+    var _castNames = String(m.cast || '').split(/[,，\/、]/).map(function(s){ return s.trim(); }).filter(function(s){ return s && s.length <= 20; }).slice(0, 6);
+    var _castHtml = _castNames.length
+      ? _castNames.map(function(nm){
+          return '<button class="cast-chip" data-act="search-actor" data-name="' + esc(nm) + '" title="按演员「' + esc(nm) + '」找片">' + esc(nm) + '</button>';
+        }).join('')
+      : '';
+    els.info.innerHTML = esc(m.desc)
+      + (m.cast ? '　｜　主演：' + (_castHtml || esc(m.cast)) : '')
+      + '　｜　' + (m.tags || []).map(function(t){ return esc(t); }).join(' / ');
+  }
   els.favBtn.style.display = (m.custom || isLive) ? 'none' : '';
   try{
     var bwl = document.getElementById('btnWatchLater');
@@ -365,14 +377,58 @@ function khEpSuffix(m){
   var e = eps[i] || eps[0];
   return '　·　' + (e.name || ('第' + (i + 1) + '集')) + '（共 ' + eps.length + ' 集）';
 }
+/* 1.7.194：从 subtitle/remark 读站点标称集数（「更新至 120 集」），用来跟片库实际分集对齐 */
+function khEpsDeclare(m){
+  var s = '';
+  try{ s = String((m && m.subtitle) || '') + ' ' + String((m && m.remark) || ''); }catch(e){}
+  var mm = /(\d{1,4})\s*(?:集|话)/.exec(s);
+  return mm ? Math.min(3000, parseInt(mm[1],10)||0) : 0;
+}
 function khEpsBlockHtml(m){
   var eps = khEpList(m);
-  if(!eps.length) return '';
+  var _dec = khEpsDeclare(m);
+  var _have = eps.length;
+  /* 1.7.195 页面型源：只登记片库、不给直连片源（取流要动态签名，地址还会小时级过期）。
+     这类条目点播放只会打开原站网页，客户容易以为「坏了」，所以先把话说清楚。
+     注意它可能同时带着 packed 标记，这里要排在 packed 前面。 */
+  if(m && m.noSrc === true){
+    return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+      '<div style="font-weight:700;margin-bottom:4px">🔁 本条目只登记片库</div>' +
+      '<div style="opacity:.8;font-size:12px;line-height:1.6">' +
+      (_dec > 0 ? ('站点标称 ' + _dec + ' 集。') : '') +
+      '这个源没有可直连的播放地址（取流要动态签名，地址小时级过期），所以只登记了剧目信息。<br>' +
+      '点「换源」从别的站取可播线路，一般几秒就能找到；也可以直接播放，会打开原站网页。</div></div>';
+  }
+  /* 1.7.194 合集识别：站点把整部短剧/漫剧打包成一条流时，界面原来什么选集块都不出，
+     客户只看到「1 集」，以为丢集。这里明确写出来「整部打包 · 全 N 集 · 一集到底」。 */
+  if(m && m.packed === true && eps.length <= 1){
+    var _pn = Number(m.packedEps) || 0;
+    var _mins = Math.round((Number(m.durMs) || 0) / 60000);
+    return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+      '<div style="font-weight:700;margin-bottom:4px">📦 整部打包（一集到底）</div>' +
+      '<div style="opacity:.8;font-size:12px;line-height:1.6">' +
+      (_pn > 0 ? ('全 ' + _pn + ' 集') : '全集') +
+      (_mins > 0 ? ('　·　总时长 ' + _mins + ' 分钟') : '') +
+      '<br>本站点把整部放在一条播放地址里，播放会一路接下去，不需要选集。</div></div>';
+  }
+  if(!eps.length){
+    /* 1.7.194：站点标称多集、片库只有一条地址时，把真相写出来，别让客户以为断更或丢集 */
+    if(_dec >= 2){
+      return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+        '<div style="font-weight:700;margin-bottom:4px">⚠️ 本站只给到 1 集</div>' +
+        '<div style="opacity:.8;font-size:12px;line-height:1.6">站点标称 ' + _dec + ' 集，分集还没取到完整。<br>' +
+        '后台正在补，补到会自动出现在选集里；也可以点「换源」找别的站。</div></div>';
+    }
+    return '';
+  }
   var cur = Number(state.epIndex) || 0;
   /* 1.7.152：选集不再塞进 132px 的小滚动框（旧版只露得出约 12 集，用户以为「集数不全」）。
      直接把全部集数铺开，由右栏整体滚动查看。 */
   var html = '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
-    '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集' + (eps.length > 24 ? ' · 往下滑看全部' : '') + '）</div>' +
+    '<div style="font-weight:700;margin-bottom:6px">📺 选集（共 ' + eps.length + ' 集' + (eps.length > 24 ? ' · 往下滑看全部' : '') +
+    (_dec > 0 ? (' · 站点标称 ' + _dec + ' 集') : '') + '）</div>' +
+    (_dec > eps.length ? ('<div style="opacity:.75;font-size:12px;margin-bottom:6px">还差第 ' + (eps.length + 1) + '–' + _dec +
+      ' 集，后台按小时在补；急看可点「换源」换别的站。</div>') : '') +
     '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px">';
   for(var i=0;i<eps.length;i++){
     var _dlHas = '';

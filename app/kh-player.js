@@ -300,9 +300,21 @@ function openPlayer(m, startIndex){
   els.title.textContent = isLive
     ? ('● LIVE　CH ' + String(m.channel.no).padStart(2,'0') + '　·　' + m.title + '　｜　' + m.channel.group)
     : (m.title + khEpSuffix(m) + '　·　' + m.year + (m.rating > 0 ? '　★ ' + m.rating.toFixed(1) : ''));
-  els.info.textContent = isLive
-    ? (m.desc + '　｜　直播不记录观看进度')
-    : (m.desc + '　｜　主演：' + m.cast + '　｜　' + m.tags.join(' / '));
+  /* 1.7.195：主演改成可点标签 —— 点一下按这位演员找片（借鉴找剧AI 的「按演员继续发现」）。
+     导演维度暂不做：库里还没有 director 字段，等采集侧补上再开。 */
+  if(isLive){
+    els.info.textContent = m.desc + '　｜　直播不记录观看进度';
+  } else {
+    var _castNames = String(m.cast || '').split(/[,，\/、]/).map(function(s){ return s.trim(); }).filter(function(s){ return s && s.length <= 20; }).slice(0, 6);
+    var _castHtml = _castNames.length
+      ? _castNames.map(function(nm){
+          return '<button class="cast-chip" data-act="search-actor" data-name="' + esc(nm) + '" title="按演员「' + esc(nm) + '」找片">' + esc(nm) + '</button>';
+        }).join('')
+      : '';
+    els.info.innerHTML = esc(m.desc)
+      + (m.cast ? '　｜　主演：' + (_castHtml || esc(m.cast)) : '')
+      + '　｜　' + (m.tags || []).map(function(t){ return esc(t); }).join(' / ');
+  }
   els.favBtn.style.display = (m.custom || isLive) ? 'none' : '';
   try{
     var bwl = document.getElementById('btnWatchLater');
@@ -376,6 +388,17 @@ function khEpsBlockHtml(m){
   var eps = khEpList(m);
   var _dec = khEpsDeclare(m);
   var _have = eps.length;
+  /* 1.7.195 页面型源：只登记片库、不给直连片源（取流要动态签名，地址还会小时级过期）。
+     这类条目点播放只会打开原站网页，客户容易以为「坏了」，所以先把话说清楚。
+     注意它可能同时带着 packed 标记，这里要排在 packed 前面。 */
+  if(m && m.noSrc === true){
+    return '<div class="aside-item" style="cursor:default;display:block;padding:10px;grid-column:1/-1">' +
+      '<div style="font-weight:700;margin-bottom:4px">🔁 本条目只登记片库</div>' +
+      '<div style="opacity:.8;font-size:12px;line-height:1.6">' +
+      (_dec > 0 ? ('站点标称 ' + _dec + ' 集。') : '') +
+      '这个源没有可直连的播放地址（取流要动态签名，地址小时级过期），所以只登记了剧目信息。<br>' +
+      '点「换源」从别的站取可播线路，一般几秒就能找到；也可以直接播放，会打开原站网页。</div></div>';
+  }
   /* 1.7.194 合集识别：站点把整部短剧/漫剧打包成一条流时，界面原来什么选集块都不出，
      客户只看到「1 集」，以为丢集。这里明确写出来「整部打包 · 全 N 集 · 一集到底」。 */
   if(m && m.packed === true && eps.length <= 1){

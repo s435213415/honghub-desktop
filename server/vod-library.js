@@ -44,8 +44,35 @@ function titleKey(title) {
 
 /* 一条记录的合法形态：{ id, title, category, subtitle, urls[1..3], eps?, note, enabled }
    urls 只收 http/https，且去掉重复；title 去首尾空格并裁到 60 字。
-   1.7.126 起支持 eps（分集）：[{ name, urls[1..3] }]，只有真多集才存。
+   1.7.126 起支持 eps（分集）：[{ name, no, urls[1..3] }]，只有真多集才存。
+   1.7.195 起分集带 no（集号）：跨站合并、补集、续播都按集号对齐，不再靠「数组第几个」——
+   某站缺一集时，旧逻辑会把后面每集都错位一位（客户点第 5 集播出第 4 集）。
    有 eps 时 urls 表示「首集的三路地址」，老客户端只吃 urls 也能照常播第一集。 */
+/* 从分集名解析集号：第01集 / 12 / EP12 / S01E12 / 第1-2集 都按首个数字取。
+   解析不出（预告、花絮、正片）返回 0，由调用方按位置兜底。 */
+function epNoOf(name) {
+  const s = String(name == null ? '' : name).trim();
+  if (!s) return 0;
+  let m = /第\s*(\d{1,4})\s*[集话期回]/.exec(s);
+  if (m) return Number(m[1]) || 0;
+  m = /(?:S\d{1,2})?E(?:P)?\s*\.?\s*(\d{1,4})/i.exec(s);
+  if (m) return Number(m[1]) || 0;
+  m = /(\d{1,4})/.exec(s);
+  if (m) return Number(m[1]) || 0;
+  return 0;
+}
+/* 集号全有效且不重复时按集号升序重排：采集站里确实存在「20→19→…→01」倒序下发的，
+   不纠正的话选集里第 1 个按钮是最后一集。有任何集号缺失/重复就保持原顺序，不做猜测。 */
+function sortEpsByNo(list) {
+  if (!Array.isArray(list) || list.length < 2) return list || [];
+  const seen = new Set();
+  for (const e of list) {
+    if (!e || !(e.no > 0)) return list;
+    if (seen.has(e.no)) return list;
+    seen.add(e.no);
+  }
+  return list.slice().sort((a, b) => a.no - b.no);
+}
 function normEps(raw) {
   const list = Array.isArray(raw) ? raw : [];
   const out = [];
@@ -61,10 +88,14 @@ function normEps(raw) {
       if (us.length >= 3) break;
     }
     if (!us.length) continue;
-    out.push({ name, urls: us });
-    if (out.length >= 300) break;
+    const rawNo = Number(e.no);
+    const no = (isFinite(rawNo) && rawNo > 0) ? Math.min(9999, Math.floor(rawNo)) : (epNoOf(name) || (out.length + 1));
+    out.push({ name, no, urls: us });
+    /* 1.7.195：上限 300 → 2000，与采集侧 parseEpisodes 对齐。旧值会把长综艺/长篇动画
+       （Running Man 700+ 期这类）在入库这一步砍到 300 集，客户看起来就是「后面全丢了」。 */
+    if (out.length >= 2000) break;
   }
-  return out;
+  return sortEpsByNo(out);
 }
 function normItem(raw) {
   if (!raw || typeof raw !== 'object') throw bad('条目不是对象');
@@ -139,6 +170,14 @@ function normItem(raw) {
   else if (raw.packed === false) out.packed = false;
   if (Number(raw.durMs) > 0) out.durMs = Number(raw.durMs);
   if (Number(raw.packedEps) > 0) out.packedEps = Number(raw.packedEps);
+  /* 1.7.195：页面型源（只登记片库、不供直连片源）。urls 存官方播放页、format=web，
+     noSrc 让客户端优先跨站换源拿真地址，换不到才落回网页入口；pageUrl 留原站详情页便于排查。 */
+  if (raw.noSrc === true) {
+    out.noSrc = true;
+    out.srcSite = String(raw.srcSite == null ? '' : raw.srcSite).slice(0, 20);
+    const pu = String(raw.pageUrl == null ? '' : raw.pageUrl).trim();
+    if (/^https?:\/\//i.test(pu)) out.pageUrl = pu.slice(0, 400);
+  }
   return out;
 }
 
@@ -217,6 +256,13 @@ function toResource(x) {
      结果 3154 条中枢片全被标成「自建」，分类页标签筛选只剩一个值、点了也不过滤。 */
   if (Array.isArray(x.tags) && x.tags.length) r.tags = x.tags.slice(0, 4).map((t) => String(t).slice(0, 12));
   if (x.cast) r.cast = String(x.cast).slice(0, 60);
+  /* 1.7.195：页面型源只登记片库。带出去让客户端详情页提示「播放自动换源」，
+     并且不要把它当成可直连的 web 片源去体检/预探。 */
+  if (x.noSrc === true) {
+    r.noSrc = true;
+    r.srcSite = x.srcSite || '';
+    if (x.pageUrl) r.pageUrl = x.pageUrl;
+  }
   return r;
 }
 
@@ -353,12 +399,15 @@ function query(opt) {
   let mergedGroups = 0;
   if (mergeOn) {
     const groups = new Map();
+    /* 1.7.195：分组键里的年份改用 yearOf(subtitle) 解析。旧代码取 x.year，而 normItem 从来不存
+       year 字段 → 恒为空字符串，等于所有同名剧全并成一张卡（2010 版和 2024 版混在一起）。
+       现在同片名不同年份分开显示，与入库合并口径一致。 */
     const keyOf = (x) => {
       const t = String(x.title || '').toLowerCase()
         .replace(/[（(\[【][^）)\]】]*[）)\]】]/g, '')
         .replace(/第[一二三四五六七八九十百\d]+季/g, '')
         .replace(/[\s·:：\-—_.,，。!！?？'"“”‘’|/\\]/g, '');
-      return t + '|' + String(x.year || '');
+      return t + '|' + String(yearOf(x) || '');
     };
     for (const x of items) {
       const k = keyOf(x);
@@ -404,6 +453,40 @@ function query(opt) {
     tagCounts,
     generatedAt: new Date().toISOString(),
     resources: page
+  };
+}
+
+/* 1.7.195 筛选项字典：分类条数、年份桶、排序、格式全部由中枢按真实数据算好下发。
+   起因：年份 chips 和排序项一直硬编码在客户端，采集站一换、库内年份分布变了，
+   界面上就出现「2010 以前」点进去 0 部，或者新分类根本不出现。字典跟数据走才不会再错。 */
+function filterDict() {
+  const all = readAll().filter((x) => x.enabled !== false);
+  const catMap = {};
+  CATS.forEach((c) => { catMap[c] = 0; });
+  const yearMap = { '2020 及以后': 0, '2010–2019': 0, '2010 以前': 0, '未知年份': 0 };
+  const fmtMap = {};
+  all.forEach((x) => {
+    if (catMap[x.category] != null) catMap[x.category]++;
+    const y = yearOf(x);
+    if (y >= 2020) yearMap['2020 及以后']++;
+    else if (y >= 2010) yearMap['2010–2019']++;
+    else if (y > 0) yearMap['2010 以前']++;
+    else yearMap['未知年份']++;
+    const f = x.format || 'm3u8';
+    fmtMap[f] = (fmtMap[f] || 0) + 1;
+  });
+  return {
+    ok: true,
+    schema: 1,
+    kind: 'vod-filters',
+    total: all.length,
+    cats: CATS.map((c) => ({ key: c, label: c, n: catMap[c] })).filter((x) => x.n > 0),
+    years: ['2020 及以后', '2010–2019', '2010 以前'].map((k) => ({ key: k, label: k, n: yearMap[k] })),
+    yearsUnknown: yearMap['未知年份'],
+    sorts: [{ key: 'hot', label: '按热度' }, { key: 'new', label: '最新入库' }],
+    formats: Object.keys(fmtMap).map((f) => ({ key: f, label: FORMAT_LABELS[f] || f, n: fmtMap[f] }))
+      .sort((a, b) => b.n - a.n),
+    generatedAt: new Date().toISOString()
   };
 }
 
@@ -496,14 +579,43 @@ function updatesFor(titles) {
 }
 
 /* 同一部片的多来源合并：URL 最多留 6 路（线路并集越多，换源成功的概率越高），
-   分集取更全的一份，封面评分补空 */
+   分集按集号并集（1.7.195），封面评分补空 */
+/* 1.7.195 分集按集号并集：以前是「谁集数多就整份替换」，被替换的那份里
+   本站已经能播的地址就丢了，而且两边编号体系不同时会整体错位。
+   现在以集号为主键取并集：同名集号合并线路（已有地址排前），对方没给的集号补回来。
+   护栏：两边最大集号差太多（>1.6 倍 + 5）时说明不是同一套编号（合集流量站 vs 分集站），
+   这时只取集数更全的一份，不硬拼。 */
+function mergeEpsAsUnion(oldEps, newEps) {
+  const a = Array.isArray(oldEps) ? oldEps : [];
+  const b = Array.isArray(newEps) ? newEps : [];
+  if (!a.length) return sortEpsByNo(b.slice());
+  if (!b.length) return a;
+  const maxA = Math.max.apply(null, a.map((e) => (e && e.no) || 0));
+  const maxB = Math.max.apply(null, b.map((e) => (e && e.no) || 0));
+  const bigger = Math.max(maxA, maxB), smaller = Math.min(maxA, maxB);
+  if (smaller > 0 && bigger > smaller * 1.6 + 5) return (b.length >= a.length) ? b : a;
+  const keyOf = (e, i) => (e && e.no > 0) ? ('n' + e.no) : ('i' + i);
+  const oldMap = new Map();
+  a.forEach((e, i) => { oldMap.set(keyOf(e, i), e); });
+  const out = b.map((e, i) => {
+    const o = oldMap.get(keyOf(e, i));
+    if (!o) return e;
+    const urls = (o.urls || []).slice();
+    (e.urls || []).forEach((u) => { if (urls.indexOf(u) < 0 && urls.length < 3) urls.push(u); });
+    return { name: e.name, no: e.no, urls };
+  });
+  /* 对方缺的集号补回来（避免「新的更全」把旧站独有的几集冲掉） */
+  const have = new Set(out.map((e, i) => keyOf(e, i)));
+  a.forEach((e, i) => { const k = keyOf(e, i); if (!have.has(k)) { out.push(e); have.add(k); } });
+  const sorted = sortEpsByNo(out);
+  return sorted;
+}
 function mergeInto(existing, incoming) {
   const urls = (existing.urls || []).slice();
   (incoming.urls || []).forEach((u) => { if (urls.indexOf(u) < 0 && urls.length < 6) urls.push(u); });
   existing.urls = urls;
-  const oldEps = Array.isArray(existing.eps) ? existing.eps.length : 0;
-  const newEps = Array.isArray(incoming.eps) ? incoming.eps.length : 0;
-  if (newEps > oldEps) existing.eps = incoming.eps;
+  const merged = mergeEpsAsUnion(existing.eps, incoming.eps);
+  if (merged && merged.length) existing.eps = merged;
   if (!existing.cover && incoming.cover) existing.cover = incoming.cover;
   if (!existing.rating && incoming.rating) existing.rating = incoming.rating;
   if ((!existing.subtitle || !String(existing.subtitle).trim()) && incoming.subtitle) existing.subtitle = incoming.subtitle;
@@ -511,14 +623,26 @@ function mergeInto(existing, incoming) {
   return existing;
 }
 
-/* 批量导入：按 title 归并（同片不同站只更新、不新增）；id 相同直接覆盖更新。
-   1.7.152 起不再按 MAX 截断；2026-12-17 起同名片源合并多路地址，避免片库里同一部剧重复出现。 */
+/* 批量导入：按「片名 + 年份」归并（同片不同站只更新、不新增）；id 相同直接覆盖更新。
+   1.7.152 起不再按 MAX 截断；2026-12-17 起同名片源合并多路地址，避免片库里同一部剧重复出现。
+   1.7.195：合并键加年份。旧逻辑只按片名合并，2010 版和 2024 版同名剧会被并成一条、
+   线路混在一起（点开一部片，换源换到另一部剧）；同名不同年现在分开存。
+   一方没有年份时仍按片名兜底，但只在候选唯一时合并，不猜。 */
 function addMany(list) {
   if (!Array.isArray(list)) throw bad('items 必须是数组');
   const items = readAll();
   const idx = new Map();
-  const byTitle = new Map();
-  items.forEach((x, i) => { idx.set(x.id, i); const k = titleKey(x.title); if (k && !byTitle.has(k)) byTitle.set(k, i); });
+  const byTY = new Map();         /* 片名|年份 → 下标 */
+  const byTitleAll = new Map();   /* 片名 → 下标列表（无年份兜底用） */
+  items.forEach((x, i) => {
+    idx.set(x.id, i);
+    const tk = titleKey(x.title);
+    if (!tk) return;
+    const y = yearOf(x);
+    if (y > 0) { const k = tk + '|' + y; if (!byTY.has(k)) byTY.set(k, i); }
+    const arr = byTitleAll.get(tk);
+    if (arr) arr.push(i); else byTitleAll.set(tk, [i]);
+  });
   let added = 0, updated = 0, rejected = 0;
   const errors = [];
   const updEvents = [];
@@ -546,11 +670,26 @@ function addMany(list) {
       updated++;
     } else {
       const tk = titleKey(it.title);
-      if (tk && byTitle.has(tk)) {
-        mergeInto(items[byTitle.get(tk)], it);
+      const y = yearOf(it);
+      let hit = -1;
+      if (tk) {
+        if (y > 0 && byTY.has(tk + '|' + y)) hit = byTY.get(tk + '|' + y);
+        if (hit < 0) {
+          const cand = (byTitleAll.get(tk) || []).filter((i2) => !(yearOf(items[i2]) > 0 && y > 0));
+          if (cand.length === 1) hit = cand[0];
+        }
+      }
+      if (hit >= 0) {
+        const ev = diffUpdate(items[hit], it);
+        if (ev) updEvents.push(Object.assign({ title: it.title }, ev));
+        mergeInto(items[hit], it);
         updated++;
       } else {
-        if (tk) byTitle.set(tk, items.length);
+        if (tk) {
+          const arr = byTitleAll.get(tk);
+          if (arr) arr.push(items.length); else byTitleAll.set(tk, [items.length]);
+          if (y > 0) { const k2 = tk + '|' + y; if (!byTY.has(k2)) byTY.set(k2, items.length); }
+        }
         idx.set(it.id, items.length);
         items.push(it);
         added++;
@@ -593,14 +732,17 @@ function exportFiltered(dst) {
   return { ok: true, total: items.length, kept: keep.length, dropped: items.length - keep.length };
 }
 
-/* 一次性整理历史重复：同名只留最早一条，多路地址/分集合并进去 */
+/* 一次性整理历史重复：同片同年版只留最早一条，多路地址/分集合并进去。
+   1.7.195：与 addMany 同口径加年份，不再把同名不同年的剧并成一条。 */
 function dedupeByTitle() {
   const items = readAll();
   const before = items.length;
   const out = [];
   const map = new Map();
   for (const x of items) {
-    const k = titleKey(x.title) || x.id;
+    const tk = titleKey(x.title) || x.id;
+    const y = yearOf(x);
+    const k = y > 0 ? (tk + '|' + y) : tk;
     if (map.has(k)) mergeInto(out[map.get(k)], x);
     else { map.set(k, out.length); out.push(x); }
   }
@@ -671,4 +813,4 @@ function itemById(id) {
   return it;
 }
 
-module.exports = { snapshot, query, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, purgeBlocked, exportFiltered, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };
+module.exports = { snapshot, query, filterDict, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, epNoOf, diffUpdate, mergeEpsAsUnion, dedupeByTitle, purgeBlocked, exportFiltered, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };
