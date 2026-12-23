@@ -280,8 +280,15 @@ if (fs.existsSync(ENDPOINT)) {
   try {
     ep.versionName = VER;
     ep.versionCode = M.versionCode;
-    ep.desktopUrl = String(ep.baseUrl || BASE).replace(/\/+$/, '') + '/honghub/v' + VER + '/desktop-setup.exe' + Q;
-    ep.hapUrl = String(ep.baseUrl || BASE).replace(/\/+$/, '') + '/honghub/v' + VER + '/HongHubMovie.hap' + Q;
+    /* 1.7.200：下载地址口径必须跟 distribution 走，不能无条件写 /honghub/v<版本>/。
+       direct-funnel（本机中枢直出）只有 /download/<文件名> 这条路；
+       /honghub/v<版本>/ 是第三方镜像站的目录口径，写进 direct-funnel 的端点等于给客户一个 404。
+       （1.7.194~1.7.199 一直这么写，客户按它拼链接必 404；更新走的是动态 remote-manifest 才没炸。） */
+    const _base = String(ep.baseUrl || BASE).replace(/\/+$/, '');
+    const _direct = String(ep.distribution || '') === 'direct-funnel';
+    const _dir = _direct ? '/download/' : ('/honghub/v' + VER + '/');
+    ep.desktopUrl = _base + _dir + 'desktop-setup.exe' + Q;
+    ep.hapUrl = _base + _dir + 'HongHubMovie.hap' + Q;
     if (!DRY) fs.writeFileSync(ENDPOINT, JSON.stringify(ep, null, 2) + '\n', 'utf8');
     log('  随包端点版本已对齐：' + ep.baseUrl + (Q || '') + ' · v' + VER + (LOCAL_MODE ? '（本机镜像）' : ''));
   } catch (e) { log('  随包端点更新失败：' + e.message); }
