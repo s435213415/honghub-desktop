@@ -225,6 +225,84 @@ function run(opts) {
     ok('发布目录 dist/public/honghub/v' + V + ' 与 dist 产物一致');
   } else warn('dist/public/honghub/v' + V + ' 不存在（本版尚未组装发布目录）');
 
+  /* —— 8) 开鸿出厂片库随包 ——
+     1.7.199 踩坑：build_hap.py 每次 rmtree 重建 www，内置片库被整目录抹掉，
+     HAP 里 www/seed 一直是空的，开鸿客户装完首屏「共 0 部」，没有任何门禁拦过。 */
+  {
+    let zipRead = null;
+    try { zipRead = require('./lib/zip-read'); } catch (e) { zipRead = null; }
+    const haps = ['HongHubMovie.hap', 'honghub-harmony.hap', 'HongHubMovie-dev.hap'];
+    let seen = 0;
+    for (const n of haps) {
+      const p = path.join(DIST, n);
+      if (!exists(p)) continue;
+      seen++;
+      if (!zipRead) { warn('缺少 scripts/lib/zip-read.js，无法校验 ' + n + ' 内片库'); continue; }
+      let names = [];
+      try { names = (zipRead.entries(p).out || []).map((x) => x.name); } catch (e) { bad(n + ' 读取失败：' + e.message); continue; }
+      const hit = names.filter((x) => /rawfile\/www\/seed\/vod\.jsonl$/i.test(String(x)));
+      if (!hit.length) bad(n + ' 缺少出厂片库 www/seed/vod.jsonl（开鸿客户首屏会是空库）');
+      else {
+        const eps = names.filter((x) => /rawfile\/www\/seed\/eps\//i.test(String(x))).length;
+        let rows = 0;
+        if (n === 'HongHubMovie.hap') {
+          try {
+            const txt = zipRead.readText(p, hit[0], 'utf8');
+            rows = String(txt).split('\n').filter((l) => l.trim()).length;
+            if (rows < 1000) bad(n + ' 出厂片库只有 ' + rows + ' 行（应 ≥1000，疑似生成不完整）');
+          } catch (e) { warn(n + ' 片库条目读取失败：' + e.message); }
+        }
+        ok(n + ' 内含出厂片库' + (rows ? ('：' + rows + ' 条') : '') + (eps ? ('（分集表 ' + eps + ' 项）') : ''));
+      }
+    }
+    if (!seen) warn('dist 里没有 HAP，跳过出厂片库检查');
+  }
+
+  /* —— 9) 桌面交付目录与 dist 一致 ——
+     1.7.199 踩坑：dist 已出 1.7.199 变体，交付目录里还是 1.7.198 的旧 -dev/-store，
+     拿到手的包和校验值对不上，没有任何门禁看过交付目录。 */
+  {
+    const os = require('os');
+    const cands = [
+      process.env.KH_DELIVERY_DIR,
+      path.join(os.homedir(), 'Desktop', '鸿汇影项目', '交付', '当前版本'),
+      path.join(ROOT, '交付', '当前版本')
+    ].filter(Boolean);
+    const dl = cands.find((p) => { try { return fs.existsSync(p); } catch (e) { return false; } });
+    if (!dl) warn('未找到桌面交付目录（可设 KH_DELIVERY_DIR），跳过交付一致性检查');
+    else {
+      const names = [
+        '鸿汇影桌面版 Setup ' + V + '.exe',
+        '鸿汇影免安装 ' + V + '.zip',
+        'HongHubMovie.hap',
+        'HongHubMovie-dev.hap',
+        'HongHubMovie-store.hap'
+      ];
+      let n0 = 0;
+      for (const name of names) {
+        const dp = path.join(dl, name);
+        if (!exists(dp)) { warn('交付目录缺 ' + name); continue; }
+        let sp = path.join(DIST, name);
+        if (name.indexOf('Setup') >= 0) {
+          const alias = path.join(DIST, 'desktop-setup.exe');
+          if (exists(alias)) sp = alias;
+        }
+        if (!exists(sp)) { warn('dist 缺对应产物，跳过 ' + name); continue; }
+        n0++;
+        if (sha(dp) !== sha(sp)) bad('交付目录 ' + name + ' 与 dist 产物不一致（拿到的包是旧的）');
+        else ok('交付目录 ' + name + ' 与 dist 一致');
+      }
+      for (const n of ['HongHubMovie.hap', 'HongHubMovie-dev.hap', 'HongHubMovie-store.hap']) {
+        const f = path.join(dl, n + '.sha256');
+        const t = path.join(dl, n);
+        if (!exists(f) || !exists(t)) continue;
+        const want = String(fs.readFileSync(f, 'utf8')).trim().split(/\s+/)[0].toLowerCase();
+        if (want !== sha(t)) bad(n + '.sha256 与文件不符（校验值过期）');
+      }
+      if (n0) ok('桌面交付目录一致性检查完成（' + n0 + ' 项）');
+    }
+  }
+
   return finish();
 
   function finish() {

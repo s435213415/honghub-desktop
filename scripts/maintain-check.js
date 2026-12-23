@@ -10,6 +10,8 @@
  *   5) 备份盘：D 盘在线 + 代码 bundle 新鲜度（>3 天未更新告警）
  *   6) 上报体量：reports.jsonl 行数/体积，>30MB 提示归档
  *   7) 过期计划任务：1.7.16x 遗留的 Disabled 任务堆积
+ *   8) AI 自修闭环（1.7.200）：每天真跑一轮 POST /api/bugfix/run，
+ *      有 manual/unresolved 未自动处置项直接判严重（以前只在出包前 verify-release 里跑，平时没人盯）
  *
  * 用法：node scripts/maintain-check.js [--json]
  * 退出码：0 = 有告警但无严重项；1 = 有严重项（可被计划任务当失败处理）
@@ -91,10 +93,21 @@ function cmpPkg(name, localPath, declaredSize, declaredSha, mfSize, mfSha) {
 cmpPkg('desktop', distDesktop, art.desktop && art.desktop.size, art.desktop && art.desktop.sha256, manifest.desktopSize, manifest.desktopSha256);
 cmpPkg('hap', distHap, art.hap && art.hap.size, art.hap && art.hap.sha256, manifest.hapSize, manifest.hapSha256);
 
-/* 公网指针是否指向当前版本 */
+/* 公网指针口径（1.7.200 修）：
+   1.7.199 时这里只看「URL 里有没有版本号」，direct-funnel 模式下 URL 本来就不含版本号，
+   于是 public-endpoint.json 被手填成 /honghub/v1.7.194/... 也没人拦——而 funnel 只把 / 转到
+   中枢，/honghub/ 是第三方镜像站的路径口径，本机根本没有这个路由，客户点下载直接 404。
+   现在按 distribution 判口径：direct-funnel 必须 /download/<文件名>；并到下面异步真拉一次校验。 */
 const dUrl = String(endpoint.desktopUrl || '');
 const hUrl = String(endpoint.hapUrl || '');
-if (relVer) {
+const distMode = String(endpoint.distribution || '');
+const pubBase = String(endpoint.baseUrl || '').trim().replace(/\/+$/, '');
+if (distMode === 'direct-funnel') {
+  const wantD = pubBase + '/download/desktop-setup.exe';
+  const wantH = pubBase + '/download/HongHubMovie.hap';
+  if (dUrl && dUrl !== wantD) add('bad', 'ptr-desktop', '公网桌面版地址口径错', dUrl + '（direct-funnel 应为 ' + wantD + '）', '改 server/public-endpoint.json');
+  if (hUrl && hUrl !== wantH) add('bad', 'ptr-hap', '公网 HAP 地址口径错', hUrl + '（direct-funnel 应为 ' + wantH + '）', '改 server/public-endpoint.json');
+} else if (relVer) {
   if (dUrl && dUrl.indexOf(relVer) < 0) add('warn', 'ptr-desktop', '公网桌面版指针不是当前版本', dUrl + '（当前 ' + relVer + '）', '改 server/public-endpoint.json');
   if (hUrl && hUrl.indexOf(relVer) < 0) add('warn', 'ptr-hap', '公网 HAP 指针不是当前版本', hUrl + '（当前 ' + relVer + '）', '改 server/public-endpoint.json');
 }
@@ -179,6 +192,59 @@ function certDays(host) {
   });
 }
 
+/* ---------- 8) AI 自修闭环自检（1.7.200） ----------
+   自动修 Bug 的闭环（POST /api/bugfix/run）以前只在出包前 verify-release 里跑一次，
+   平时没人盯：真出现「manual>0 / unresolved>0」也发现不了，直到客户报错才知道。
+   这里每天跟着巡检跑一轮，把结果并进 maintain-check.json（运维看板直接读）。 */
+const http = require('http');
+function postJson(pathname, timeoutMs) {
+  return new Promise((resolve) => {
+    const payload = '{}';
+    const req = http.request({
+      host: '127.0.0.1', port: 8787, path: pathname, method: 'POST', timeout: timeoutMs,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ code: res.statusCode, body }));
+    });
+    req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ code: 0, body: '' }); });
+    req.on('error', () => resolve({ code: 0, body: '' }));
+    req.write(payload);
+    req.end();
+  });
+}
+
+/* ---------- 公网 Range 探测（1.7.200） ----------
+   只拉前 1KB，拿 Content-Range 的总长度，用来判断「公网上那份包是不是本版」。 */
+function httpsRange(url, timeoutMs) {
+  return new Promise((resolve) => {
+    let u = null;
+    try { u = new URL(url); } catch (e) { return resolve({ code: 0, total: 0 }); }
+    const lib = u.protocol === 'https:' ? https : require('http');
+    const req = lib.request({
+      protocol: u.protocol,
+      host: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method: 'GET',
+      timeout: timeoutMs,
+      headers: { Range: 'bytes=0-1023', 'User-Agent': 'HongHub-MaintainCheck' }
+    }, (res) => {
+      const cr = String(res.headers['content-range'] || '');
+      const m = /\/(\d+)\s*$/.exec(cr);
+      const total = m ? Number(m[1]) : Number(res.headers['content-length'] || 0);
+      res.resume();
+      res.on('end', () => resolve({ code: res.statusCode || 0, total }));
+      res.on('error', () => resolve({ code: res.statusCode || 0, total }));
+    });
+    req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ code: 0, total: 0 }); });
+    req.on('error', () => resolve({ code: 0, total: 0 }));
+    req.end();
+  });
+}
+
 /* ---------- 汇总 ---------- */
 function summarize(extraItems) {
   const all = items.concat(extraItems || []);
@@ -218,6 +284,44 @@ function summarize(extraItems) {
     }
   } else {
     add('warn', 'cert-nobase', '未配置公网地址', 'public-endpoint.json 里 baseUrl 为空，客户无法脱中枢更新', '配置 baseUrl');
+  }
+
+  /* 9) 公网下载链路：真拉 1KB 校验「到得了 + 是本版」，不再只比对 URL 字符串 */
+  if (dUrl && hUrl) {
+    const rd = await httpsRange(dUrl, 25000);
+    const rh = await httpsRange(hUrl, 25000);
+    const wantD = (art.desktop && art.desktop.size) || 0;
+    const wantH = (art.hap && art.hap.size) || 0;
+    const chkPub = (name, r, want) => {
+      if (!r.code) add('bad', 'pub-' + name, '公网' + name + '拉不到', 'GET 无响应（funnel 断了或中枢没起）', '查 tailscale funnel 与 8787');
+      else if (r.code >= 400) add('bad', 'pub-' + name, '公网' + name + '返回 ' + r.code, '客户点下载会直接失败', '修正 server/public-endpoint.json 地址口径');
+      else if (want && r.total && r.total !== want) add('bad', 'pub-size-' + name, '公网上不是本版' + name, '公网 ' + r.total + ' B / 本版 ' + want + ' B（' + relVer + '）', '重新同步 /download 目录');
+      else add('info', 'pub-' + name, '公网' + name + '可达', 'HTTP ' + r.code + ' · ' + Math.round(r.total / 1048576 * 10) / 10 + ' MB');
+    };
+    chkPub('桌面版', rd, wantD);
+    chkPub('HAP', rh, wantH);
+  }
+
+  /* 8) AI 自修闭环：每天跑一轮，未自动处置项算严重项 */
+  {
+    const bf = await postJson('/api/bugfix/run', 150000);
+    let s = null;
+    try { s = (JSON.parse(bf.body).result || {}).summary; } catch (e) {}
+    if (bf.code === 0) {
+      add('warn', 'autofix-down', 'AI 自修自检没跑起来', '本机 8787 不通（中枢没起），自动修 Bug 闭环未验证', '拉起中枢后重跑 maintain-check');
+    } else if (bf.code !== 200 || !s) {
+      add('bad', 'autofix-bad', 'AI 自修接口返回异常', 'POST /api/bugfix/run → HTTP ' + bf.code + ' · ' + String(bf.body).slice(0, 120), '查 server 日志 /api/bugfix');
+    } else if (s.manual > 0 || s.unresolved > 0) {
+      add('bad', 'autofix-manual', 'AI 自修有未自动处置项',
+        '需人工 ' + s.manual + ' 项 · 未解决 ' + s.unresolved + ' 项（共 ' + s.total + ' 项）——不会再自动闭环',
+        '看 server/data 里 bugfix 明细，补规则并重跑');
+    } else if (!s.verified) {
+      add('warn', 'autofix-unverified', 'AI 自修复检未归零', '处置 ' + s.autoHandled + '/' + s.total + ' 项，但复检第 ' + (s.rounds || '?') + ' 轮没归零', '再跑一轮 /api/bugfix/run');
+    } else if (s.autoHandled !== s.total) {
+      add('warn', 'autofix-partial', 'AI 自修未全自动处置', s.autoHandled + '/' + s.total + ' 项已自动处置', '看剩余项类型，补自修规则');
+    } else {
+      add('info', 'autofix-ok', 'AI 自修全自动闭环', s.total + ' 项全部自动处置，第 ' + (s.rounds || 1) + ' 轮复检归零');
+    }
   }
 
   const res = summarize();

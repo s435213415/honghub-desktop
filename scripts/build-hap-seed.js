@@ -68,33 +68,50 @@ for (const ln of lines) {
     addedAt: r.addedAt
   };
   if (eps.length > 1) {
-    const fn = (epsSeq++) + '.json';
-    epsFiles.push([fn, JSON.stringify(eps)]);
+    epsSeq++;
+    epsFiles.push({ seq: epsSeq, eps: eps, rec: rec });
     rec.epsN = eps.length;
-    rec.epsF = fn;
   }
-  arr.push(JSON.stringify(rec));
+  arr.push(rec);
 }
 const out = [];
-buckets.forEach(function (arr) { arr.forEach(function (l) { out.push(l); }); });
+buckets.forEach(function (arr) { arr.forEach(function (rec) { out.push(rec); }); });
+
+/* 1.7.200 分集表分块：
+   以前「一部一个 json」，全量 8104 个文件塞进 rawfile。开鸿出包时 hvigor 的 ProcessResource
+   要逐个处理这 8100+ 小文件（占整条出包链一半以上时间），真机首扫/落盘也更慢。
+   现在按 EPS_CHUNK 部一块：约 41 个块文件 b000.json…，每块是 { "<n>.json": [分集…] } 字典；
+   epsF 写成 "b003.json#123.json"（# 前是块文件，# 后是块内 key）。前端按这两个字段取，
+   fetch 也不会把 # 后当成路径。KH_SEED_EPS_CHUNK 可调块大小。 */
+const EPS_CHUNK = Math.max(1, Number(process.env.KH_SEED_EPS_CHUNK) || 200);
+const chunkMap = new Map();
+for (const it of epsFiles) {
+  const fn = it.seq + '.json';
+  const bname = 'b' + String(Math.floor((it.seq - 1) / EPS_CHUNK)).padStart(3, '0') + '.json';
+  if (!chunkMap.has(bname)) chunkMap.set(bname, {});
+  chunkMap.get(bname)[fn] = it.eps;
+  it.rec.epsF = bname + '#' + fn;
+}
 
 fs.mkdirSync(OUTDIR, { recursive: true });
-fs.writeFileSync(OUT, out.join('\n') + '\n');
+fs.writeFileSync(OUT, out.map(function (rec) { return JSON.stringify(rec); }).join('\n') + '\n');
 
 /* 分集表：整目录重写，避免换版后残留旧条目（旧 epsF 指向已不存在的条目） */
 if (fs.existsSync(EPSDIR)) fs.rmSync(EPSDIR, { recursive: true, force: true });
 fs.mkdirSync(EPSDIR, { recursive: true });
 let epsBytes = 0;
-for (const [fn, body] of epsFiles) {
-  fs.writeFileSync(path.join(EPSDIR, fn), body);
+for (const [bname, dict] of chunkMap) {
+  const body = JSON.stringify(dict);
+  fs.writeFileSync(path.join(EPSDIR, bname), body);
   epsBytes += Buffer.byteLength(body);
 }
 
 const sz = fs.statSync(OUT).size;
 const cats = {};
-out.forEach(function (l) { try { const c = JSON.parse(l).category || '未分类'; cats[c] = (cats[c] || 0) + 1; } catch (e) {} });
+out.forEach(function (rec) { const c = rec.category || '未分类'; cats[c] = (cats[c] || 0) + 1; });
 console.log('  内置片库：' + out.length + ' 条 · ' + (sz / 1048576).toFixed(2) + ' MB → ' + path.relative(ROOT, OUT) +
   '（' + (isFinite(PER_CAT) ? ('每类上限 ' + PER_CAT) : '每类不限 · 全量入包') + (skip ? '；跳过 ' + skip + ' 条：禁用/无地址/格式坏' : '') + '）');
-console.log('  内置分集：' + epsFiles.length + ' 条带选集 · ' + (epsBytes / 1048576).toFixed(2) + ' MB → ' + path.relative(ROOT, EPSDIR) + '（点开某部时按需取）');
+console.log('  内置分集：' + epsFiles.length + ' 条带选集 · ' + (epsBytes / 1048576).toFixed(2) + ' MB → ' +
+  chunkMap.size + ' 个分块（每块 ' + EPS_CHUNK + ' 部）· ' + path.relative(ROOT, EPSDIR));
 console.log('  分类：' + Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; })
   .map(function (k) { return k + ' ' + cats[k]; }).join(' · '));

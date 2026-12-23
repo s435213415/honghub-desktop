@@ -1264,14 +1264,24 @@ function khLoadItemEps(m, cb){
     done();
   }
   /* 1.7.170：包里自带的 seed/eps/<n>.json。开鸿端没有中枢、或中枢关机时，
-     内置片库原来点开只能看第一集；现在直接读包内分集表，离线也有选集。 */
+     内置片库原来点开只能看第一集；现在直接读包内分集表，离线也有选集。
+     1.7.200：分集表改成 200 部一块（b003.json），epsF 形如 "b003.json#123.json"，
+     # 前是块文件、# 后是块内 key；老包（epsF 就是单个数组文件）仍然兼容。 */
   function fromSeed(){
     if(!m.epsF) return false;
+    var spec = String(m.epsF), key = '';
+    var hi = spec.indexOf('#');
+    if(hi >= 0){ key = spec.slice(hi + 1); spec = spec.slice(0, hi); }
+    if(!spec) return false;
     var u = '';
-    try{ u = new URL('seed/eps/' + m.epsF, location.href).href; }catch(e){ u = 'seed/eps/' + m.epsF; }
+    try{ u = new URL('seed/eps/' + spec, location.href).href; }catch(e){ u = 'seed/eps/' + spec; }
     fetch(u, { cache: 'force-cache' })
       .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function(list){ if(!Array.isArray(list) || list.length < 2) return done(); absorb(list); })
+      .then(function(data){
+        var list = key ? (data && data[key]) : data;
+        if(!Array.isArray(list) || list.length < 2) return done();
+        absorb(list);
+      })
       .catch(function(e){ khLog('WARN', 'eps', String(m.title || '') + ' 包内分集读取失败 ' + (e && e.message || e)); done(); });
     return true;
   }

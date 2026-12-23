@@ -27,6 +27,7 @@ step('终版归档与可回滚索引', 'archive-release.js');
 step('同步站点 / 清单 / 桌面交付', 'auto-release.js');
 step('开发端固定目录热同步', 'sync-dev-hotdir.js');
 step('交付收拢', 'tidy-delivery.js');
+step('下载站历史版本收敛（保留最近 5 个）', 'prune-site.js', ['--apply']);
 
 console.log('=== 鸿汇影出包流水线 ' + new Date().toLocaleString('zh-CN') + (BUMP ? '（升版）' : '（不升版）') + ' ===');
 for (let i = 0; i < steps.length; i++) {
