@@ -56,6 +56,8 @@ try {
   fs.writeFileSync(idxPath, pg);
   const srcJs = path.join(WWW, 'kh-src.js');
   if (fs.existsSync(srcJs)) fs.writeFileSync(srcJs, '/* store: 影视仓解析器已剔除 */\n');
+  /* 1.7.199：商店版不带出厂片库（影视资源过不了审），也不带分集表 */
+  fs.rmSync(path.join(WWW, 'seed'), { recursive: true, force: true });
   const cfgPath = path.join(WWW, 'kh-config.js');
   let cf = fs.readFileSync(cfgPath, 'utf8');
   for (const name of ['BUILTIN_SITES', 'SEED_SITES', 'SEED_WH_APIS', 'LIVE_CHANNELS'])

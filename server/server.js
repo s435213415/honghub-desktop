@@ -7277,7 +7277,7 @@ function readDailyReports() {
 
 /* 1.7.198 下架补源排期：金牌这类站点拿不到直链，1 万多条片只能先标「待补源下架」。
    这里按片名去采集站反查同片（实测 6 条能补到 5 条），补到就换真 m3u8 上架。
-   每 30 分钟补 40 条，一天约 1900 条，一周内把这批救完。 */
+   1.7.199：每轮 40 → 120 条（refillDisabled 内部已 3 路并发），一天约 5700 条，两天多能把剩余救完。 */
 function scheduleRefill() {
   let busy = false;
   const run = function () {
@@ -7285,7 +7285,7 @@ function scheduleRefill() {
     try { if (require('./vod-collect').status().running) return; } catch (e) {}
     busy = true;
     Promise.resolve()
-      .then(function () { return require('./vod-collect').refillDisabled(40); })
+      .then(function () { return require('./vod-collect').refillDisabled(120); })
       .catch(function (e) { try { console.warn('[下架补源] 本轮失败：' + String((e && e.message) || e)); } catch (e2) {} })
       .then(function () { busy = false; });
   };
@@ -7293,7 +7293,7 @@ function scheduleRefill() {
   if (boot.unref) boot.unref();
   const iv = setInterval(run, 30 * 60 * 1000);
   if (iv.unref) iv.unref();
-  console.log('[下架补源] 已排期：每 30 分钟补 40 条（按片名反查采集站）');
+  console.log('[下架补源] 已排期：每 30 分钟补 120 条（3 路并发，按片名反查采集站）');
 }
 
 server.listen(PORT, HOST, () => {

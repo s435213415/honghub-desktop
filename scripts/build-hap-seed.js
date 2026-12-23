@@ -9,7 +9,9 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'server', 'seed', 'vod.jsonl');
-const OUTDIR = path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'resources', 'rawfile', 'www', 'seed');
+const OUTDIR = process.env.KH_SEED_OUT
+  ? path.resolve(process.env.KH_SEED_OUT)
+  : path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'resources', 'rawfile', 'www', 'seed');
 const OUT = path.join(OUTDIR, 'vod.jsonl');
 const EPSDIR = path.join(OUTDIR, 'eps');
 

@@ -664,6 +664,50 @@ lines.push('启动耗时：' + (Number(getStore('kh_boot_ms', 0)) || 0) + ' ms�
   lines.push('说明：数据仅存本机，不含账号与片源内容。');
   return lines.join('\n');
 }
+/* 1.7.199 一键求助：把诊断报告压成一段能直接发微信的短话（约 10 行）。
+   客户不用描述现象；开发端看这段就知道版本、设备、中枢通不通、最近错在哪。 */
+function khHelpBrief(){
+  var L = [], st = null, m = null, s2 = null;
+  try{ st = srcHealthStat(); }catch(e){}
+  try{ m = srcMeta(); }catch(e){}
+  try{ s2 = issueStats(); }catch(e){}
+  L.push('【鸿汇影求助】' + new Date().toLocaleString('zh-CN', {hour12:false}));
+  /* 设备串里带完整 UA，发微信太长也没用：去掉 UA 段，只留机型/系统档/版本 */
+  var _dev = String(issueDevice() || '').split(' / ').filter(function (x) {
+    return x && x.indexOf('Mozilla') !== 0;
+  }).join(' / ').slice(0, 90);
+  L.push('版本 v' + ((window.KH_DEVICE && window.KH_DEVICE.appVersion) || '?') +
+    (m ? ' · 源清单 v' + (m.v || 0) : '') + ' · 设备 ' + _dev);
+  if(window.KH_ENV_INFO){
+    var _e = window.KH_ENV_INFO;
+    L.push('系统 ' + (_e.platform || '?') + ' ' + (_e.sysVersion || '?') +
+      ' · 数据目录 ' + (_e.writeOk === true ? '可写' : (_e.writeOk === false ? '不可写' : '未知')) +
+      (_e.diskFreeBytes == null ? '' : ' · 磁盘剩 ' + Math.round(_e.diskFreeBytes / 1048576) + 'MB'));
+  }
+  var _hub = '';
+  try{ _hub = (typeof khVodHubBase === 'function' && khVodHubBase()) || ''; }catch(e2){}
+  L.push('片库 ' + allMovies().length + ' 部 · 线路可用 ' + (st ? st.good : '?') + ' / 降权 ' + (st ? st.bad : '?') +
+    ' · 频道 ' + LIVE_CHANNELS.length + ' · 中枢 ' + (_hub ? ('已连 ' + _hub) : '未连上'));
+  L.push('启动耗时 ' + (Number(getStore('kh_boot_ms', 0)) || 0) + ' ms · 问题累计 ' + issueTotalCount() + ' 次');
+  var top = (s2 && s2.top) || [];
+  if(top.length){
+    L.push('---- 最近高频 ----');
+    for(var i=0;i<top.length && i<3;i++){
+      var kp = String(top[i].key).split('|');
+      L.push('· [' + kp[0] + '] ×' + top[i].n + ' ' + kp.slice(1).join('|').slice(0, 70));
+    }
+  }
+  var _il = [];
+  try{ _il = issueList(); }catch(e3){}
+  if(_il.length){
+    var _it = _il[0];
+    L.push('---- 最近一条 ----');
+    L.push(new Date(_it.ts).toLocaleString('zh-CN', {hour12:false}) + ' [' + _it.kind + ']' +
+      (_it.code ? '(' + _it.code + ')' : '') + ' ' + String(_it.msg || '').slice(0, 90));
+  }
+  L.push('（更完整的现场可在本页「导出 JSON」后一起发）');
+  return L.join('\n');
+}
 function copyIssueText(txt, label){
   var ok = false;
   try{
@@ -1393,6 +1437,58 @@ function khSeedSync(force){
       try{ localStorage.setItem(KH_SEED_SYNC_AT_KEY, String(Date.now())); }catch(e){}
       return n > 0;
     });
+}
+/* 1.7.199 同步进度条：客户在首页能直接看见「库还在长」。
+   以前采集在后台跑，客户只感觉「新片怎么还没来」，没有任何可见进度。
+   数据来自中枢 /api/vod/collect/status（本轮采集）+ /api/vod/refill/status（下架补源剩余）；
+   运行中 5 秒刷新、空闲 60 秒；纯开鸿离线（没中枢）直接不出条。 */
+var KH_SYNC = { st: null, refill: 0, at: 0 };
+var KH_SYNC_TIMER = 0;
+function khSyncFmt(ms){
+  var s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  var m = Math.floor(s / 60); s = s % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+function khSyncPoll(force){
+  try{
+    if(!khLibAvailable()) return;
+    if(KH_SYNC_TIMER && !force) return;
+    var b = '';
+    try{ b = khVodHubBase() || ''; }catch(e){ b = ''; }
+    if(!b) return;
+    var p1 = fetch(b + '/api/vod/collect/status', { cache:'no-store' }).then(function(r){ return r.json(); }).catch(function(){ return null; });
+    var p2 = fetch(b + '/api/vod/refill/status', { cache:'no-store' }).then(function(r){ return r.json(); }).catch(function(){ return null; });
+    Promise.all([p1, p2]).then(function(a){
+      var st = a[0], rf = a[1], got = false;
+      if(st && st.ok !== false){ KH_SYNC.st = st; got = true; }
+      if(rf && rf.ok !== false) KH_SYNC.refill = Number(rf.remaining) || 0;
+      KH_SYNC.at = Date.now();
+      var running = !!(KH_SYNC.st && KH_SYNC.st.running);
+      KH_SYNC_TIMER = setTimeout(function(){ KH_SYNC_TIMER = 0; khSyncPoll(true); }, running ? 5000 : 60000);
+      if(got && typeof render === 'function' && typeof state !== 'undefined' && state && state.view === 'home'){ try{ render(); }catch(e){} }
+    }).catch(function(){});
+  }catch(e){}
+}
+function khSyncBarHtml(){
+  var st = KH_SYNC.st;
+  if(!st) return '';
+  var running = !!st.running;
+  var fresh = !!st.finishedAt && (Date.now() - Number(st.finishedAt) < 10 * 60 * 1000);
+  if(!running && !fresh) return '';
+  var txt;
+  if(running){
+    var total = Number(st.sitesTotal) || 0, done = Number(st.sitesDone) || 0;
+    txt = '⟳ 正在补片库' + (st.stage ? (' · ' + esc(String(st.stage))) : '') +
+      (total ? (' · 站点 ' + done + '/' + total) : '') +
+      ' · 已入库 ' + (Number(st.added) || 0) + ' 部' +
+      ' · 已跑 ' + khSyncFmt(st.elapsedMs);
+    if(Number(st.probeTotal)) txt += ' · 探活 ' + (Number(st.probeDone) || 0) + '/' + (Number(st.probeTotal) || 0);
+  } else {
+    txt = '✔ 刚补完一轮 · 新增 ' + (Number(st.added) || 0) + ' 部' +
+      (KH_SYNC.refill ? (' · 下架补源还剩 ' + KH_SYNC.refill + ' 条') : '');
+  }
+  return '<div class="section-head" style="margin:2px 0 6px"><h2 style="font-size:13px;color:#9AC1FF;font-weight:600">' +
+    txt + '</h2><span>' + (running ? '每 5 秒刷新' : '已自动刷新片库') + '</span></div>';
 }
 function khSeedPage(opt){
   opt = opt || {};

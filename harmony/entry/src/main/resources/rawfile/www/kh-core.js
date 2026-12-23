@@ -1995,6 +1995,9 @@ function render(){
             if(state.view === 'home' && KH_STORE){
     html += khStoreHomeHtml();
   } else if(state.view === 'home'){
+    /* 1.7.199 同步进度条：采集/补源跑起来时首页能看到真实进度，不再「感觉新片不来」 */
+    html += khSyncBarHtml();
+    if(typeof khSyncPoll === 'function') khSyncPoll(false);
     var allM = allMovies();
     if(allM.length){
       var hero = khPickHero(allM) || allM[0];
@@ -3752,6 +3755,17 @@ if(MOVIES.length){
   } else if(state.view === 'issues'){
     var _is = issueStats(), _ic = issueCfg(), _il = issueList(),
         _ist = srcHealthStat(), _im = srcMeta();
+    html += '<div class="section-head"><h2>遇到问题？一键求助</h2><span>不用描述，点一下把现场打包</span></div>' +
+      '<div class="sitebox"><h3>三步换一句话</h3>' +
+      '<p>点「一键求助」会采集本机现场（版本、设备、系统、片库规模、中枢是否连上、最近几条错误），' +
+      '并自动复制成一段话。<b>粘贴到微信发过来就行</b>，不用你解释哪里不对。' +
+      '也可以点「直接上报」，不用发微信，我这边能看到。</p>' +
+      '<div class="sitetools">' +
+      '<button class="qbtn" data-act="help-one" style="background:#C0392B">🆘 一键求助（自动复制）</button>' +
+      '<button class="qbtn" data-act="help-upload">📮 直接上报（不发微信）</button>' +
+      '</div>' +
+      (state.helpCopied ? '<p class="platnote">已复制到剪贴板，直接粘贴发送即可。若复制失败，可在下方「复制诊断报告」再试一次。</p>' : '') +
+      '</div>';
     html += '<div class="section-head"><h2>问题中心 · 自动收集</h2><span>本机记录 ' +
       _is.total + ' 条 / 近 24 小时 ' + _is.day + ' 次</span></div>' +
       '<div class="sitebox"><h3>运行期问题自动汇总</h3>' +

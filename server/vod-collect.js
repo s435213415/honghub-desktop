@@ -1318,7 +1318,7 @@ function refillWrite(s) {
    搜到真 m3u8 就换源上架。
    轮转：用 id 顺序 + lastId 游标，跑完一轮从头再来；每轮默认 20 条（每条约 6 站搜索，控制压力）。 */
 async function refillDisabled(limit) {
-  const cap = Math.max(1, Math.min(120, Number(limit) || 20));
+  const cap = Math.max(1, Math.min(300, Number(limit) || 20));
   const all = vod.readAll() || [];
   const off = all.filter(function (v) {
     return v && v.enabled === false && v.noSrc === true && !v.webplay;
@@ -1336,32 +1336,49 @@ async function refillDisabled(limit) {
   const out = { ok: true, total: off.length, checked: 0, filled: 0, failed: 0, lastId: '', ms: 0 };
   const t0 = Date.now();
   const patch = [];
-  for (const it of slice) {
-    out.checked++;
-    out.lastId = String(it.id);
-    try {
-      const have = Array.isArray(it.eps) ? it.eps.length : 1;
-      const alt = await bestEpsAcrossSites(it.title, have, 9000, 6);
-      if (alt && Array.isArray(alt.urls) && alt.urls.length) {
-        const o = Object.assign({}, it, {
-          urls: alt.urls.slice(0, 3),
-          format: 'm3u8',
-          enabled: true,
-          note: ('补源自 ' + (alt.site || '采集站')).slice(0, 40)
-        });
-        if (alt.eps && alt.eps.length > 1) o.eps = alt.eps;
-        else delete o.eps;
-        /* 有真源了，摘掉「网页入口 / 播放时解析」这层壳，客户端直接播 m3u8 */
-        delete o.noSrc;
-        delete o.webplay;
-        delete o.pageUrl;
-        delete o.srcSite;
-        patch.push(o);
-        out.filled++;
-      }
-    } catch (e) {
-      out.failed++;
+  /* 1.7.199 提速：原来一条一条串着查（每条最多 6 站 × 9s 超时），40 条一轮要几十分钟，
+     剩 1 万多条要跑好几天。改成默认 3 路并发、上限提到 300；
+     lastId 仍取本轮扫过的最大 id，断点续跑语义与原来完全一致。
+     KH_REFILL_CONC=1 可退回串行（采集站压力大时用）。 */
+  const CONC = Math.max(1, Math.min(6, Number(process.env.KH_REFILL_CONC) || 3));
+  out.conc = CONC;
+  const results = new Array(slice.length);
+  let cursor = 0;
+  async function one(it) {
+    const have = Array.isArray(it.eps) ? it.eps.length : 1;
+    const alt = await bestEpsAcrossSites(it.title, have, 9000, 6);
+    if (!(alt && Array.isArray(alt.urls) && alt.urls.length)) return null;
+    const o = Object.assign({}, it, {
+      urls: alt.urls.slice(0, 3),
+      format: 'm3u8',
+      enabled: true,
+      note: ('补源自 ' + (alt.site || '采集站')).slice(0, 40)
+    });
+    if (alt.eps && alt.eps.length > 1) o.eps = alt.eps;
+    else delete o.eps;
+    /* 有真源了，摘掉「网页入口 / 播放时解析」这层壳，客户端直接播 m3u8 */
+    delete o.noSrc;
+    delete o.webplay;
+    delete o.pageUrl;
+    delete o.srcSite;
+    return o;
+  }
+  async function worker() {
+    for (;;) {
+      const i = cursor++;
+      if (i >= slice.length) return;
+      try { results[i] = { rec: await one(slice[i]) }; }
+      catch (e) { results[i] = { err: String((e && e.message) || e) }; }
     }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONC, slice.length) }, worker));
+  for (let i = 0; i < slice.length; i++) {
+    const r = results[i] || {};
+    out.checked++;
+    if (r.rec) { patch.push(r.rec); out.filled++; }
+    else if (r.err) out.failed++;
+    const id = String(slice[i].id);
+    if (id > String(out.lastId)) out.lastId = id;
   }
   if (patch.length) {
     try { await vod.addMany(patch); } catch (e) { out.error = String((e && e.message) || e); }

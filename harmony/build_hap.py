@@ -22,7 +22,7 @@ HongHub HAP（深开鸿 KaihongOS / OpenHarmony）构建脚本
     harmony/entry/src/main/resources/rawfile/www/index.html
 然后用 DevEco Studio 打开 harmony/ 工程 → 自动签名 → 运行到 KaihongOS 设备。
 """
-import os, json, shutil, sys, socket, re, hashlib, tempfile
+import os, json, shutil, sys, socket, re, hashlib, tempfile, subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC_APP = os.path.normpath(os.path.join(ROOT, '..', 'app'))            # 桌面版已构建前端
@@ -414,6 +414,38 @@ def pick_src():
     sys.exit('找不到前端源：' + SRC_APP)
 
 
+def build_seed(target):
+    """1.7.199 出厂片库：把 server/seed/vod.jsonl 生成为 www/seed/（build-hap-seed.js）。
+
+    为什么放在这里：www/ 每次构建都 rmtree 重建，内置片库如果不在这步补，
+    每次出包都会被抹掉 —— 实测 1.7.19x 的 HAP 里 www/seed 一直是空的，
+    开鸿客户装完首屏「共 0 部」，只能等中枢或端上采集慢慢填。
+    KH_STORE=1（商店纯净版）与 KH_NO_SEED=1 跳过：商店版不能带影视资源。
+    """
+    if os.environ.get('KH_NO_SEED') == '1' or os.environ.get('KH_STORE') == '1':
+        return None
+    script = os.path.normpath(os.path.join(ROOT, '..', 'scripts', 'build-hap-seed.js'))
+    if not os.path.exists(script):
+        print('   [seed] 缺少 scripts/build-hap-seed.js，跳过内置片库')
+        return None
+    node = shutil.which('node') or r'C:\Program Files\nodejs\node.exe'
+    if not os.path.exists(node) and not shutil.which('node'):
+        print('   [seed] 找不到 node，跳过内置片库（开鸿首屏会是空库）')
+        return None
+    env = dict(os.environ)
+    env['KH_SEED_OUT'] = os.path.join(target, 'seed')
+    r = subprocess.run([node, script], cwd=os.path.normpath(os.path.join(ROOT, '..')),
+                       env=env, capture_output=True, text=True,
+                       encoding='utf-8', errors='replace')
+    if r.returncode != 0:
+        print('   [seed] 生成失败（exit %d）：%s' % (r.returncode, (r.stderr or '').strip()[:300]))
+        return None
+    for ln in (r.stdout or '').splitlines():
+        if ln.strip():
+            print(ln)
+    return True
+
+
 def build_into(target):
     """把前端同步到 target 并注入开鸿适配。返回 (中枢地址, 注入命中, 改动文件)。"""
     src = pick_src()
@@ -453,6 +485,8 @@ def build_into(target):
                 open(p, 'w', encoding='utf-8', newline='\n').write(t1)
                 if f not in touched:
                     touched.append(f)
+    # 1.7.199：出厂片库随包（www/seed/vod.jsonl + 分集表）
+    build_seed(target)
     return hub, hit, touched
 
 
