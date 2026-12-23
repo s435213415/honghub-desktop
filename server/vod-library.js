@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const adult = require('./adult-filter');   /* 1.7.194：客户版成人内容硬过滤，入库唯一出口兜底 */
 
 const FILE = path.join(__dirname, 'data', 'vod.jsonl');
 const MAX = 0;   /* 0 = 不设上限。老 /vod-config.json 快照另见 LEGACY_SNAPSHOT_CAP，按需分页走 query() */
@@ -522,6 +523,14 @@ function addMany(list) {
       if (errors.length < 5) errors.push(String((e && e.message) || e));
       continue;
     }
+    /* 1.7.194：客户版成人内容兜底 —— 采集 / 手动导入 / 追更补集 / TVBox 订阅 / 旧库迁移
+       全部汇到 addMany()，在这里拦一次，任何入口都漏不进客户版片库。
+       开发端自留：KH_KEEP_ADULT=1（或开发端 KH_DEV_MODE=1）放行，只进本机库。 */
+    if (adult.blocked(it.title, it.note)) {
+      rejected++;
+      if (errors.length < 5) errors.push('成人内容已拦截（标题或来源站命中过滤规则）');
+      continue;
+    }
     if (idx.has(it.id)) {
       const oldX = items[idx.get(it.id)];
       it.addedAt = oldX.addedAt;
@@ -545,6 +554,37 @@ function addMany(list) {
   writeAll(items);
   try { recordUpdates(updEvents); } catch (e) { /* 更新提醒失败不影响导入 */ }
   return { ok: true, added, updated, rejected, errors, count: items.length, epsUpdates: updEvents.length };
+}
+
+/* 1.7.194：清扫库内已经存在的成人内容（升级后跑一次，把历史污染清掉）。
+   客户版才有实际动作；开发端（KH_KEEP_ADULT=1 / KH_DEV_MODE=1）直接跳过。 */
+function purgeBlocked() {
+  if (adult.keepAdult()) return { ok: true, skipped: true, removed: 0, reason: '开发端放行，不清理' };
+  const items = readAll();
+  const keep = [];
+  let removed = 0;
+  const bySite = {};
+  items.forEach((x) => {
+    if (adult.blocked(x.title, x.note)) {
+      removed++;
+      const s = adult.siteOfNote(x.note) || '(无来源)';
+      bySite[s] = (bySite[s] || 0) + 1;
+    } else { keep.push(x); }
+  });
+  if (removed) writeAll(keep);
+  return { ok: true, removed, before: items.length, after: keep.length, bySite };
+}
+
+/* 1.7.194：导出给客户的 seed 兜底库 —— 强制过滤，不受 KH_KEEP_ADULT 开关影响。
+   开发机片库同时是外发源，自留内容绝不能经由 seed 进客户包。 */
+function exportFiltered(dst) {
+  const items = readAll();
+  const keep = items.filter((x) => !adult.blockedStrict(x.title, x.note));
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  const tmp = dst + '.tmp';
+  fs.writeFileSync(tmp, keep.map((x) => JSON.stringify(x)).join('\n') + '\n', 'utf8');
+  fs.renameSync(tmp, dst);
+  return { ok: true, total: items.length, kept: keep.length, dropped: items.length - keep.length };
 }
 
 /* 一次性整理历史重复：同名只留最早一条，多路地址/分集合并进去 */
@@ -625,4 +665,4 @@ function itemById(id) {
   return it;
 }
 
-module.exports = { snapshot, query, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };
+module.exports = { snapshot, query, addMany, removeIds, setFlags, patchItems, readAll, itemById, updatesFor, readUpdates, epInfo, diffUpdate, dedupeByTitle, purgeBlocked, exportFiltered, titleKey, MAX, LEGACY_SNAPSHOT_CAP, CATS, FORMATS, FORMAT_LABELS, classifyUrl, FILE, UPDATES_FILE, mergeArchives };

@@ -21,6 +21,7 @@ const ROOT = path.join(__dirname, '..');
 const vod = require('./vod-library');
 const siteScore = require('./vod-site-score');   /* 采集站打分与自动下线（1.7.132） */
 const netProxy = require('./net-proxy');         /* 采集代理：可选出口，仅代理采集站接口 */
+const adult = require('./adult-filter');         /* 1.7.194：标题级 + 源站级成人过滤（分类名闸门可被绕过） */
 
 /* 1.7.190i：成人分类一律不入库。
    综合站（百度资源 54 类里有 6 类是伦理/三级，虎牙 44 类里有伦理片）本身是合规影视站，
@@ -805,8 +806,13 @@ async function _runInner(o, live) {
     /* 1.7.190i：成人分类直接丢弃。分类名是站方自己标的，比按片名猜准；
        拦截点放在所有入口（原生分类扫库 / 大类翻页 / 缺口补采）共用的这里，一处挡住全部。 */
     const _cat = String(v.type_name || v.vod_class || v.vod_type_name || '');
-    if (isBlockedCat(_cat)) {
-      const k = _cat.slice(0, 12) || '(无分类)';
+    const _name = String(v.vod_name || '').trim();
+    /* 1.7.194：分类名 + 标题 + 来源站三重判定。
+       实测玉兔资源把色情条目标成「电影」返回，分类名不含成人字样，原闸门被绕过。 */
+    if (isBlockedCat(_cat) || adult.blockTitle(_name) || adult.blockSite(rec.name)) {
+      const k = isBlockedCat(_cat)
+        ? (_cat.slice(0, 12) || '(无分类)')
+        : (adult.blockSite(rec.name) ? ('站:' + String(rec.name || '').slice(0, 10)) : ('标题:' + _name.slice(0, 10)));
       catBlocked[k] = (catBlocked[k] || 0) + 1; catBlockedN++;
       return false;
     }

@@ -101,9 +101,25 @@ let lastRun = { at: null, ok: null, error: null, picked: null };
 
 async function runNow(why) {
   if (running) return { ok: false, error: '正在采集，跳过' };
-  /* 已有采集在跑（手动一键扩容 / 启动自采集）时不要硬撞成“上一轮失败”：
-     定时器 tick 会等采集结束后再补跑，这里只对显式手动调用返回跳过。 */
-  try { if (require('./vod-collect').status().running) return { ok: false, skipped: true, error: '已有采集任务在运行，稍后自动补跑' }; } catch (e) {}
+  /* 已有采集在跑（手动一键扩容 / 启动自采集）时不要硬撞成“上一轮失败”。 */
+  try {
+    if (require('./vod-collect').status().running) {
+      /* 1.7.194：原来是直接跳过。追新 3 小时才一轮，撞上一次 14 分钟的采集就要再等 3 小时，
+         客户侧表现就是「新剧集没跟上」。改为排进采集任务队列（pri 5），当前采集一结束立刻补跑。
+         最多重排 3 次，避免极端情况下自激。 */
+      const tries = Number(runNow._queued || 0);
+      if (tries < 3) {
+        runNow._queued = tries + 1;
+        try {
+          require('./task-queue').push('自动追新', function () {
+            return Promise.resolve(runNow('排队补跑')).finally(function () { runNow._queued = 0; });
+          }, { pri: 5, reason: '追新撞上采集，排队补跑' });
+          console.log('[自动追新] 采集进行中，已排队（第 ' + (tries + 1) + ' 次），本轮结束后补跑');
+        } catch (e) { runNow._queued = 0; }
+      }
+      return { ok: false, queued: true, skipped: true, error: '采集进行中，追新已排队，本轮结束后自动补跑' };
+    }
+  } catch (e) {}
   running = true;
   lastRun.at = new Date().toISOString();
   try {
@@ -137,10 +153,9 @@ async function runNow(why) {
     lastRun.picked = r && typeof r.picked === 'number' ? r.picked : null;
     if (ok) {
       try {
-        if (fs.existsSync(VOD)) {
-          fs.mkdirSync(path.dirname(SEED), { recursive: true });
-          fs.copyFileSync(VOD, SEED);
-        }
+        /* 1.7.194：seed 是跟着客户包走的兜底库，必须强制过滤（不受 KH_KEEP_ADULT 影响）。 */
+        const ex = require('./vod-library').exportFiltered(SEED);
+        if (ex && ex.dropped) console.log('[自动扩容] seed 已过滤导出：丢 ' + ex.dropped + ' 条（成人内容 / 黑名单站）');
       } catch (e) { console.warn('[自动扩容] 同步 seed 失败：' + (e && e.message || e)); }
     }
     const cfg = readConfig();
