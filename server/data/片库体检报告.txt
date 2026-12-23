@@ -1,11 +1,41 @@
 鸿汇影 · 片库体检报告
-时间：2026/12/22 15:38:37
-抽检 400 部 · 可播 395 · 死链 5 · 死链率 1.3% · 耗时 72s
+时间：2026/12/22 16:39:14
+抽检 400 部 · 可播 365 · 死链 35 · 死链率 8.8% · 耗时 112s
 （本轮没有新增可下架条目）
 
 
-1. [电影] 夜半怪影 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/Z0wk3IYL/index.m3u8
-2. [电影] 鬼影战士 · 全部 2 路都不可用（子清单不可用：首分片取不到：The operation was aborted due ） · https://v3.ppqrrs.com/wjv3/202612/10/TR5x7qzBdu95/video/index.m3u8
-3. [短剧] 上门小厨 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202604/13/KDaJjjcNyp91/video/index.m3u8
-4. [电影] 心迷宫之三重罪 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20261218/yx9rGwDA/index.m3u8
-5. [短剧] 花前月下&物业之王&我当物业那些年&小区传奇 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v8.ppqrrs.com/wjv8/202512/21/3i0JfjtwgG92/video/index.m3u8
+1. [短剧] 春风藏爱意&爱意暖暖 · 子清单不可用：首分片取不到：fetch failed · https://v1.ppqrrs.com/wjv1/202603/08/hScVQDwzKp92/video/index.m3u8
+2. [剧集] 万妖图录传第十四季 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202612/04/ueBnzTunuZ95/video/index.m3u8
+3. [剧集] 七零猎神：赶山狩猎宠妻女 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202612/04/hwtDX3nzMY86/video/index.m3u8
+4. [剧集] 高危假日 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202612/17/9tJtaihj4X90/video/index.m3u8
+5. [电影] 校园大逃杀2：篝火行动 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://setup.ffzy-ting.com/20261218/48975_41947964/index.m3u8
+6. [动画] 凤仙花2025 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20260830/iHFm4aTh/index.m3u8
+7. [剧集] 牺牲 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/2616/main/index.m3u8
+8. [剧集] 功夫 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/Gr2iCTR6/index.m3u8
+9. [剧集] 一天两块钱，我成了黑心司机 · 子清单不可用：首分片取不到：fetch failed · https://v9.ppqrrs.com/wjv9/202612/04/gctRgTmRvM91/video/index.m3u8
+10. [短剧] 我家悍妻有神力       漫剧 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20261217/UP9yMKuI/index.m3u8
+11. [短剧] 首辅的靠山娘子       漫剧 · 全部 2 路都不可用（子清单不可用：加密流密钥取不到） · https://vod1.maowushi.com/20261217/88kMa9yI/index.m3u8
+12. [剧集] 拳赛之日 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202612/16/Wc29vi5qxN91/video/index.m3u8
+13. [短剧] 你们惹她干嘛-小师妹有天道宠着       漫剧 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/9a1R7hDI/index.m3u8
+14. [剧集] 死亡高潮2：末日 · 子清单不可用：首分片取不到：The operation was aborted due  · https://setup.ffzy-ting.com/20261130/48181_f469935e/index.m3u8
+15. [短剧] 发配边关，罪妻开荒养出战神第五季       漫剧 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/fZsVj7kV/index.m3u8
+16. [短剧] 拾荒爷爷的百亿孙女       漫剧 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod1.maowushi.com/20261217/QjIks2Iv/index.m3u8
+17. [电影] 贷家惊魂 · 全部 2 路都不可用（中段分片取不到） · https://svip11.czzyplay.com/play/150753/main/index.m3u8
+18. [短剧] 铁锈与星光       漫剧 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20261217/E6QaEymz/index.m3u8
+19. [电影] 替补悍警 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261121/j1x5U78x/index.m3u8
+20. [短剧] 替嫁成妃后，五皇子动心了       漫剧 · 全部 2 路都不可用（子清单不可用：加密流密钥取不到） · https://vod1.maowushi.com/20261217/FQt78RAD/index.m3u8
+21. [短剧] 烧火丫头之厌食太子爷       漫剧 · 全部 2 路都不可用（子清单不可用：加密流密钥取不到） · https://vod1.maowushi.com/20261218/KoUUpjJQ/index.m3u8
+22. [短剧] 妈妈说，请去看山川河海 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/DnroYK50/index.m3u8
+23. [短剧] 大力保镖来也！全家立正 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/nmlYwMfi/index.m3u8
+24. [短剧] 错惹沉沦-商总一眼动心 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/87p67D3Z/index.m3u8
+25. [短剧] 勇敢后妈驾到之荔香入宋庭 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20261217/jD6eivtu/index.m3u8
+26. [短剧] 潮起幸得同行 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20261217/wbP323aG/index.m3u8
+27. [短剧] 重生七零快改嫁，冷面汉子变奶爸 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/dzvO0Bsn/index.m3u8
+28. [综艺] Run Together第01集 · 全部 2 路都不可用（子清单不可用：加密流密钥取不到） · https://vod1.maowushi.com/20261204/l573371c/index.m3u8
+29. [短剧] 法医小姐的私人医嘱 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20261217/z15uHxaX/index.m3u8
+30. [电影] 无情的拳头 · 子清单不可用：加密流密钥取不到 · https://vod1.maowushi.com/20260910/PyXIDbDD/index.m3u8
+31. [电影] 山竹刀 · The operation was aborted due to timeout · https://vod1.maowushi.com/20260906/h964mlgf/index.m3u8
+32. [综艺] 京城十二时辰第6季​ · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/148364/d20261030/index.m3u8
+33. [电影] 鲨笼绝境 · 子清单不可用：The operation was aborted due to timeout · https://vod1.maowushi.com/20260826/qYkbRaoR/index.m3u8
+34. [综艺] 晚吹-空肚講宵夜 · 中段分片取不到 · https://svip11.czzyplay.com/play/738/e1/index.m3u8
+35. [动画] 精灵宝可梦超级愿望 · The operation was aborted due to timeout · https://vod.ffzy-plays50.com/20261218/76800_975fbbf2/index.m3u8
