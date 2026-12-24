@@ -2100,6 +2100,8 @@ const BOARD = [
   '<button onclick="setAccessToken()">🔑 口令</button>',
   '<button onclick="aiPing()"><span id="aiLamp">🧠 AI 检测中…</span></button>',
   '<span class="note" id="upd"></span></div>',
+  /* 1.7.210+ 子页面导航：17 个运维子页面原来只能靠记 URL 才能进，主看板一个入口都没给 */
+  '<div class="bar" style="flex-wrap:wrap"><span class="note">子页面</span><button onclick="location.href=\'/admin/devices\'">🖥 设备与排障</button><button onclick="location.href=\'/admin/catalog\'">📚 源与目录体检</button><button onclick="location.href=\'/admin/insights\'">🔥 失效源 TOP</button><button onclick="location.href=\'/admin/metrics\'">📊 指标与趋势</button><button onclick="location.href=\'/admin/release\'">🚦 发版与日志</button><button onclick="location.href=\'/admin/ops\'">🧰 运维总览</button><button onclick="location.href=\'/admin/quality\'">✅ 质检</button><button onclick="location.href=\'/admin/extras\'">🎛 开关与配置</button><button onclick="location.href=\'/admin/config-center\'">⚙️ 配置中心</button><button onclick="location.href=\'/admin/features\'">🧩 功能清单</button><button onclick="location.href=\'/admin/alerts\'">🔔 告警</button><button onclick="location.href=\'/admin/sites\'">🌐 站点</button><button onclick="location.href=\'/admin/ai-code\'">🤖 AI 改代码</button><button onclick="location.href=\'/admin/build\'">🏗 构建</button><button onclick="location.href=\'/admin/selfupdate\'">🔄 自更新</button><button onclick="location.href=\'/admin/home\'">🏠 首页配置</button><button onclick="location.href=\'/admin/hotpatch\'">🧩 热补丁</button></div>',
   /* 1.7.170 维护巡检卡：把「包一致性 / C 盘 / 证书到期 / 包体预算 / 备份盘 / 上报体量」从靠人记变成进门先看 */
   '<h2>🧰 维护巡检（发布包一致性 · C 盘 · 公网证书 · 包体预算 · 备份盘 · 上报体量）</h2>',
   '<div class="sub2">每天 09:00 自动跑一次，出包/发版前也可点「立即巡检」。红=会让客户装不上或连不上，黄=该处理但不影响今天使用。</div>',
