@@ -609,9 +609,21 @@ async function verifyChannel(item, ms) {
 }
 
 /* ---------------- 一轮自动巡检 ---------------- */
+/* 1.7.210+ 单飞：看板「立即跑一轮采集」和 15 分钟定时轮次会撞车，两轮并发探测会让源站压力翻倍、
+   问题单互相覆盖（19:26 那批误判死源就是这么叠出来的）。只放行一轮，撞车的调用等同一轮结果，不排队不叠加。 */
+let __cycleInFlight = null;
 async function runCycle(opts) {
-  opts = opts || {};
-  const timeout = Number(opts.timeout) || 4000;
+  if (__cycleInFlight) {
+    auditOk('cycle-skip in-flight');
+    const st = await __cycleInFlight;
+    return Object.assign({}, st, { skipped: true, reason: '上一轮还在跑，已复用这轮结果' });
+  }
+  const p = runCycleInner(opts);
+  __cycleInFlight = p;
+  try { return await p; } finally { __cycleInFlight = null; }
+}
+async function runCycleInner(opts) {
+  opts = opts || {};  const timeout = Number(opts.timeout) || 4000;
   const doProbe = opts.probe !== false;
   const started = now();
   // 0) 全网抓源：先把"坏频道"的替源抓回来写进清单，再做本轮探测
