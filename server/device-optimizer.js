@@ -57,12 +57,16 @@ function familyOf(rec) {
   for (const f of FAMILIES) if (f.re && f.re.test(s)) return f.key;
   return 'unknown';
 }
-/* 版本跟随：优先显式 osVersion，其次 OS 名里的版本，再 UA，最后 API 版本 */
+/* 版本跟随：优先显式 osVersion，其次 OS 名 / UA 里的版本，最后才用 apiVersion 兜底。
+   1.7.206 修：以前把 rec.version / rec.apiVersion 排在 UA 前面，apiVersion 是 Chromium/Electron
+   的 API 级别（桌面端实测 26），结果 Windows NT 10.0 被写成「Windows 26」——设备台账、按版本
+   聚合告警、compatFor 的版本分支全跟着错。现在 apiVersion 只在真解析不出时兜底，并强制加
+   API 前缀与真实系统版本区分；rec.version 语义不明确（客户端可能回传 App 版本号），不再采信。 */
 function detectVersion(rec, family) {
   const joined = [rec.osFullName, rec.os, rec.osName, rec.ua, rec.userAgent, rec.marketName].filter(Boolean).join(' ');
-  let v = rec.osVersion || rec.version || rec.apiVersion || '';
+  let v = rec.osVersion || '';
   if (v && /^\d+$/.test(String(v)) && family === 'kaihongos') v = 'API' + v;
-  if (!v || v === 'unknown') {
+  if (!v || versionOf(v) === 'unknown') {
     const m = /(?:windows nt|kaihongos|openharmony|harmonyos|android|mac os x|iphone os|cpu os|linux)[\/\s]*(\d+(?:\.\d+){0,2})/i.exec(joined);
     v = m ? m[1] : 'unknown';
   }
@@ -225,6 +229,8 @@ function optimize(rec) {
   /* 只供 run() 计数使用：不写进 JSON / 接口，避免把历史噪声带给客户端 */
   Object.defineProperty(out, '_realClient', { value: isRealClient(rec), enumerable: false });
   Object.defineProperty(out, '_physKey', { value: physicalKeyOf(rec, family, version), enumerable: false });
+  /* 1.7.206：硬件画像随优化结果一起透出（CPU/核数/厂商/型号/内存总量/GPU/磁盘/BIOS，序列号已脱敏） */
+  try { Object.assign(out, hwFields(rec)); } catch (e) { /* 硬件字段异常不影响策略下发 */ }
   return out;
 }
 /* 单台设备即时优化（供 /api/delivery/plan 直接附带，不写盘） */
@@ -238,8 +244,60 @@ function normalizeQuery(q) {
     deviceType: q.deviceType || null, osName: q.osName || null,
     caps: (q.caps && typeof q.caps === 'object') ? q.caps : null,
     arch: q.arch || null, mem: q.mem, memory: q.memory,
+    /* 1.7.206：硬件画像入参要透传，否则 /api/delivery/plan 直传时又只剩系统与档位 */
+    cpu: q.cpu || null, cores: q.cores || 0,
+    vendor: q.vendor || null, model: q.model || null,
+    totalMemGB: q.totalMemGB || null, osBuild: q.osBuild || null,
+    hw: (q.hw && typeof q.hw === 'object') ? q.hw : null,
     appCode: q.code || q.appCode || 0
   };
+}
+/* 1.7.206：硬件画像透传与脱敏。
+   客户端主进程（electron-main.js kh:env-info）已经采到 CPU / 厂商 / 型号 / 内存总量 / GPU /
+   磁盘 / 主板与 BIOS 序列号，前端 device-profile 也带上来了，但 optimize() 组装输出时
+   一个字段都没保留——台账里只有系统与内存档，客户机器型号硬件各不相同，出了问题无从按
+   机型归因（「同样的 high 档，为什么这台解码卡」）。这里统一透出，序列号按项目约束脱敏。 */
+function maskSerial(s) {
+  const t = String(s == null ? '' : s).trim();
+  if (!t) return null;
+  if (t.length <= 4) return '****';
+  return '****' + t.slice(-4);
+}
+function hwFields(rec) {
+  const hw = (rec.hw && typeof rec.hw === 'object') ? rec.hw : null;
+  const pick = function (k) {
+    if (rec[k] !== undefined && rec[k] !== null && rec[k] !== '') return rec[k];
+    if (hw && hw[k] !== undefined && hw[k] !== null && hw[k] !== '') return hw[k];
+    return null;
+  };
+  const cores = Number(rec.cores || (hw && hw.cores) || 0) || null;
+  const memGB = Number(pick('totalMemGB')) || null;
+  const out = {
+    cpu: pick('cpu') ? String(pick('cpu')).slice(0, 160) : null,
+    cores: cores,
+    vendor: pick('vendor') ? String(pick('vendor')).slice(0, 64) : null,
+    model: pick('model') ? String(pick('model')).slice(0, 64) : null,
+    totalMemGB: memGB,
+    osBuild: (rec.osBuild || (hw && hw.osRelease)) ? String(rec.osBuild || hw.osRelease).slice(0, 64) : null,
+    hw: null
+  };
+  if (hw) {
+    out.hw = {
+      /* 显卡名优先用 gpuNames（主进程 PowerShell 采的真实型号，如「NVIDIA GeForce RTX 3050 Ti
+         Laptop GPU」）；hw.gpu 是 Electron getGPUInfo 的原始条目，vendor/device 常为空串，
+         直接展示会变成一串空白。 */
+      gpu: (Array.isArray(hw.gpuNames) && hw.gpuNames.filter(Boolean).length)
+        ? hw.gpuNames.filter(Boolean).slice(0, 4)
+        : (Array.isArray(hw.gpu) ? hw.gpu.slice(0, 4) : (hw.gpu || null)),
+      disks: Array.isArray(hw.disks) ? hw.disks.slice(0, 4) : null,
+      boardProduct: hw.boardProduct || null,
+      biosVersion: hw.biosVersion || null,
+      /* 序列号沿用主进程的 sha256 短哈希（1.7.161 定的口径）；没有哈希才退到末 4 位掩码 */
+      boardSerial: hw.boardSerialHash || maskSerial(hw.boardSerial),
+      biosSerial: hw.biosSerialHash || maskSerial(hw.biosSerial)
+    };
+  }
+  return out;
 }
 /* 全量优化：真实回传 + 上报里的设备信息 + 每个 OS 家族的基线版本（跟随所有系统版本） */
 function run(opts) {

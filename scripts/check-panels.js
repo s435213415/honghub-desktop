@@ -20,7 +20,13 @@ const PANELS = [
   { path: '/admin/features', must: [] },
   { path: '/admin/sites', must: [] },
   { path: '/admin/devices', must: [] },
-  { path: '/admin/insights', must: [] }
+  { path: '/admin/insights', must: [] },
+  { path: '/admin/ops', must: ['返回运维看板', '运维台账'] },
+  { path: '/admin/hotpatch', must: ['返回看板'] },
+  { path: '/admin/config-center', must: ['返回运维看板'] },
+  { path: '/admin/catalog', must: ['返回运维看板'] },
+  { path: '/admin/ai-code', must: ['返回运维看板'] },
+  { path: '/admin/selfupdate', must: ['返回运维看板'] }
 ];
 
 function get(port, pathname, timeoutMs) {
