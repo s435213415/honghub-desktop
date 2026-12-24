@@ -45,6 +45,29 @@ function bad(why) { const e = new Error(why); e.code = 'VOD_INVALID'; return e; 
    否则《流浪地球2》会被并进《流浪地球》）。 */
 function titleKey(title, category) {
   let s = String(title == null ? '' : title).toLowerCase().replace(/[\s·:：\-—_()（）【】\[\]《》"'’“”]/g, '');
+  /* 1.7.206（#114）：先剥尾部的「版本 / 画质 / 集数进度」噪声，再判季号。
+     采集站同一部剧常带这些尾巴：《开端 全集》《开端 更新至15集》《开端 HD》《开端 国语版》
+     以前是四个不同的键，库里同片堆四条，客户搜出好几份「共 15 集」。
+     只剥末尾、只剥这张白名单里的词，最多三轮；剥完不能为空——
+     宁可少合并，也不能把《名侦探柯南 剧场版》并成《名侦探柯南》。 */
+  const NOISE_TAIL = [
+    /(?:更新至|更至|全|共)([0-9]{1,4})(?:集|话|期)$/,
+    /(?:全集|完结|已完结|大结局)$/,
+    /(?:国语|粤语|英语|日语|韩语)(?:版|中字)?$/,
+    /(?:中文字幕|中字|双语|国粤双语|中英双字)$/,
+    /(?:未删减|完整版|导演剪辑版|加长版)$/,
+    /(?:超清|高清|蓝光|bluray|hd|fhd|uhd|4k|8k)$/,
+    /(?:1080p|720p|2160p|480p)$/,
+    /(?:抢先版|枪版|tc版|ts版|hdrip|webrip|webdl)$/
+  ];
+  for (let round = 0; round < 3; round++) {
+    let hitOne = false;
+    for (const re of NOISE_TAIL) {
+      const m = s.match(re);
+      if (m && m.index > 0) { s = s.slice(0, m.index); hitOne = true; break; }
+    }
+    if (!hitOne) break;
+  }
   let season = 0;
   const take = function (re, pick) {
     const m = s.match(re);
