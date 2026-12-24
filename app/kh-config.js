@@ -940,7 +940,29 @@ function issueRemoteSend(manual){
         modelRaw: String(o.productModel || '').slice(0, 48),
         /* 主板型号 + 序列号：客户报「我这台卡」时能精确落到是哪一台 */
         board: String(o.board || '').slice(0, 32),
-        serial: String(o.serial || '').slice(0, 32)
+        serial: String(o.serial || '').slice(0, 32),
+        /* 1.7.206：显卡型号。以前完全不采，中枢分不出独显/核显，只能判「未知」走安全档——
+           12 核 16GB 的开鸿机因此被压成 2 路并发。开鸿 ArkWeb 与 Electron 都能过 WebGL 取到真实 GPU 名，
+           探一次就缓存，避免每轮上报都新建 context。取不到就留空，中枢仍按核数档位处理。 */
+        gpu: (function(){
+          try{
+            if(typeof window.__KH_GPU_NAME === 'string') return window.__KH_GPU_NAME;
+            var name = '';
+            try{
+              var cv = document.createElement('canvas');
+              var gl = cv.getContext('webgl') || cv.getContext('experimental-webgl') || null;
+              if(gl){
+                try{
+                  var ext = gl.getExtension('WEBGL_debug_renderer_info');
+                  name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+                }catch(e0){}
+                try{ var lc = gl.getExtension('WEBGL_lose_context'); if(lc) lc.loseContext(); }catch(e1){}
+              }
+            }catch(e2){}
+            window.__KH_GPU_NAME = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 64);
+            return window.__KH_GPU_NAME;
+          }catch(e){ return ''; }
+        })()
       };
     }catch(e){ return null; }
   })();

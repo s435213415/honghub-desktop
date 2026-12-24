@@ -137,8 +137,19 @@ function compatFor(family, version, tier, cpu, gpu) {
       c.notes.push('旧版 Windows NT ' + version + '：禁用 Worker / 预加载，优先原生 HLS，缩短超时');
     } else c.notes.push('Windows ' + version + '：标准 HLS 自适应');
   } else if (family === 'kaihongos') {
-    Object.assign(c, { hls: 'native-first', worker: false, preload: false, timeoutMs: 9000, nativeFirst: true, lazyPx: 1000, concurrency: 2 });
-    c.notes.push('深开鸿 / OpenHarmony ' + version + '：ArkWeb 优先原生 HLS，禁用 Worker，快速切源');
+    /* 1.7.206：开鸿原来一律 2 并发 / 9000ms，不分机器强弱——12 核 16GB 的机器和 4 核小盒子同一个档，
+       客户会觉得「同一部片 PC 上顺、板子上卡」。ArkWeb 上 Worker 确实不能用（保持关闭），
+       但并发、懒加载、超时可以按核数放开：8 核以上给 3 路 / 1200px / 12s，弱机维持原保守值。 */
+    const _strong = (cpu === 'high' || cpu === 'upper' || cpu === 'mid');
+    Object.assign(c, {
+      hls: 'native-first', worker: false, preload: false,
+      timeoutMs: _strong ? 12000 : 9000,
+      nativeFirst: true,
+      lazyPx: _strong ? 1200 : 1000,
+      concurrency: _strong ? 3 : 2
+    });
+    c.notes.push('深开鸿 / OpenHarmony ' + version + '：ArkWeb 优先原生 HLS，禁用 Worker' +
+      (_strong ? '；核数 8 以上放开到 3 路并发 / 1200px / 12s' : '，快速切源'));
   } else if (family === 'android' || family === 'ios') {
     Object.assign(c, { hls: 'native-first', worker: false, preload: false, timeoutMs: 12000, nativeFirst: true, lazyPx: 1000, concurrency: 2 });
     c.notes.push('移动系统 ' + version + '：原生 HLS 优先，省电省内存');
@@ -153,18 +164,22 @@ function compatFor(family, version, tier, cpu, gpu) {
     c.notes.push('低内存档：禁用 Worker / 预加载，收紧并发');
   }
   /* 未知硬件安全档（1.7.206）：核数或显卡型号拿不到时不猜能力，先按能看为准收紧，
-     等下一次上报补齐硬件后自动放开（判定每次重算，天然可逆）。 */
+     等下一次上报补齐硬件后自动放开（判定每次重算，天然可逆）。
+     1.7.206 修正：核数能探到就说明机器强弱已知，只因显卡型号报不上来（开鸿 ArkWeb 取不到 GPU）
+     就把并发/懒加载一并压到最低，是过度惩罚——实测 12 核 16GB 开鸿机被压成 2 路，播起来明显发涩。
+     现在只对「核数真的探不到」才压到最低；核数已知时仅关 Worker/预加载并收超时，并发沿用 family 分支判定。 */
   const hwMissing = [];
   if (cpu === 'unknown') hwMissing.push('CPU 核数未探到');
   if (gpu === 'unknown') hwMissing.push('显卡型号未识别');
   if (hwMissing.length) {
-    Object.assign(c, {
-      worker: false, preload: false,
-      timeoutMs: Math.min(c.timeoutMs, 12000),
-      concurrency: Math.min(c.concurrency, 2),
-      lazyPx: Math.min(c.lazyPx, 1000)
-    });
-    c.notes.push('未知硬件安全档（' + hwMissing.join('、') + '）：先保证能看，硬件补齐后自动放开');
+    c.worker = false; c.preload = false;
+    c.timeoutMs = Math.min(c.timeoutMs, 12000);
+    if (cpu === 'unknown') {
+      c.concurrency = Math.min(c.concurrency, 2);
+      c.lazyPx = Math.min(c.lazyPx, 1000);
+    }
+    c.notes.push('未知硬件安全档（' + hwMissing.join('、') + '）：先保证能看，硬件补齐后自动放开' +
+      (cpu === 'unknown' ? '；核数未探到，并发压到 2 路' : '；核数已知，并发沿用核数档位'));
   }
   return c;
 }
