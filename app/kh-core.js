@@ -3362,7 +3362,7 @@ if(MOVIES.length){
          这里调中枢 ffmpeg 转一份双端都能播的，转完自动 ffprobe 复检。
          没装 ffmpeg 时状态行如实写「未安装」并给放置路径，不显示可点的假按钮。 */
       /* 面板渲染完立刻读一次状态；DOM 还没插进树，所以延到下一轮事件循环 */
-      setTimeout(function(){ try { if(typeof khMediaDraw === 'function') khMediaDraw(); } catch(eM){ } }, 40);
+      setTimeout(function(){ try { if(typeof khMediaDraw === 'function') khMediaDraw(); } catch(eM){ } try { if(typeof khLocalTransBind === 'function') khLocalTransBind(); } catch(eT){ } }, 40);
       return '<div class="sitebox"><h3>鸿媒体 · 本地转码</h3>' +
         '<p>拿到 <b>MKV / HEVC / 非常规封装</b>放不了时，用本机 ffmpeg 转一份：' +
         '<b>MP4</b>（H.264+AAC，电脑与开鸿都能直接播）、<b>HLS</b>（6 秒分片，长片与弱机更稳），' +
@@ -3393,6 +3393,18 @@ if(MOVIES.length){
           '</div>' +
           '<p class="platnote" id="mediaCfg">当前配置读取中…</p>' +
         '</details>' +
+        '</div>' +
+        '<div class="sitebox"><h3>鸿媒体 · 端上直接转（没有电脑、没有中枢也能用）</h3>' +
+        '<p>纯开鸿客户没有 Windows 就没有 ffmpeg，这里改用<b>端上自己转</b>：' +
+        '选一个放不了的 <b>MKV</b> 片子，本机就地换成 <b>MP4</b>——' +
+        '画面编码原样搬（H.264 / HEVC / AV1 / VP9 都不重压），只换外壳，' +
+        '几十秒的片子一两秒就完，画质零损失。转完可直接在这里播。</p>' +
+        '<div class="siteform">' +
+          '<input id="ltFile" type="file" accept="video/*,.mkv,.ts,.m2ts,.flv" aria-label="选择要转的片子">' +
+          '<button class="btn-primary" id="ltGo">开始转</button>' +
+        '</div>' +
+        '<div id="ltState" class="platnote">支持 MKV → MP4。容器本身就放不了的（如 TS）暂未接入，先用换源。</div>' +
+        '<div id="ltOut"></div>' +
         '</div>';
     })() +
     (function(){

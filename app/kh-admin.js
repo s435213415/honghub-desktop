@@ -2125,3 +2125,72 @@ function openSite(url, mode){
 }
 
 
+
+/* 1.7.206 端上直接转（鸿媒体 · 不需要中枢、不需要 ffmpeg）
+   纯开鸿客户没有 Windows 就没有 ffmpeg.exe；这里在 ArkWeb / 浏览器里
+   用 kh-localtrans.js 把 MKV 就地换成 MP4（不重编码，只换封装）。
+   诚实边界：只换容器，解不了的编码不会被"修好"；TS 未接入，先用换源。 */
+window.khLocalTransBind = function () {
+  var inp = document.getElementById('ltFile');
+  var btn = document.getElementById('ltGo');
+  var st = document.getElementById('ltState');
+  var out = document.getElementById('ltOut');
+  if (!inp || !btn || inp.__ltBound) return;
+  inp.__ltBound = true;
+
+  function say(html) { if (st) st.innerHTML = html; }
+
+  btn.onclick = function () {
+    var f = inp.files && inp.files[0];
+    if (!f) { say('先点「选择文件」挑一个放不了的片子。'); return; }
+    if (!window.KHLocalTrans) { say('转码模块没加载（kh-localtrans.js 缺失），这版包有问题，请反馈。'); return; }
+    if (f.size > 1500 * 1048576) {
+      say('这个文件 ' + (f.size / 1048576).toFixed(0) + 'MB，超过端上处理上限 1500MB；大文件请用电脑端鸿媒体转，或直接换源。');
+      return;
+    }
+    btn.disabled = true;
+    say('读取中… ' + (f.size / 1048576).toFixed(1) + ' MB');
+    var fr = new FileReader();
+    fr.onprogress = function (e) {
+      if (e.lengthComputable) say('读取中 ' + Math.round(e.loaded / e.total * 100) + '%（' + (e.loaded / 1048576).toFixed(1) + ' MB）');
+    };
+    fr.onerror = function () { btn.disabled = false; say('读取失败：' + ((fr.error && fr.error.message) || '系统不让读这个文件')); };
+    fr.onload = function () {
+      try {
+        var buf = new Uint8Array(fr.result);
+        var sn = KHLocalTrans.sniff(buf);
+        if (sn.container === 'mp4') {
+          say('这个文件本来就是 MP4，不需要转。放不了多半是编码问题，换源试试。');
+          btn.disabled = false; return;
+        }
+        say('识别到 ' + String(sn.container).toUpperCase() + '，正在换封装…');
+        var t0 = Date.now();
+        var r = KHLocalTrans.remux(buf);
+        var ms = Date.now() - t0;
+        var blob = new Blob([r.data], { type: 'video/mp4' });
+        var url = URL.createObjectURL(blob);
+        var base = String(f.name || 'video').replace(/\.[^.]+$/, '');
+        var info = r.info || {};
+        var v = info.video || {};
+        say('完成：' + (v.codec || '') + ' ' + (v.width || '') + '×' + (v.height || '') +
+          ' · ' + Math.round((info.durationMs || 0) / 1000) + ' 秒 · 耗时 ' + ms + ' ms · 产物 ' +
+          (r.data.length / 1048576).toFixed(1) + ' MB');
+        if (out) {
+          out.innerHTML = '<div class="siteform">' +
+            '<a class="mini" download="' + base.replace(/[\\/:*?"<>|]/g, '_') + '-转.mp4" href="' + url + '">保存文件</a>' +
+            '<button class="mini" id="ltOpen">播放</button>' +
+            '</div><video id="ltVideo" controls playsinline preload="metadata" style="width:100%;max-height:420px;margin-top:8px;background:#000;border-radius:8px"></video>';
+          var vid = document.getElementById('ltVideo');
+          if (vid) vid.src = url;
+          var ob = document.getElementById('ltOpen');
+          if (ob) ob.onclick = function () { if (vid) { try { vid.play(); } catch (e) { } } };
+        }
+      } catch (e) {
+        var msg = (e && e.message) || String(e);
+        say('转不了：' + msg + '<br>这种情况只能换源，或用电脑端 ffmpeg 转。');
+      }
+      btn.disabled = false;
+    };
+    fr.readAsArrayBuffer(f);
+  };
+};
