@@ -353,12 +353,15 @@ function run(opts) {
     const dl = cands.find((p) => { try { return fs.existsSync(p); } catch (e) { return false; } });
     if (!dl) warn('未找到桌面交付目录（可设 KH_DELIVERY_DIR），跳过交付一致性检查');
     else {
+      /* 1.7.207：客户夹只该有「客户版 HAP」，dev/store 变体由 tidy-delivery 移到 交付\开发端。
+         以前这里把两个开发端变体也算成"应该存在"，于是每版必报两条假警告，真问题被淹没。
+         HAP 客户版允许两种命名：中文交付名（鸿汇影-<版本>-开鸿版.hap）或历史英文名（HongHubMovie.hap）。 */
+      const hapCands = ['鸿汇影-' + V + '-开鸿版.hap', 'HongHubMovie.hap'];
+      const hapName = hapCands.find((n) => exists(path.join(dl, n))) || hapCands[0];
       const names = [
         '鸿汇影桌面版 Setup ' + V + '.exe',
         '鸿汇影免安装 ' + V + '.zip',
-        'HongHubMovie.hap',
-        'HongHubMovie-dev.hap',
-        'HongHubMovie-store.hap'
+        hapName
       ];
       let n0 = 0;
       for (const name of names) {
@@ -369,17 +372,23 @@ function run(opts) {
           const alias = path.join(DIST, 'desktop-setup.exe');
           if (exists(alias)) sp = alias;
         }
+        if (name.indexOf('开鸿版.hap') >= 0 || name === 'HongHubMovie.hap') sp = path.join(DIST, 'HongHubMovie.hap');
         if (!exists(sp)) { warn('dist 缺对应产物，跳过 ' + name); continue; }
         n0++;
         if (sha(dp) !== sha(sp)) bad('交付目录 ' + name + ' 与 dist 产物不一致（拿到的包是旧的）');
         else ok('交付目录 ' + name + ' 与 dist 一致');
       }
-      for (const n of ['HongHubMovie.hap', 'HongHubMovie-dev.hap', 'HongHubMovie-store.hap']) {
+      /* 反向：客户夹里不该出现开发端变体（出现就把 -dev/-store 递给客户了） */
+      for (const stray of ['HongHubMovie-dev.hap', 'HongHubMovie-store.hap']) {
+        if (exists(path.join(dl, stray))) warn('客户夹混入了开发端包 ' + stray + '（应移到 交付\\开发端）');
+      }
+      for (const n of [hapName]) {
         const f = path.join(dl, n + '.sha256');
         const t = path.join(dl, n);
         if (!exists(f) || !exists(t)) continue;
         const want = String(fs.readFileSync(f, 'utf8')).trim().split(/\s+/)[0].toLowerCase();
         if (want !== sha(t)) bad(n + '.sha256 与文件不符（校验值过期）');
+        else ok(n + '.sha256 与文件一致');
       }
       if (n0) ok('桌面交付目录一致性检查完成（' + n0 + ' 项）');
     }

@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "versionName": "1.7.207",
+  "versionCode": 1000323,
+  "publishedAt": "2026-12-24T08:26:10.891Z",
+  "buildAt": "2026-12-24T08:29:40.085Z",
+  "hapReused": false,
+  "hapVersion": 1000323,
+  "artifacts": {
+    "desktop": {
+      "file": "desktop-setup.exe",
+      "size": 175709434,
+      "sha256": "e9dcb18225c115556745bfe43fd915f6482dcf3cd8642d7caacf30daf86074d6"
+    },
+    "hap": {
+      "file": "honghub-harmony.hap",
+      "size": 9935819,
+      "sha256": "195b2a28b0f3a1e5f143e59a7b949c6cb779c309ca43a5603895a3920ef3b4be"
+    }
+  },
+  "features": {
+    "versionName": "1.7.207",
+    "versionCode": 1000323,
+    "count": 38,
+    "hash": "78c545d7ffe9ce9c",
+    "ids": [
+      "board",
+      "report",
+      "sourcespeed",
+      "fix",
+      "updatepublish",
+      "automation",
+      "updatecheck",
+      "govern",
+      "preset-open-dashboard",
+      "preset-dingtalk",
+      "preset-wecom",
+      "preset-feishu",
+      "preset-backup",
+      "preset-broadcast",
+      "feature-mine",
+      "auto-batch",
+      "arch-adaptive",
+      "play-smooth",
+      "mem-adaptive",
+      "auto-update",
+      "os-follow",
+      "ops-audit",
+      "ops-trend",
+      "ops-rollout",
+      "ops-publish",
+      "ops-smoke",
+      "ops-alerts",
+      "ops-catalog",
+      "ops-play",
+      "ops-issues",
+      "stats-heat",
+      "fail-top",
+      "kid-mode",
+      "handoff",
+      "handoff-take",
+      "search-all",
+      "rank-sources",
+      "upgrade-telemetry"
+    ]
+  }
+}

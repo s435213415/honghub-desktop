@@ -27,6 +27,21 @@ const MAN = path.join(PUB, 'remote-manifest.json');
 const man = JSON.parse(fs.readFileSync(MAN, 'utf8'));
 const V = man.versionName;
 const C = man.versionCode;
+
+/* 1.7.207（A7）：direct-funnel 分发下，整合站首页 dist/public/index.html 会被 prune-site 清掉，
+   客户真正打开的落地页是中枢渲染的 server/get.html —— 它按 dist 里的成品文件名和清单动态挑包，
+   出包后自动就是新版本，没有"页面还是旧版"的问题。
+   所以这里遇到「直连分发 + 没有 index.html」应当明确跳过并退出 0，
+   而不是像以前那样 ENOENT 崩掉、让人以为发版失败。 */
+if (!fs.existsSync(PAGE) && String(man.distribution || '').indexOf('direct') === 0) {
+  console.log('  落地页：direct-funnel 分发，整站首页已按设计移除，本轮不需要刷新');
+  console.log('  客户落地页由中枢 /get（server/get.html）动态渲染，版本随 dist 成品自动更新');
+  process.exit(0);
+}
+if (!fs.existsSync(PAGE)) {
+  console.error('  缺 dist/public/index.html，且分发方式不是 direct-*，无法刷新落地页');
+  process.exit(1);
+}
 let html = fs.readFileSync(PAGE, 'utf8');
 const before = html;
 

@@ -495,8 +495,13 @@
         var se = null, confType = '';
         if (codec.indexOf('AVC') >= 0 || codec.indexOf('H264') >= 0) { se = 'avc1'; confType = 'avcC'; }
         else if (codec.indexOf('HEVC') >= 0 || codec.indexOf('H265') >= 0) { se = 'hvc1'; confType = 'hvcC'; }
-        else if (codec.indexOf('AV1') >= 0) { se = 'av01'; confType = 'av1C'; }
-        else if (codec.indexOf('VP9') >= 0) { se = 'vp09'; confType = 'vpcC'; }
+        /* A2：AV1 / VP9 的 MP4 样本入口（av01 / vp09）必须配 av1C / vpcC 配置盒，本库只实现了
+           avcC / hvcC。以前这里照样"转成功"，写出的是 avc1 头 —— 播放器按 H.264 解必然黑屏，
+           比直接拒绝更坑人。所以如实拒绝，让用户换源。 */
+        else if (codec.indexOf('AV1') >= 0 || codec.indexOf('VP9') >= 0) {
+          throw new Error('这个 MKV 的视频编码是 ' + (codec.indexOf('AV1') >= 0 ? 'AV1' : 'VP9') +
+            '，端上换壳暂不支持这种编码（硬套 H.264 头会黑屏）。请换 H.264 / HEVC 的片源，或用电脑端转码。');
+        }
         if (se && t.priv) {
           vt = { id: 1, sampleEntry: se, confType: confType, priv: t.priv, num: t.number, width: t.width || 1280, height: t.height || 720, samples: [] };
         }
@@ -508,7 +513,7 @@
     }
     if (!vt) {
       var vcodecs = parsed.tracks.filter(function (x) { return x.type === 1; }).map(function (x) { return x.codec; }).join(', ');
-      throw new Error('MKV 里没有可重封装的视频轨（支持 H.264 / HEVC / AV1 / VP9；实际编码：' + (vcodecs || '无') + '）');
+      throw new Error('MKV 里没有可重封装的视频轨（支持 H.264 / HEVC；实际编码：' + (vcodecs || '无') + '）');
     }
 
     for (i = 0; i < parsed.samples.length; i++) {
@@ -779,6 +784,82 @@
     return out;
   }
 
+  /* ---------------- HEVC 参数集解析 + hvcC 组装（1.7.207：支持 TS 里的 HEVC 换壳） ----------------
+     HEVC SPS（nal_unit_type 33）布局：
+       [0..1] NAL header
+       [2]    sps_video_parameter_set_id(4) | sps_max_sub_layers_minus1(3) | sps_temporal_id_nesting(1)
+       [3..14] profile_tier_level 通用 12 字节（space/tier/idc、4B compat、6B constraint、level_idc）
+       若 max_sub_layers_minus1 > 0：2 字节 sub_layer present flags，再每层按 flag 补 8/1 字节
+       之后 seq_parameter_set_id ue → chroma_format_idc ue → (==3 ? separate_colour_plane u1)
+            → pic_width_in_luma_samples ue → pic_height_in_luma_samples ue
+            → conformance_window_flag u1 → 四条 ue 裁剪 → bit_depth_luma_minus8 ue */
+  function parseHevcSps(nal) {
+    var payload = toRbsp(nal.subarray(2));
+    if (payload.length < 16) throw new Error('HEVC SPS 太短');
+    var maxSub = (payload[0] >> 1) & 0x07;
+    var nesting = payload[0] & 0x01;
+    var pos = 13;
+    if (maxSub > 0) {
+      var flags = (payload[pos] << 8) | payload[pos + 1];
+      pos += 2;
+      for (var k = 0; k < maxSub; k++) {
+        if ((flags >> (15 - 2 * k)) & 1) pos += 8;
+        if ((flags >> (14 - 2 * k)) & 1) pos += 1;
+      }
+    }
+    var r = new BitReader(payload.subarray(pos));
+    r.ue();                                  /* sps_seq_parameter_set_id */
+    var chroma = r.ue();
+    if (chroma === 3) r.u(1);
+    var w = r.ue(), h = r.ue();
+    var cropL = 0, cropR = 0, cropT = 0, cropB = 0;
+    if (r.u(1)) { cropL = r.ue(); cropR = r.ue(); cropT = r.ue(); cropB = r.ue(); }
+    var bitDepth = r.ue() + 8;
+    var subW = (chroma === 1 || chroma === 2) ? 2 : 1;
+    var subH = (chroma === 1) ? 2 : 1;
+    return {
+      width: w - subW * (cropL + cropR),
+      height: h - subH * (cropT + cropB),
+      profileSpace: (payload[1] >> 6) & 0x03,
+      tierFlag: (payload[1] >> 5) & 0x01,
+      profileIdc: payload[1] & 0x1F,
+      compat: payload.subarray(2, 6),
+      constraint: payload.subarray(6, 12),
+      levelIdc: payload[12],
+      chroma: chroma, bitDepth: bitDepth, maxSub: maxSub, nesting: nesting
+    };
+  }
+
+  /* hvcC（ISO/IEC 14496-15 8.3.3.1.2）：前 12 字节直接取自 SPS 的 profile_tier_level */
+  function buildHvcC(vps, sps, pps) {
+    var info = parseHevcSps(sps);
+    var size = 23 + 3 * 5 + vps.length + sps.length + pps.length;   /* 23 = hvcC 定长头；每数组头 5 字节 */
+    var out = new Uint8Array(size), o = 0;
+    out[o++] = 1;
+    out[o++] = (info.profileSpace << 6) | (info.tierFlag << 5) | (info.profileIdc & 0x1F);
+    out.set(info.compat, o); o += 4;
+    out.set(info.constraint, o); o += 6;
+    out[o++] = info.levelIdc;
+    out[o++] = 0xF0; out[o++] = 0x00;        /* min_spatial_segmentation_idc = 0 */
+    out[o++] = 0xFC;                          /* parallelismType = 0 */
+    out[o++] = 0xFC | (info.chroma & 0x03);   /* chromaFormat */
+    out[o++] = 0xF8 | ((info.bitDepth - 8) & 0x07);
+    out[o++] = 0xF8 | ((info.bitDepth - 8) & 0x07);
+    out[o++] = 0; out[o++] = 0;               /* avgFrameRate */
+    out[o++] = ((info.maxSub & 0x07) << 3) | ((info.nesting & 1) << 2) | 3;  /* numTemporalLayers, lengthSizeMinusOne=3 */
+    out[o++] = 3;                             /* numOfArrays：VPS / SPS / PPS */
+    var arrs = [[32, vps], [33, sps], [34, pps]];
+    for (var i = 0; i < 3; i++) {
+      var nal = arrs[i][1];
+      out[o++] = 0x80 | (arrs[i][0] & 0x3F);  /* array_completeness = 1 */
+      out[o++] = 0; out[o++] = 1;             /* numNalus = 1 */
+      out[o++] = (nal.length >> 8) & 0xFF; out[o++] = nal.length & 0xFF;
+      out.set(nal, o); o += nal.length;
+    }
+    if (o !== size) throw new Error('hvcC 长度不符（内部错误）');
+    return out;
+  }
+
   function splitAnnexB(data) {
     var idx = [], i;
     for (i = 0; i + 3 < data.length; i++) {
@@ -983,9 +1064,12 @@
       }
     }
     if (vPid < 0) throw new Error('TS 里没找到视频流（可能只有音频，或流被加密）');
-    if (vType === 0x24) throw new Error('TS 里是 HEVC，暂不支持换封装；请换源或用电脑端转');
+    if (vType === 0x24) log('TS 的视频是 HEVC，按 hvc1 换壳');
 
+    /* 1.7.207：HEVC 已支持，不再直接拒绝 */
+    var isHevc = (vType === 0x24);
     var vs = [], as = [], sps = null, pps = null, ascInfo = null;
+    var hvps = null, hsps = null, hpps = null;
     var cur = { v: null, a: null };
 
     function flush(kind) {
@@ -996,12 +1080,24 @@
       if (kind === 'v') {
         var nals = splitAnnexB(data), kept = [], key = false, k;
         for (k = 0; k < nals.length; k++) {
-          var t = nals[k][0] & 0x1F;
-          if (t === 7) { sps = nals[k]; continue; }
-          if (t === 8) { pps = nals[k]; continue; }
+          var nb = nals[k];
+          if (isHevc) {
+            /* HEVC 的 NAL 类型在首字节高 6 位：[32]=VPS [33]=SPS [34]=PPS [35]=AUD [16..23]=IRAP */
+            var ht = (nb[0] >> 1) & 0x3F;
+            if (ht === 32) { hvps = nb; continue; }
+            if (ht === 33) { hsps = nb; continue; }
+            if (ht === 34) { hpps = nb; continue; }
+            if (ht === 35) continue;
+            if (ht >= 16 && ht <= 23) key = true;
+            kept.push(nb);
+            continue;
+          }
+          var t = nb[0] & 0x1F;
+          if (t === 7) { sps = nb; continue; }
+          if (t === 8) { pps = nb; continue; }
           if (t === 9 || t === 12) continue;
           if (t === 5) key = true;
-          kept.push(nals[k]);
+          kept.push(nb);
         }
         if (kept.length) {
           var total = 0, m;
@@ -1058,17 +1154,23 @@
     flush('v'); flush('a');
 
     if (!vs.length) throw new Error('TS 里没读到视频帧');
-    if (!sps || !pps) throw new Error('TS 里没读到 SPS/PPS，构造不了 MP4 头');
 
-    var dim = { width: 1280, height: 720 };
-    try { dim = parseSps(sps); } catch (e) { log('TS SPS 解析失败：' + e.message); }
-    var avcC = buildAvcC(sps, pps);
+    var dim = { width: 1280, height: 720 }, confType, conf, se;
+    if (isHevc) {
+      if (!hvps || !hsps || !hpps) throw new Error('TS 里是 HEVC，但没读全 VPS/SPS/PPS，构造不了 MP4 头（请换源）');
+      try { dim = parseHevcSps(hsps); } catch (e) { log('TS HEVC SPS 解析失败：' + e.message); }
+      confType = 'hvcC'; conf = buildHvcC(hvps, hsps, hpps); se = 'hvc1';
+    } else {
+      if (!sps || !pps) throw new Error('TS 里没读到 SPS/PPS，构造不了 MP4 头');
+      try { dim = parseSps(sps); } catch (e) { log('TS SPS 解析失败：' + e.message); }
+      confType = 'avcC'; conf = buildAvcC(sps, pps); se = 'avc1';
+    }
 
     zeroBaseAll([vs, as]);
     fillDur(vs, 40);
     if (as.length) fillDur(as, 23);
 
-    var vt = { id: 1, sampleEntry: 'avc1', confType: 'avcC', priv: avcC, width: dim.width || 1280, height: dim.height || 720, samples: vs };
+    var vt = { id: 1, sampleEntry: se, confType: confType, priv: conf, width: dim.width || 1280, height: dim.height || 720, samples: vs };
     var at = (as.length && ascInfo) ? { id: 2, rate: ascInfo.rate, channels: ascInfo.ch, priv: ascInfo.asc, samples: as } : null;
     var vPlan = planTrack(vt, 'video');
     var aPlan = at ? planTrack(at, 'audio') : null;
@@ -1086,7 +1188,7 @@
 
   var API = {
     caps: caps, sniff: sniff, remux: remux, remuxMkv: remuxMkv, remuxTs: remuxTs, remuxFlv: remuxFlv,
-    parseMkv: parseMkv, parseSps: parseSps, log: function () { return LOG.slice(); }
+    parseMkv: parseMkv, parseSps: parseSps, parseHevcSps: parseHevcSps, buildHvcC: buildHvcC, log: function () { return LOG.slice(); }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   root.KHLocalTrans = API;

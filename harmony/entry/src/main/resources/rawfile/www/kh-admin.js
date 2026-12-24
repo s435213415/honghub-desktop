@@ -2142,12 +2142,71 @@ window.khLocalTransBind = function () {
 
   function say(html) { if (st) st.innerHTML = html; }
 
+  /* A4：端上转码按设备档位限大小。
+     换封装要把源整个读成 ArrayBuffer、生成产物、再造 Blob，峰值内存约是源体积的 2.5～3 倍。
+     以前不分机型一律放行 1500MB，低配开鸿机一选就白屏（ArkWeb 被 OOM 掉）。 */
+  function ltTier() {
+    var t = '';
+    try {
+      t = (window.KH_DEVICE && window.KH_DEVICE.tier) || (document.body && document.body.getAttribute('data-tier')) || '';
+    } catch (e) { }
+    t = String(t).toLowerCase();
+    return (t === 'low' || t === 'high') ? t : 'mid';
+  }
+  var LT_LIMIT = { low: 400, mid: 800, high: 1500 };
+  var LT_KEEP = 3;      /* A5/A8：最多留 3 个产物，超出的立刻 revoke，内存不会一路涨 */
+  var ltItems = [];
+
+  function ltDrop(i) {
+    var it = ltItems[i];
+    if (!it) return;
+    try { URL.revokeObjectURL(it.url); } catch (e) { }
+    ltItems.splice(i, 1);
+  }
+
+  function ltRender(active) {
+    if (!out) return;
+    var isHap = !!window.KH_HARMONY;
+    var rows = '';
+    for (var i = 0; i < ltItems.length; i++) {
+      var it = ltItems[i];
+      var dl = isHap
+        ? '<a class="mini" href="' + it.url + '" target="_blank" rel="noopener">新窗口打开</a>'
+        : '<a class="mini" download="' + it.safe + '-转.mp4" href="' + it.url + '">保存</a>';
+      rows += '<div class="siteform" style="margin-top:6px"><button class="mini" data-play="' + i + '">播放 ' + (i + 1) + '</button>' + dl +
+        '<span class="platnote" style="display:inline;margin-left:8px">' + it.label + '</span></div>';
+    }
+    var tip = isHap
+      ? '开鸿系统没给我们写下载目录的权限，这里点了不会落盘；关掉窗口这些产物就没了。要留档请用电脑端转一份。'
+      : '产物只留在当前窗口（最多 3 个，超出自动清最早的）。要长期留着就点「保存」落到磁盘。';
+    out.innerHTML = rows +
+      '<video id="ltVideo" controls playsinline preload="metadata" style="width:100%;max-height:420px;margin-top:8px;background:#000;border-radius:8px"></video>' +
+      '<div class="platnote">' + tip + '</div>';
+    var vid = document.getElementById('ltVideo');
+    var btns = out.querySelectorAll('[data-play]');
+    for (var k = 0; k < btns.length; k++) {
+      btns[k].onclick = function () {
+        var idx = Number(this.getAttribute('data-play'));
+        var it2 = ltItems[idx];
+        if (!it2 || !vid) return;
+        vid.src = it2.url;
+        try { vid.play(); } catch (e) { }
+      };
+    }
+    if (vid && active >= 0 && ltItems[active]) {
+      vid.src = ltItems[active].url;
+      try { vid.play(); } catch (e) { }
+    }
+  }
+
   btn.onclick = function () {
     var f = inp.files && inp.files[0];
     if (!f) { say('先点「选择文件」挑一个放不了的片子。'); return; }
     if (!window.KHLocalTrans) { say('转码模块没加载（kh-localtrans.js 缺失），这版包有问题，请反馈。'); return; }
-    if (f.size > 1500 * 1048576) {
-      say('这个文件 ' + (f.size / 1048576).toFixed(0) + 'MB，超过端上处理上限 1500MB；大文件请用电脑端鸿媒体转，或直接换源。');
+    var tier = ltTier(), limitMb = LT_LIMIT[tier];
+    if (f.size > limitMb * 1048576) {
+      say('这个文件 ' + (f.size / 1048576).toFixed(0) + 'MB，超过本机（' + tier + ' 档）的端上处理上限 ' + limitMb +
+        'MB。大文件请用电脑端鸿媒体转，或直接换源。');
       return;
     }
     btn.disabled = true;
@@ -2178,21 +2237,14 @@ window.khLocalTransBind = function () {
           ' · ' + Math.round((info.durationMs || 0) / 1000) + ' 秒 · 耗时 ' + ms + ' ms · 产物 ' +
           (r.data.length / 1048576).toFixed(1) + ' MB');
         if (out) {
-          var isHap = !!window.KH_HARMONY;
           var safe = base.replace(/[\\/:*?"<>|]/g, '_');
-          var saveBtn = isHap
-            ? '<a class="mini" href="' + url + '" target="_blank" rel="noopener">新窗口打开</a>'
-            : '<a class="mini" download="' + safe + '-转.mp4" href="' + url + '">保存文件</a>';
-          var saveTip = isHap
-            ? '<div class="platnote">开鸿系统没给我们直接写下载目录的权限，这里点「保存」不会落盘；要留档请拿电脑端转一份，这里直接在线看就行。</div>'
-            : '';
-          out.innerHTML = '<div class="siteform">' + saveBtn +
-            '<button class="mini" id="ltOpen">播放</button>' +
-            '</div>' + saveTip + '<video id="ltVideo" controls playsinline preload="metadata" style="width:100%;max-height:420px;margin-top:8px;background:#000;border-radius:8px"></video>';
-          var vid = document.getElementById('ltVideo');
-          if (vid) vid.src = url;
-          var ob = document.getElementById('ltOpen');
-          if (ob) ob.onclick = function () { if (vid) { try { vid.play(); } catch (e) { } } };
+          while (ltItems.length >= LT_KEEP) ltDrop(0);
+          ltItems.push({
+            url: url, safe: safe,
+            label: (v.codec || '') + ' ' + (v.width || '') + '×' + (v.height || '') + ' · ' +
+              Math.round((info.durationMs || 0) / 1000) + ' 秒 · ' + (r.data.length / 1048576).toFixed(1) + ' MB'
+          });
+          ltRender(ltItems.length - 1);
         }
       } catch (e) {
         var msg = (e && e.message) || String(e);

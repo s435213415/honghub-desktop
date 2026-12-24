@@ -28,28 +28,38 @@ const ok = (s) => console.log('  [PASSED] ' + s);
 const bad = (s) => console.log('  [FAILED] ' + s);
 const info = (s) => console.log('  ' + s);
 
-function head(url, timeoutMs, redirect) {
+/* 1.7.207：probe 支持指定方法。
+   direct-funnel 下 /remote-manifest.json 只注册了 GET（HEAD 会被中枢当成未命中直接 404），
+   以前用 HEAD 验它必然假失败。method='GET' 时拿到响应头就断开，不会把 210MB 全下载。 */
+function probe(url, timeoutMs, method, redirect) {
+  method = method || 'HEAD';
   redirect = redirect || 0;
   return new Promise((resolve, reject) => {
     let u;
     try { u = new URL(url); } catch (e) { return reject(e); }
     const mod = u.protocol === 'https:' ? https : http;
+    let settled = false;
+    const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+    const fail = (e) => { if (!settled) { settled = true; reject(e); } };
     const req = mod.request({
-      method: 'HEAD', hostname: u.hostname, port: u.port || undefined,
+      method, hostname: u.hostname, port: u.port || undefined,
       path: u.pathname + u.search, headers: { 'User-Agent': UA }, timeout: timeoutMs, rejectUnauthorized: false
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirect < 3) {
         res.resume();
-        return head(new URL(res.headers.location, url).toString(), timeoutMs, redirect + 1).then(resolve, reject);
+        return probe(new URL(res.headers.location, url).toString(), timeoutMs, method, redirect + 1).then(done, fail);
       }
-      res.resume();
-      resolve({ code: res.statusCode, len: Number(res.headers['content-length'] || 0) });
+      const len = Number(res.headers['content-length'] || 0);
+      res.destroy();   /* 只要状态与长度，立刻断开 */
+      done({ code: res.statusCode, len });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    req.on('error', fail);
     req.end();
   });
 }
+
+function head(url, timeoutMs, redirect) { return probe(url, timeoutMs, 'HEAD', redirect); }
 
 function getText(url, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -83,6 +93,22 @@ function download(url, timeoutMs) {
 
 function localFiles(man) {
   const v = 'honghub/v' + man.versionName + '/';
+  /* 1.7.207：按分发方式选清单。
+     direct-funnel 是本机中枢从 dist 直出，公网只放行白名单
+     （/remote-manifest.json、/download/*、/health、/vod-config.json 等）。
+     镜像站口径的整站文件（index.html、kh-*.js、/honghub/vX/ 路径）在这套 funnel 上
+     本来就不存在——按它验只会每版报十条假 404，把真问题埋掉。
+     （另外这里旧代码用的 man.zipUrl 这个字段根本不存在，实际字段是 portableUrl。） */
+  if (man.distribution === 'direct-funnel') {
+    const list = [
+      { key: 'remote-manifest.json', url: man.baseUrl + '/remote-manifest.json' + (man.shareQuery || ''), size: 0, method: 'GET', expectJson: true },
+      { key: 'health', url: man.baseUrl + '/health', size: 0, method: 'GET' },
+      { key: 'desktop-setup.exe', url: man.desktopUrl, size: man.desktopSize, sha: man.desktopSha256, method: 'GET' }
+    ];
+    if (man.hapUrl) list.push({ key: 'HongHubMovie.hap', url: man.hapUrl, size: man.hapSize, sha: man.hapSha256, method: 'GET' });
+    if (man.portableUrl) list.push({ key: '免安装 zip', url: man.portableUrl, size: man.portableSize, sha: man.portableSha256, method: 'GET' });
+    return list;
+  }
   return [
     { key: 'index.html', rel: 'index.html', url: man.baseUrl + '/index.html' + man.shareQuery, size: fs.existsSync(path.join(PUB, 'index.html')) ? fs.statSync(path.join(PUB, 'index.html')).size : 0 },
     { key: 'app-page.html', rel: 'app-page.html', url: man.pageUrl, size: man.pageSize },
@@ -92,10 +118,10 @@ function localFiles(man) {
       url: man.baseUrl + '/' + js + (man.shareQuery || ''),
       size: fs.existsSync(path.join(PUB, js)) ? fs.statSync(path.join(PUB, js)).size : -1
     })),
-    { key: 'remote-manifest.json', rel: 'remote-manifest.json', url: man.baseUrl + '/remote-manifest.json' + man.shareQuery, size: fs.statSync(MAN).size },
+    { key: 'remote-manifest.json', rel: 'remote-manifest.json', url: man.baseUrl + '/remote-manifest.json' + man.shareQuery, size: fs.existsSync(MAN) ? fs.statSync(MAN).size : 0 },
     { key: 'desktop-setup.exe', rel: v + 'desktop-setup.exe', url: man.desktopUrl, size: man.desktopSize, sha: man.desktopSha256 },
     { key: 'HongHubMovie.hap', rel: v + 'HongHubMovie.hap', url: man.hapUrl, size: man.hapSize, sha: man.hapSha256 },
-    { key: 'honghub-desktop-win.bin', rel: v + 'honghub-desktop-' + man.versionName + '-win.bin', url: man.zipUrl, size: man.zipSize, sha: man.zipSha256 }
+    { key: 'honghub-desktop-win.bin', rel: v + 'honghub-desktop-' + man.versionName + '-win.bin', url: man.portableUrl, size: man.portableSize, sha: man.portableSha256 }
   ];
 }
 
@@ -103,11 +129,23 @@ async function verify(man, deep) {
   let fails = 0;
   const rows = [];
   for (const f of localFiles(man)) {
-    const lp = path.join(PUB, f.rel);
-    const lsize = fs.existsSync(lp) ? fs.statSync(lp).size : -1;
+    const lp = f.rel ? path.join(PUB, f.rel) : null;
+    const lsize = lp && fs.existsSync(lp) ? fs.statSync(lp).size : (f.size || 0);
     try {
-      const h = await head(f.url, 20000);
-      let same = String(h.len) === String(lsize);
+      const h = await probe(f.url, 20000, f.method || 'HEAD');
+      /* 清单不能比字节数：本地那份是「发布清单」（带 pageUrl/mirrorUrl，约 2KB），
+         中枢对外吐的是运行时精简版（约 1.1KB）。这里比版本号才算真验。 */
+      if (f.expectJson) {
+        if (h.code !== 200) { fails++; rows.push([f.key, h.code, h.len, '取不到', false]); continue; }
+        let mm = null;
+        try { const t = await getText(f.url, 20000); mm = JSON.parse(t.body); } catch (e) { mm = null; }
+        const okV = !!mm && mm.versionName === man.versionName && Number(mm.versionCode) === Number(man.versionCode);
+        if (!okV) fails++;
+        rows.push([f.key, h.code, h.len, okV ? ('版本 ' + mm.versionName + ' / #' + mm.versionCode + ' 一致') : ('版本不符（线上 ' + (mm && mm.versionName) + '，期望 ' + man.versionName + '）'), okV]);
+        continue;
+      }
+      /* size 为 0 表示"只验可访问不验长度"（如 /health） */
+      let same = !lsize ? true : String(h.len) === String(lsize);
       if (deep && f.sha && same) {
         const d = await download(f.url, 180000);
         const sha = crypto.createHash('sha256').update(d.buf).digest('hex');
@@ -116,10 +154,10 @@ async function verify(man, deep) {
       }
       const pass = h.code === 200 && same;
       if (!pass) fails++;
-      if (!rows.some((r) => r[0] === f.key)) rows.push([f.key, h.code, h.len, lsize + ' / 本地', pass]);
+      if (!rows.some((r) => r[0] === f.key)) rows.push([f.key, h.code, h.len, (lsize || '不校验') + ' / 本地', pass]);
     } catch (e) {
       fails++;
-      rows.push([f.key, 'ERR', 0, lsize + ' / 本地', false]);
+      rows.push([f.key, 'ERR', 0, (lsize || '不校验') + ' / 本地', false]);
     }
   }
   for (const r of rows) info((r[4] ? '[PASSED] ' : '[FAILED] ') + r[0] + ' → ' + r[1] + ' · ' + r[2] + ' B vs 本地 ' + r[3]);
@@ -131,7 +169,8 @@ async function verify(man, deep) {
   const man = JSON.parse(fs.readFileSync(MAN, 'utf8'));
   console.log('=== 站点发布 ' + man.versionName + ' / #' + man.versionCode + ' ===');
   info('发布目录 ' + PUB + '（' + fs.readdirSync(PUB).length + ' 项）');
-  info('公网 ' + man.baseUrl + man.shareQuery);
+  if (man.distribution) info('分发方式 ' + man.distribution);
+  info('公网 ' + man.baseUrl + (man.shareQuery || ''));
 
   if (VERIFY_ONLY) {
     const r = await verify(man, DEEP);
