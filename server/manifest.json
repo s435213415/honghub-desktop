@@ -1770,7 +1770,7 @@
       "zjHome": "https://zhaoju4.com/",
       "zjSearch": "https://zhaoju4.com/search"
     },
-    "remoteUrl": "https://disclose-condition-fever-filename.trycloudflare.com/api/report",
+    "remoteUrl": "https://jury-oaks-gregory-might.trycloudflare.com/api/report",
     "channelCount": 31,
     "removed": [
       {
@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-24T07:55:39.256Z",
+    "generatedAt": "2026-12-24T07:57:50.690Z",
     "latest": {
       "versionName": "1.7.206",
       "versionCode": 1000322,
-      "publishedAt": "2026-12-24T07:55:39.256Z",
+      "publishedAt": "2026-12-24T07:57:50.690Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1860,7 +1860,7 @@
       "hapAutoInstall": false,
       "hapUrl": "/download/honghub-harmony.hap",
       "downloadUrl": "/download/desktop-setup.exe",
-      "generatedAt": "2026-12-23T12:41:03.458Z",
+      "generatedAt": "2026-12-24T07:57:50.690Z",
       "contentVersion": 304
     },
     "beta": null,

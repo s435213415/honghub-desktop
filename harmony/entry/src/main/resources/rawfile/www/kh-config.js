@@ -942,7 +942,7 @@ function issueRemoteSend(manual){
         board: String(o.board || '').slice(0, 32),
         serial: String(o.serial || '').slice(0, 32),
         /* 1.7.206：显卡型号。以前完全不采，中枢分不出独显/核显，只能判「未知」走安全档——
-           12 核 16GB 的开鸿机因此被压成 2 路并发。ArkWeb 能过 WebGL 取到真实 GPU 名，
+           12 核 16GB 的开鸿机因此被压成 2 路并发。开鸿 ArkWeb 与 Electron 都能过 WebGL 取到真实 GPU 名，
            探一次就缓存，避免每轮上报都新建 context。取不到就留空，中枢仍按核数档位处理。 */
         gpu: (function(){
           try{
