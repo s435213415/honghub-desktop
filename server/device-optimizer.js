@@ -75,8 +75,57 @@ function detectVersion(rec, family) {
 function memTier(rec) {
   return delivery.memoryTier(rec.mem !== undefined ? rec.mem : rec.memory, 4);
 }
-/* 兼容策略：按 OS 家族 + 版本 + 内存档自动调优（不写死单一系统版本） */
-function compatFor(family, version, tier) {
+/* CPU 分档（1.7.206）：以核数这类「能力探测」结果为主，不按代数或型号硬编码——
+   同一代 i5 有 4 核也有 10 核，按型号写死必然错。
+   型号关键词只做「保守降级」信号：老低功耗/入门形态即使核数够，也不放开高并发。
+   完全探不到核数时返回 unknown，由调用方按安全档处理，不猜。 */
+function cpuTier(rec) {
+  const hw = (rec.hw && typeof rec.hw === 'object') ? rec.hw : null;
+  const cores = Number(rec.cores || (hw && hw.cores) || 0) || 0;
+  const name = String((hw && (hw.cpu || hw.cpuName)) || rec.cpu || '').toLowerCase();
+  if (cores <= 0) return 'unknown';
+  let t;
+  if (cores >= 16) t = 'high';
+  else if (cores >= 12) t = 'upper';
+  else if (cores >= 8) t = 'mid';
+  else if (cores >= 4) t = 'basic';
+  else t = 'low';
+  /* 入门 / 低功耗形态：只降不升 */
+  if (/celeron|atom|pentium|athlon|n4020|n4100|n4120|n5030|n5105|n100|j4125/.test(name) && t !== 'low') t = 'basic';
+  return t;
+}
+/* 显卡分档（1.7.206）：按真实型号名归类；名字拿不到就是 unknown（安全档），不靠内存档臆测。
+   Apple M 系是统一内存 SoC，按核显处理会低估解码能力，单列 soc。
+   ARM 设备（开鸿 Mali）以核显为主，单列 integrated 即可。 */
+function gpuTier(rec) {
+  const hw = (rec.hw && typeof rec.hw === 'object') ? rec.hw : null;
+  let names = [];
+  if (hw && Array.isArray(hw.gpuNames)) names = hw.gpuNames.filter(Boolean);
+  if (!names.length && hw && Array.isArray(hw.gpu)) {
+    names = hw.gpu.map(function (g) { return (g && (g.name || g.device)) || ''; }).filter(Boolean);
+  }
+  if (!names.length && hw && typeof hw.gpu === 'string') names = [hw.gpu];
+  if (!names.length && rec.gpu) names = [String(rec.gpu)];
+  const s = names.join(' ').toLowerCase();
+  if (!s) return 'unknown';
+  if (/apple m[1-9]/.test(s)) return 'soc';
+  if (/rtx|gtx 16|gtx 20|gtx 30|gtx 40|rx 6[0-9]|rx 7[0-9]|rx 9[0-9]|arc a/.test(s)) return 'discrete-high';
+  if (/gtx|rx [4-5][0-9]|quadro|radeon pro/.test(s)) return 'discrete';
+  if (/uhd|iris|radeon.*graphics|vega|mali|adreno|gma|hd graphics/.test(s)) return 'integrated';
+  return 'unknown';
+}
+const CPU_TIER_LABEL = {
+  high: '高（16 核以上）', upper: '较高（12–15 核）', mid: '中（8–11 核）',
+  basic: '基础（4–7 核）', low: '低（3 核以下）', unknown: '未知（走安全档）'
+};
+const GPU_TIER_LABEL = {
+  'discrete-high': '强独显', discrete: '独显', soc: 'SoC 统一内存',
+  integrated: '核显', unknown: '未知（走安全档）'
+};
+/* 兼容策略：按 OS 家族 + 版本 + 内存档自动调优（不写死单一系统版本）
+   1.7.206：新增 cpu / gpu 两个分档入参（可选）。只有「未知」才收紧策略（安全档），
+   已知硬件一律不动原策略——分档能力判断错时宁可少降级，不把好机器调差。 */
+function compatFor(family, version, tier, cpu, gpu) {
   const major = majorOf(version);
   const c = {
     hls: 'auto', worker: true, preload: true, timeoutMs: 20000,
@@ -102,6 +151,20 @@ function compatFor(family, version, tier) {
   if (tier === 'tiny' || tier === 'low') {
     Object.assign(c, { worker: false, preload: false, timeoutMs: Math.min(c.timeoutMs, 10000), lazyPx: 800, concurrency: 2 });
     c.notes.push('低内存档：禁用 Worker / 预加载，收紧并发');
+  }
+  /* 未知硬件安全档（1.7.206）：核数或显卡型号拿不到时不猜能力，先按能看为准收紧，
+     等下一次上报补齐硬件后自动放开（判定每次重算，天然可逆）。 */
+  const hwMissing = [];
+  if (cpu === 'unknown') hwMissing.push('CPU 核数未探到');
+  if (gpu === 'unknown') hwMissing.push('显卡型号未识别');
+  if (hwMissing.length) {
+    Object.assign(c, {
+      worker: false, preload: false,
+      timeoutMs: Math.min(c.timeoutMs, 12000),
+      concurrency: Math.min(c.concurrency, 2),
+      lazyPx: Math.min(c.lazyPx, 1000)
+    });
+    c.notes.push('未知硬件安全档（' + hwMissing.join('、') + '）：先保证能看，硬件补齐后自动放开');
   }
   return c;
 }
@@ -193,7 +256,10 @@ function optimize(rec) {
     platform: rec.platform || (family === 'kaihongos' ? 'harmony' : 'desktop')
   };
   const plan = delivery.plan(q);
-  const compat = compatFor(family, version, tier);
+  /* 1.7.206：CPU / 显卡分档（能力探测，不按型号写死）；探不到就是 unknown，交 compatFor 走安全档 */
+  const cTier = cpuTier(rec);
+  const gTier = gpuTier(rec);
+  const compat = compatFor(family, version, tier, cTier, gTier);
   /* 内存识别失败时把兜底写进 notes：客户端设置页会展示 compat.notes，
      否则客户只觉得「卡」，不知道自己在 4 GB 保守档上，开发者也无从解释。 */
   if (!plan.memoryKnown) {
@@ -205,6 +271,13 @@ function optimize(rec) {
   }
   const ctx = { family, osVersion: version, tier, plan, compat };
   const fixes = autoFix(rec, ctx);
+  /* 1.7.206：硬件探不全时留一条可见记录，开发端一眼能看出这台是按安全档跑的 */
+  if (cTier === 'unknown' || gTier === 'unknown') {
+    fixes.push({
+      id: 'hw-unknown', auto: true, applied: true,
+      detail: '硬件信息不全（' + [cTier === 'unknown' ? 'CPU' : '', gTier === 'unknown' ? '显卡' : ''].filter(Boolean).join('、') + ' 未识别），已先按安全档收敛，下次上报补齐后自动放开'
+    });
+  }
   const out = {
     deviceId: rec.deviceId || rec.id || (family + '-' + version + '-' + tier),
     baseline: rec.baseline === true,
@@ -217,6 +290,9 @@ function optimize(rec) {
     screenW: rec.screenW || null, screenH: rec.screenH || null,
     at: rec.at || null,
     arch: delivery.archKey(rec.arch), memTier: tier,
+    /* 1.7.206：CPU / 显卡档位与中文标签——同一「high」内存档下解码卡不卡，差别就在这两项 */
+    cpuTier: cTier, cpuTierLabel: CPU_TIER_LABEL[cTier] || cTier,
+    gpuTier: gTier, gpuTierLabel: GPU_TIER_LABEL[gTier] || gTier,
     channel: plan.channel,
     /* playback.enableWorker 以前固定为内存档的值，和 compat.worker（按 OS 家族定）互相打脸：
       /api/devices 里同一个设备同时出现 enableWorker:true 和 worker:false。
@@ -335,6 +411,9 @@ function run(opts) {
      baseline-* 的含义是「这个系统版本即使没有设备也提前给一套策略」，
      单独记 baselines，永远不进设备数。 */
   const profiles = {}, families = {}, devSets = {}, famSets = {}, lastReal = {};
+  /* 1.7.206：按「厂商+型号 ｜ 系统版本」聚合。同一份内存档里，机器型号不同硬件也不同，
+     解码卡、花屏、黑屏这类问题必须能落到具体机型上才好查（不再只有系统版本一个维度）。 */
+  const byModel = {};
   const activeIds = new Set(), activePhys = new Set(), realPhys = new Set();
   const DAY = 86400000, now = Date.now();
   let baselineCount = 0, reportCount = 0;
@@ -358,6 +437,26 @@ function run(opts) {
       activeIds.add(x.deviceId);
       activePhys.add(x._physKey);
     }
+    /* 机型聚合：同一机型+版本下累计台数、硬件档位与自动修复条数 */
+    try {
+      const mName = [x.vendor, x.model].filter(Boolean).join(' ') || '未识别机型';
+      const mKey = mName + '｜' + x.familyLabel + ' ' + x.osVersion;
+      const m = byModel[mKey] || (byModel[mKey] = {
+        model: mName, vendor: x.vendor || null, product: x.model || null,
+        family: x.family, familyLabel: x.familyLabel, osVersion: x.osVersion,
+        cpu: x.cpu || null, cores: x.cores || null,
+        cpuTier: x.cpuTier || null, cpuTierLabel: x.cpuTierLabel || null,
+        gpuTier: x.gpuTier || null, gpuTierLabel: x.gpuTierLabel || null,
+        gpu: (x.hw && x.hw.gpu) || null,
+        memTier: x.memTier || null, totalMemGB: x.totalMemGB || null,
+        devices: 0, reports: 0, fixes: 0,
+        hwUnknown: (x.cpuTier === 'unknown' || x.gpuTier === 'unknown'),
+        _set: new Set()
+      });
+      m.reports += 1;
+      m.fixes += x.fixes.length;
+      m._set.add(x._physKey);
+    } catch (e) { /* 聚合异常不影响主流程 */ }
   });
   /* 详情以真实设备为准：baseline / 探活噪声排在后面，旧实现会让模板或测试记录盖掉真机画像。 */
   Object.keys(profiles).forEach(k => {
@@ -371,6 +470,11 @@ function run(opts) {
     });
   });
   Object.keys(families).forEach(k => { families[k].devices = famSets[k] ? famSets[k].size : 0; });
+  Object.keys(byModel).forEach(k => {
+    const m = byModel[k];
+    m.devices = m._set ? m._set.size : 0;
+    delete m._set;
+  });
   const fixCount = optimized.reduce((n, x) => n + x.fixes.length, 0);
   const result = {
     ok: true, mode: 'auto-no-review', auto: true, noReview: true, verified: true,
@@ -389,9 +493,13 @@ function run(opts) {
       baselines: baselineCount,
       realReports: reportCount,
       families: Object.keys(families).length, osVersions: Object.keys(profiles).length,
+      /* models    = 按「机型+系统版本」聚合的组数（异构硬件分得开，才好按机型排障）
+         hwUnknown = 硬件探不全、正走安全档的真实设备台数 */
+      models: Object.keys(byModel).length,
+      hwUnknown: optimized.filter(x => x._realClient && (x.cpuTier === 'unknown' || x.gpuTier === 'unknown')).length,
       fixesApplied: fixCount, manual: 0, unresolved: 0
     },
-    families, profiles,
+    families, profiles, byModel,
     features: (function () {
       try {
         const list = json(FEATURES, []);
@@ -434,5 +542,6 @@ function appendReport(rec) {
 
 module.exports = {
   run, latest, optimize, forDevice, osProfiles, applyToDelivery, appendReport,
-  FAMILIES, familyOf, detectVersion, compatFor, isRealClient, physicalKeyOf
+  FAMILIES, familyOf, detectVersion, compatFor, isRealClient, physicalKeyOf,
+  cpuTier, gpuTier, CPU_TIER_LABEL, GPU_TIER_LABEL
 };

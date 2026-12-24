@@ -746,8 +746,10 @@ function withAdminBack(html) {
     ['/admin/config-center', '🎛 远端配置'],
     ['/admin/features', '🧩 功能追踪'],
     ['/admin/sites', '🌐 平台条目'],
+    ['/admin/catalog', '🎬 条目体检'],
     ['/admin/devices', '📱 设备能力表'],
     ['/admin/ops', '🧹 运维台账与告警'],
+    ['/admin/hotpatch', '🔥 热补丁'],
     ['/admin/ai-code', '🤖 AI 改源码'],
     ['/admin/insights', '📊 维护决策'],
     ['/admin/selfupdate', '🔄 自更新']
@@ -6131,7 +6133,86 @@ function handleRequest(req, res) {
       }
     }
     const realCount = Number(l.summary && l.summary.devices);
-    send(res, 200, { ok: true, devices: real, profiles: all, deviceCount: Number.isFinite(realCount) && realCount >= 0 ? realCount : Object.keys(real).length, deviceProfiles: Object.keys(real).length, activeDevices: Number(l.summary && l.summary.activeDevices) || realCount || 0, summary: l.summary || null, followAllOSVersions: true, auto: true });
+    /* 1.7.206：支持分页。台账设备一多，前端一次渲染几千行会明显卡；
+       不传 limit 时仍返回全量，老调用方零改动。 */
+    const allKeys = Object.keys(real);
+    const limRaw = Number(u.searchParams.get('limit'));
+    const lim = Number.isFinite(limRaw) && limRaw > 0 ? Math.min(500, Math.floor(limRaw)) : 0;
+    const offRaw = Number(u.searchParams.get('offset'));
+    const off = Number.isFinite(offRaw) && offRaw > 0 ? Math.floor(offRaw) : 0;
+    let page = real;
+    if (lim > 0) {
+      page = {};
+      for (const k of allKeys.slice(off, off + lim)) page[k] = real[k];
+    }
+    send(res, 200, {
+      ok: true,
+      devices: page,
+      profiles: all,
+      byModel: l.byModel || {},
+      total: allKeys.length,
+      offset: off,
+      limit: lim || allKeys.length,
+      hasMore: lim > 0 ? (off + lim < allKeys.length) : false,
+      deviceCount: Number.isFinite(realCount) && realCount >= 0 ? realCount : allKeys.length,
+      deviceProfiles: allKeys.length,
+      activeDevices: Number(l.summary && l.summary.activeDevices) || realCount || 0,
+      summary: l.summary || null, followAllOSVersions: true, auto: true
+    });
+    return;
+  }
+  /* 1.7.206：按设备类型一键修复。
+     这里说的「修复」不是往客户机器里塞东西，而是中枢按当前硬件重算整套策略并标记下发——
+     客户下次上报（或下次拉清单）就拿到新策略，不需要人工逐台点。
+     支持 target = all / windows / kaihongos / android / macos / linux / 具体 deviceId。 */
+  if (u.pathname === '/api/devices/repair' && req.method === 'POST') {
+    readBody(req, (body) => {
+      let p = {};
+      if (body) { try { p = JSON.parse(body) || {}; } catch (e) { send(res, 400, { ok: false, error: 'bad json' }); return; } }
+      const target = String(p.target || 'all').trim();
+      try {
+        /* 重算一遍全量剖面：compat/fixes/档位都按「当前探测到的硬件」重新判定 */
+        const r = deviceOptimizer.run({ dryRun: false }) || {};
+        const profiles = r.profiles || {};
+        const hit = [];
+        for (const k of Object.keys(profiles)) {
+          const d = profiles[k];
+          if (!d || d.baselineOnly || !d.realClient) continue;
+          const okTarget = target === 'all'
+            || target === d.family
+            || target === d.deviceId;
+          if (!okTarget) continue;
+          hit.push({
+            key: k,
+            deviceId: d.deviceId || null,
+            family: d.family, familyLabel: d.familyLabel,
+            model: [d.vendor, d.model].filter(Boolean).join(' ') || null,
+            osVersion: d.osVersion,
+            cpuTier: d.cpuTier || null, cpuTierLabel: d.cpuTierLabel || null,
+            gpuTier: d.gpuTier || null, gpuTierLabel: d.gpuTierLabel || null,
+            memTier: d.memTier || null,
+            fixIds: (d.fixes || []).map(f => f.id),
+            fixes: d.fixes || [],
+            notes: (d.compat && d.compat.notes) || [],
+            worker: !!(d.compat && d.compat.worker),
+            concurrency: (d.compat && d.compat.concurrency) || null,
+            needUpdate: !!(d.update && d.update.available)
+          });
+        }
+        send(res, 200, {
+          ok: true, target,
+          scanned: Object.keys(profiles).length,
+          repaired: hit.length,
+          actions: hit,
+          summary: r.summary || null,
+          note: hit.length
+            ? '已按当前硬件重算策略并标记下发，客户下次上报或拉清单即生效（无需进客户机器操作）'
+            : '该目标下没有需要重算的真实设备（基线模板不算设备）'
+        });
+      } catch (e) {
+        send(res, 500, { ok: false, error: '重算失败：' + String(e && e.message || e) });
+      }
+    });
     return;
   }
   /* 开鸿设备一键推送升级（电脑端 hdc 覆盖安装 HAP）：仅开发端可用 */
@@ -6506,7 +6587,19 @@ function handleRequest(req, res) {
     const _nowMs = Date.now();
     const devices = allDevs.filter((d) => !d.aliasOf).slice(0, 120).map((d) => {
       const offMin = Math.max(0, Math.floor((_nowMs - (Number(d.lastAt) || 0)) / 60000));
-      return Object.assign({}, d, { online: offMin < 10, offlineMin: offMin });
+      /* 1.7.206：台账每行补 CPU / 显卡档。按真实核数与显卡名判定，探不到就标「未知（走安全档）」，
+         不靠内存档猜——同一 high 档里核显和独显解码能力差几倍，客户报「卡」时要一眼分得清。 */
+      let tiers = {};
+      try {
+        const src = { hw: d.hw || null, cores: (d.hw && d.hw.cores) || 0, cpu: (d.hw && d.hw.cpu) || null };
+        const ct = deviceOptimizer.cpuTier(src);
+        const gt = deviceOptimizer.gpuTier(src);
+        tiers = {
+          cpuTier: ct, cpuTierLabel: deviceOptimizer.CPU_TIER_LABEL[ct] || ct,
+          gpuTier: gt, gpuTierLabel: deviceOptimizer.GPU_TIER_LABEL[gt] || gt
+        };
+      } catch (e) { /* 档位判定失败不影响台账本身 */ }
+      return Object.assign({}, d, { online: offMin < 10, offlineMin: offMin }, tiers);
     });
     send(res, 200, { ok: true, stats: stats(), total: reports.length, filtered: list.length, devices, reports: list.slice(-limit).reverse() });
     return;

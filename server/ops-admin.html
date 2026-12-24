@@ -70,6 +70,18 @@ input,select{background:#12141F;border:1px solid #2A3042;border-radius:8px;color
   <button class="dan" onclick="devClearAll()">🗑 清空全部</button>
 </div>
 <div class="bar" style="margin-top:-4px">
+  <select id="repairTarget" style="min-width:150px">
+    <option value="all">全部设备类型</option>
+    <option value="windows">Windows 桌面端</option>
+    <option value="kaihongos">开鸿 / OpenHarmony</option>
+    <option value="android">安卓</option>
+    <option value="macos">macOS</option>
+    <option value="linux">Linux</option>
+  </select>
+  <button onclick="devRepair()">🔧 按类型一键修复</button>
+  <span class="note">按当前探测到的硬件重算策略并标记下发，不进客户机器操作</span>
+</div>
+<div class="bar" style="margin-top:-4px">
   <label style="font-size:12px;color:#9AA6BD"><input type="checkbox" id="onlyOffline" onchange="devFilterChanged()"> 只看离线/超 1 小时没上报</label>
   <button onclick="devSelAll()" id="btnSelAll">☑ 全选本页</button>
   <button class="dan" onclick="devBatchDel()" id="btnBatchDel">🗑 清除选中（0）</button>
@@ -181,6 +193,21 @@ function devBatchDel(){
   api('/api/devices/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceIds:flat})})
     .then(function(r){return r.json();}).then(function(d){ if(!d.ok){ alert('清除失败：'+(d.error||'')); return; } SEL={}; alert('已清除 '+(d.removed||flat.length)+' 个设备记录'); refreshAll(); }).catch(function(e){ alert('清除失败：'+khOpsErr(e)); });
 }
+function devRepair(){
+  var sel=el('repairTarget');
+  var t=(sel&&sel.value)||'all';
+  var label=(sel&&sel.options&&sel.selectedIndex>=0)?sel.options[sel.selectedIndex].text:t;
+  if(!confirm('按当前探测到的硬件重算「'+label+'」这组的整套策略并标记下发？\n\n说明：不往客户机器里装任何东西，客户下次上报或拉清单时即拿到新策略；探不到硬件的会先走安全档。')) return;
+  api('/api/devices/repair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target:t}),cache:'no-store'})
+    .then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok){ alert('修复失败：'+((d&&d.error)||'未知')); return; }
+      var lines=(d.actions||[]).slice(0,10).map(function(a){
+        return '· '+(a.model||a.deviceId||a.key)+'（'+esc(a.familyLabel||a.family)+' '+a.osVersion+'）CPU '+(a.cpuTierLabel||a.cpuTier||'-')+' / 显卡 '+(a.gpuTierLabel||a.gpuTier||'-')+((a.fixIds&&a.fixIds.length)?(' · 自动处理 '+a.fixIds.length+' 项'):'');
+      }).join('\n');
+      alert('已重算 '+d.repaired+' 台（扫描 '+d.scanned+' 组）\n'+(lines?lines+'\n\n':'')+(d.note||''));
+      refreshAll();
+    }).catch(function(e){ alert('修复失败：'+khOpsErr(e)); });
+}
 function khOpsErr(e){ var m=String((e&&e.message)||e||''); if(/Failed to fetch|NetworkError/i.test(m)) return '连不上中枢，请检查服务是否运行'; if(/timeout/i.test(m)) return '请求超时，请稍后重试'; return m||'未知错误'; }
 function renderDevs(){
   if(!DEV) return;
@@ -211,6 +238,7 @@ function renderDevs(){
         (x.safeMode?' <span class="tag e">进过安全模式</span>':'')+'</div>'+
       '<div class="m">版本 '+esc(x.version||'-')+' · 上报 '+x.n+' 次 · 最近 '+tm(x.lastAt)+'（'+esc(offTxt(x.offlineMin||0))+'）</div>'+
       '<div class="m">'+(hw.model?('型号 '+esc(hw.model)+' · '):'')+(hw.cores?('CPU '+hw.cores+' 核 · '):'')+(hw.memGB?('内存 '+hw.memGB+'GB · '):'')+esc(hw.platform||'')+' '+esc(hw.screen||'')+'</div>'+
+      ((x.cpuTierLabel||x.gpuTierLabel)?('<div class="m">CPU 档 '+esc(x.cpuTierLabel||'-')+' · 显卡档 '+esc(x.gpuTierLabel||'-')+((hw.gpuNames&&hw.gpuNames.length)?(' · '+esc(hw.gpuNames[0])):((hw.gpu)?(' · '+esc(String(hw.gpu))):''))+'</div>'):'')+
       '</div>'+
       '<button onclick="mtNote(\''+esc(x.deviceId).replace(/'/g,'')+'\')">✏️ 备注</button>'+
       '<button class="dan" onclick="devDel(\''+esc(all).replace(/&/g,'')+'\')">🗑 清除'+(aliases.length?('（含旧ID共 '+(aliases.length+1)+' 个）'):'')+'</button>'+
@@ -235,8 +263,8 @@ function exportDevsCsv(){
   if(q) dvs=dvs.filter(function(x){ var hw=x.hw||{}; return [x.deviceId,x.version,NOTES[x.deviceId],hw.model,hw.platform,x.device||''].join(' ').toLowerCase().indexOf(q)>=0; });
   if(el('onlyOffline').checked) dvs=dvs.filter(function(x){ return !x.online || (x.offlineMin||0)>=60; });
   if(!dvs.length){ alert('当前筛选下没有设备'); return; }
-  var head=['设备ID','客户备注','在线','最后上报','离线分钟','版本','平台','型号','CPU核数','内存GB','上报次数','别名数'];
-  var rows=dvs.map(function(x){ var hw=x.hw||{}; var note=NOTES[x.deviceId]||''; var aliases=Array.isArray(x.aliases)?x.aliases:[]; return [x.deviceId,note,x.online?'在线':'离线',tm(x.lastAt),x.offlineMin||0,x.version||'',hw.platform||'',hw.model||'',hw.cores||'',hw.memGB||'',x.n||0,aliases.length]; });
+  var head=['设备ID','客户备注','在线','最后上报','离线分钟','版本','平台','型号','CPU核数','内存GB','CPU档','显卡档','上报次数','别名数'];
+  var rows=dvs.map(function(x){ var hw=x.hw||{}; var note=NOTES[x.deviceId]||''; var aliases=Array.isArray(x.aliases)?x.aliases:[]; return [x.deviceId,note,x.online?'在线':'离线',tm(x.lastAt),x.offlineMin||0,x.version||'',hw.platform||'',hw.model||'',hw.cores||'',hw.memGB||'',x.cpuTierLabel||x.cpuTier||'',x.gpuTierLabel||x.gpuTier||'',x.n||0,aliases.length]; });
   var csv='\ufeff'+[head].concat(rows).map(function(r){ return r.map(function(c){ return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
   var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='鸿汇影设备台账_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); },3000);
