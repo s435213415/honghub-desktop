@@ -56,6 +56,16 @@ function candBins() {
   if (process.env.KH_FFPROBE) out.push(process.env.KH_FFPROBE);
   push(path.join(__dirname, '..', 'bin'), 'ffmpeg');
   push(path.join(__dirname, '..', 'bin'), 'ffprobe');
+  /* 1.7.206：安装版里 bin/ 走 extraResources 落在 resources\bin，
+     不在 app.asar 内——asar 里的 exe 无法执行，必须从这里找。 */
+  try {
+    if (process.resourcesPath) {
+      push(path.join(process.resourcesPath, 'bin'), 'ffmpeg');
+      push(path.join(process.resourcesPath, 'bin'), 'ffprobe');
+      push(path.join(process.resourcesPath), 'ffmpeg');
+      push(path.join(process.resourcesPath), 'ffprobe');
+    }
+  } catch (e) {}
   const rt = path.join(os.homedir() || '', 'HongHubServer', 'runtime', 'ffmpeg', 'bin');
   push(rt, 'ffmpeg');
   push(rt, 'ffprobe');

@@ -133,3 +133,6 @@ server/data/media-out.json
 server/data/media-tasks.json
 server/data/media-ffmpeg.json
 server/data/live-official-check.json
+# 1.7.206 ffmpeg/ffprobe 静态二进制随包走 extraResources，不进 git（约 100MB）
+bin/*.exe
+!bin/.gitkeep
