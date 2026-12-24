@@ -299,6 +299,18 @@ buildHapFrontend();
 signHapPackage();
 stageSnapshots();
 step('1/6 打包前自检', path.join(__dirname, 'prebuild-check.js'));
+/* 1.7.210：electron-builder 解包走 moveDirAtomic，目标 win-unpacked 已存在且非空时
+   Windows 的 rename 直接失败（现象就是 "Failed to move directory from win-unpacked.tmp"，
+   流水线在第 2 步中止）。出包前先清掉上一轮的解包目录与遗留 tmp，让它全新解压。 */
+(function resetUnpacked() {
+  const dirs = [path.join(DIST, 'win-unpacked'), path.join(DIST, 'win-unpacked.tmp')];
+  for (const d of dirs) {
+    if (!fs.existsSync(d)) continue;
+    try { fs.rmSync(d, { recursive: true, force: true }); }
+    catch (e) { console.error('[错误] 清理 ' + d + ' 失败（是否还有程序在跑）：' + (e && e.message)); process.exit(1); }
+  }
+  console.log('  [清理] 上一轮 win-unpacked / .tmp 已清空，本次全新解包');
+})();
 step('2/6 生成应用目录', CLI, ['--dir']);
 writeIcon(APP_EXE);
 injectReportHub();

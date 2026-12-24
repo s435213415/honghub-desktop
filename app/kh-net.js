@@ -103,7 +103,10 @@
     if(!p.chunks) p.chunks = [];
     p.chunks.push(String(seg || ''));
     p.size += String(seg || '').length;
-    if(p.size > 7 * 1024 * 1024){ binFail(id, new Error('分片超过 7MB，已放弃')); }
+    /* 1.7.210：阈值跟原生 maxLimit(16MB) 对齐。base64 是 4/3 膨胀，16MB 原始≈21.3MB 字符。
+       原来的 7MB 会把 5MB 以上的分片直接判死——直播码率一高整片就拉不下来，
+       而原生那边当时还会静默截断到 4MB，两边一起把问题盖住了。 */
+    if(p.size > 22 * 1024 * 1024){ binFail(id, new Error('分片超过 16MB，已放弃')); }
   };
   window.__KH_NET_BIN_END = function(id){
     var p = binPending[id];

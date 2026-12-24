@@ -1652,8 +1652,9 @@ function khHapLoader(){
       else if(callbacks.onError){ callbacks.onError({ code: 0, text: String(err || '原生转发失败') }, context, null); }
     };
     if(isText){
-      /* 直播分片实测 4 秒一片可达 6MB（≈12Mbps），9 秒超时必挂；给到 30 秒让慢源也能出画 */
-      window.khNetGet(url, { headers: (context && context.headers) || {}, timeout: 12000 })
+      /* 清单体积小，20 秒足够慢源出结果；分片走下面二进制通道，给 30 秒。
+         （1.7.210 更正：这里原来注释写「给到 30 秒」但实参是 12 秒，注释与代码对不上。） */
+      window.khNetGet(url, { headers: (context && context.headers) || {}, timeout: 20000 })
         .then(function(txt){ st.loaded = String(txt).length; st.total = st.loaded; done(true, String(txt)); })
         .catch(function(e){
           try{ if(typeof khLog === 'function') khLog('WARN', 'player', '原生转发·清单失败 ' + String(e && e.message) + ' · ' + url.slice(0, 80)); }catch(x){}

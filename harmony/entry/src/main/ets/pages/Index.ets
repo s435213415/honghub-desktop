@@ -491,7 +491,9 @@ class HapBridge {
         const code = Number(data.responseCode) || 0;
         const ok = code >= 200 && code < 400;
         const body = typeof data.result === 'string' ? data.result : String(data.result);
-        this.pushNet(id, code, ok ? body.slice(0, 1000000) : '', ok ? '' : ('HTTP ' + code));
+        /* 1.7.210：文本通道上限 1MB → 4MB。清单本身很小，但部分采集站会把几百个分片
+           连同广告段写进一个 m3u8，超 1MB 就被截断，hls.js 解析到末段直接报错。 */
+        this.pushNet(id, code, ok ? body.slice(0, 4 * 1024 * 1024) : '', ok ? '' : ('HTTP ' + code));
         try { client.destroy(); } catch (e) {}
       }).catch((e: Error) => {
         this.pushNet(id, 0, '', String(e && e.message ? e.message : e));
@@ -559,11 +561,11 @@ class HapBridge {
           try {
             const buf: ArrayBuffer = data.result as ArrayBuffer;
             const u8 = new Uint8Array(buf);
-            /* 单条封顶 4MB：直播分片正常 200~800KB，超了说明请求的不是分片，截断更安全 */
-            const cap = 4 * 1024 * 1024;
-            const slice: Uint8Array = u8.length > cap ? u8.subarray(0, cap) : u8;
+            /* 1.7.210：不再截断。原来封 4MB，而播放层注释写明实测 12Mbps 直播一片可达 6MB，
+               截断后仍然当「成功」返回，hls.js 拿到半截 TS 只会花屏/反复重试，现场极难定位。
+               maxLimit 已抬到 16MB；真超了就让它失败，前端会重试或换源，好过喂坏数据。 */
             const helper = new util.Base64Helper();
-            b64 = helper.encodeToStringSync(slice);
+            b64 = u8.length > 0 ? helper.encodeToStringSync(u8) : '';
           } catch (e) {
             b64 = '';
           }
