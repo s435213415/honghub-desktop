@@ -506,7 +506,13 @@ function syncPageVersion(p) {
   }
   let relCode = 0;
   try { relCode = Number(JSON.parse((html.match(/<script id="kh-release" type="application\/json">([\s\S]*?)<\/script>/) || [])[1]).latest.versionCode) || 0; } catch (e) {}
-  const target = relCode || code;
+  /* 1.7.205：版本基线必须以真相源为准，不能反过来用页面自带的那段内嵌清单。
+     页面里的内嵌清单本身可能就是旧的，拿它当 target 会把 KH_APP_CODE 写成旧包号，
+     反过来把页面版本码改回上一版 —— version --check 会判 DIFF，客户端「有没有新版」
+     的判定也跟着错。自动修复只允许把页面拉到真相源版本，不允许把版本拉回去。 */
+  let truthCode = 0;
+  try { truthCode = Number(((readJson(MANIFEST, {}).release || {}).latest || {}).versionCode) || 0; } catch (e) { truthCode = 0; }
+  const target = truthCode || relCode || code;
   if (!target) return '中枢版本基线为空，已登记自动重试';
   if (/var KH_APP_CODE\s*=\s*\d+\s*;/.test(html)) html = html.replace(/var KH_APP_CODE\s*=\s*\d+\s*;/, 'var KH_APP_CODE = ' + target + ';');
   else {
