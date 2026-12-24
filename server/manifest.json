@@ -1801,7 +1801,7 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-24T05:41:04.437Z",
+    "generatedAt": "2026-12-24T05:51:33.193Z",
     "latest": {
       "versionName": "1.7.205",
       "versionCode": 1000321,
@@ -1889,6 +1889,11 @@
       "downloadUrl": "/download/desktop-setup.exe",
       "note": "桌面端独立版本段：只改这里即可单独发 Windows 包",
       "updatedAt": "2026-12-19T00:00:00+08:00"
+    },
+    "truthGuard": {
+      "at": "2026-12-24T05:51:33.193Z",
+      "from": 1000320,
+      "to": 1000321
     }
   }
 }
