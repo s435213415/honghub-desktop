@@ -755,29 +755,32 @@ function vodSeedPayload() {
 
 /* 开发端子页面（维护决策 / 功能追踪 / 开关台 / 站点管理）统一注入返回条。
    这些页从主看板右下角入口点进来，原本只能靠浏览器后退返回，容易被困住。 */
+/* 面板清单（1.7.210+）：主看板和 17 个子页面共用同一份，新增面板只改这里，口径不会跑偏 */
+const ADMIN_PANELS = [
+  ['/admin', '🗂 运维看板'],
+  ['/admin/build', '🚀 发版流水线'],
+  ['/admin/release', '📦 发布与运维'],
+  ['/admin/metrics', '📈 数据与体积'],
+  ['/admin/alerts', '🔔 告警中心'],
+  ['/admin/quality', '✅ 质量门禁'],
+  ['/admin/extras', '🧩 开关台'],
+  ['/admin/config-center', '🎛 远端配置'],
+  ['/admin/features', '🧩 功能追踪'],
+  ['/admin/sites', '🌐 平台条目'],
+  ['/admin/catalog', '🎬 条目体检'],
+  ['/admin/devices', '📱 设备能力表'],
+  ['/admin/ops', '🧹 运维台账与告警'],
+  ['/admin/hotpatch', '🔥 热补丁'],
+  ['/admin/ai-code', '🤖 AI 改源码'],
+  ['/admin/insights', '📊 维护决策'],
+  ['/admin/selfupdate', '🔄 自更新'],
+  ['/admin/home', '🏠 首页配置']
+];
 function withAdminBack(html) {
   /* 顶栏一条到底：返回 + 当前页名 + 面板直达下拉 + 刷新 + 口令 + 影视页。
      之前只能「回看板再点进去」，13 页之间来回要跑两趟；现在一格下拉直达，
      口径也统一了（同一套按钮、同一套颜色），窄屏自动换行不挤成一坨。 */
-  const ADMIN_NAV = [
-    ['/admin', '🗂 运维看板'],
-    ['/admin/build', '🚀 发版流水线'],
-    ['/admin/release', '📦 发布与运维'],
-    ['/admin/metrics', '📈 数据与体积'],
-    ['/admin/alerts', '🔔 告警中心'],
-    ['/admin/quality', '✅ 质量门禁'],
-    ['/admin/extras', '🧩 开关台'],
-    ['/admin/config-center', '🎛 远端配置'],
-    ['/admin/features', '🧩 功能追踪'],
-    ['/admin/sites', '🌐 平台条目'],
-    ['/admin/catalog', '🎬 条目体检'],
-    ['/admin/devices', '📱 设备能力表'],
-    ['/admin/ops', '🧹 运维台账与告警'],
-    ['/admin/hotpatch', '🔥 热补丁'],
-    ['/admin/ai-code', '🤖 AI 改源码'],
-    ['/admin/insights', '📊 维护决策'],
-    ['/admin/selfupdate', '🔄 自更新']
-  ];
+  const ADMIN_NAV = ADMIN_PANELS;
   const navOpts = ADMIN_NAV.map((x) => '<option value="' + x[0] + '">' + x[1] + '</option>').join('');
   const pill = 'display:inline-block;padding:6px 13px;border-radius:16px;text-decoration:none;'
     + 'font:13px/1.4 sans-serif;border:1px solid #1E3450;background:#12233B;color:#9CC5FF;white-space:nowrap';
@@ -2100,9 +2103,10 @@ const BOARD = [
   '<button onclick="setAccessToken()">🔑 口令</button>',
   '<button onclick="aiPing()"><span id="aiLamp">🧠 AI 检测中…</span></button>',
   '<span class="note" id="upd"></span></div>',
-  /* 1.7.210+ 子页面导航：17 个运维子页面原来只能靠记 URL 才能进，主看板一个入口都没给 */
-  '<div class="bar" style="flex-wrap:wrap"><span class="note">子页面</span><button onclick="location.href=\'/admin/devices\'">🖥 设备与排障</button><button onclick="location.href=\'/admin/catalog\'">📚 源与目录体检</button><button onclick="location.href=\'/admin/insights\'">🔥 失效源 TOP</button><button onclick="location.href=\'/admin/metrics\'">📊 指标与趋势</button><button onclick="location.href=\'/admin/release\'">🚦 发版与日志</button><button onclick="location.href=\'/admin/ops\'">🧰 运维总览</button><button onclick="location.href=\'/admin/quality\'">✅ 质检</button><button onclick="location.href=\'/admin/extras\'">🎛 开关与配置</button><button onclick="location.href=\'/admin/config-center\'">⚙️ 配置中心</button><button onclick="location.href=\'/admin/features\'">🧩 功能清单</button><button onclick="location.href=\'/admin/alerts\'">🔔 告警</button><button onclick="location.href=\'/admin/sites\'">🌐 站点</button><button onclick="location.href=\'/admin/ai-code\'">🤖 AI 改代码</button><button onclick="location.href=\'/admin/build\'">🏗 构建</button><button onclick="location.href=\'/admin/selfupdate\'">🔄 自更新</button><button onclick="location.href=\'/admin/home\'">🏠 首页配置</button><button onclick="location.href=\'/admin/hotpatch\'">🧩 热补丁</button></div>',
-  /* 1.7.170 维护巡检卡：把「包一致性 / C 盘 / 证书到期 / 包体预算 / 备份盘 / 上报体量」从靠人记变成进门先看 */
+  /* 1.7.210+ 面板直达：和 17 个子页面共用同一份清单 ADMIN_PANELS，不再两套风格。
+     常用的 4 个给按钮，其余收进下拉（子页面顶栏也是同一个下拉，口径一致）。 */
+  '<div class="bar"><span class="note">面板直达</span><select onchange="if(this.value)location.href=this.value" style="padding:6px 10px;border-radius:8px;border:1px solid #2C3E5E;background:#12203A;color:#E6EDF7;max-width:280px"><option value="">选一个面板…</option>' + ADMIN_PANELS.filter(function(x){return x[0] !== '/admin';}).map(function(x){return '<option value="' + x[0] + '">' + x[1] + '</option>';}).join('') + '</select>',
+  '<button onclick="location.href=\'/admin/devices\'">🖥 设备与排障</button><button onclick="location.href=\'/admin/release\'">🚦 发版与日志</button><button onclick="location.href=\'/admin/catalog\'">📚 源与目录体检</button><button onclick="location.href=\'/admin/metrics\'">📊 指标与趋势</button><span class="note">其余面板在下拉里</span></div>',  /* 1.7.170 维护巡检卡：把「包一致性 / C 盘 / 证书到期 / 包体预算 / 备份盘 / 上报体量」从靠人记变成进门先看 */
   '<h2>🧰 维护巡检（发布包一致性 · C 盘 · 公网证书 · 包体预算 · 备份盘 · 上报体量）</h2>',
   '<div class="sub2">每天 09:00 自动跑一次，出包/发版前也可点「立即巡检」。红=会让客户装不上或连不上，黄=该处理但不影响今天使用。</div>',
   '<div class="bar"><span id="mtState" class="note">加载中…</span><button id="mtBtn" onclick="mtRun()">⟳ 立即巡检</button></div>',
