@@ -2459,6 +2459,11 @@ function failReasonText(){
   else if(fk === 'hls-lib') r = 'E-HLS-LIB · HLS 播放组件加载失败：多为基础资源损坏或被拦截，重开客户端或重试';
   else if(fk === 'freeze') r = 'E-FREEZE · 线路卡死（画面长时间无进展）：已自动换源仍失败，点重试或换台';
   else if(fk === 'slow') r = 'E-SLOW · 片源太慢（缓冲一直供不上）：点重试，通常能接着播；反复这样的话就换台';
+  /* 1.7.204：以下三种 kind 早就有人在写，但文案表里一直没有分支 →
+     全部落进兜底的 E-UNKNOWN，客户看到的就是「未知错误」。补齐。 */
+  else if(fk === 'nostream') r = 'E-NOSTREAM · 这个源能取到清单但没有可播的分片（源站已停更或该时段无信号）：已自动换下一路，全部不行就换台' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'start-timeout') r = 'E-START-SLOW · 起播超时（源站出片慢，央视这类源常见）：再等一会儿或点重试，通常 30 秒内能出画' + (fd ? '（' + fd + '）' : '');
+  else if(fk === 'video-err') r = 'E-PLAYER · 播放器报错但没给出具体原因：点重试；反复出现请在设置里导出诊断，把这段带回' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'networkError' || state.lastHlsErr === 'networkError') r = 'E-HLS-NET · 直播分片拉取失败：源站不稳定，点重试或换台' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'mediaError' || state.lastHlsErr === 'mediaError') r = 'E-HLS-MEDIA · 分片解码异常：点重试自动降档恢复' + (fd ? '（' + fd + '）' : '');
   else if(fk === 'otherError' || state.lastHlsErr === 'otherError') r = 'E-HLS-OTHER · 播放器内部异常：点重试或换台' + (fd ? '（' + fd + '）' : '');
@@ -2468,8 +2473,23 @@ function failReasonText(){
   else if(offline && !isLocalSrc) r = 'E-OFFLINE · 本机已断网：先恢复网络连接，再点重试';
   /* 1.7.158b：原句「中枢会自动换源」对点播是虚的 —— 点播没有自动换源动作，
      真实闭环是：上报 → 同一部连败 3 次中枢建单 → 源体检按失败给这条线路降权。
-     文案按真实行为写，不再承诺做不到的事。 */
-  else r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台。已上报中枢自动登记，源体检会降权这条线路';
+     文案按真实行为写，不再承诺做不到的事。
+     1.7.204：开鸿客户版是脱中枢的，"已上报中枢自动登记"在那边根本不成立。
+     改成双端都成立的事实——现场确实写进了本机 kh_play_log，客户可自己导出，
+     并带上换源次数/当前第几路/源站主机，客户截个图就能定位，不用猜。 */
+  else {
+    var _fp = [];
+    try{
+      if(state.totalSwitch) _fp.push('已换 ' + state.totalSwitch + ' 路');
+      if(typeof state.srcIndex === 'number' && state.srcIndex >= 0) _fp.push('当前第 ' + (state.srcIndex + 1) + ' 路');
+      var _host = '';
+      try{ _host = String(new URL(src).host || ''); }catch(eH){ _host = ''; }
+      if(_host) _fp.push(_host);
+    }catch(eFP){}
+    r = 'E-UNKNOWN · 全部线路失败：点重试；反复失败请换台。' +
+      (_fp.length ? '（' + _fp.join(' · ') + '）' : '') +
+      '现场已记在本机，可在设置 → 导出诊断里带回';
+  }
   try{ khPlayLog(code, r, v); }catch(e){}
   return r;
 }

@@ -1,32 +1,42 @@
 鸿汇影 · 片库体检报告
-时间：2026/12/24 08:47:27
-抽检 400 部 · 可播 374 · 死链 26 · 死链率 6.5% · 耗时 86s
+时间：2026/12/24 12:52:27
+抽检 400 部 · 可播 364 · 死链 36 · 死链率 9% · 耗时 96s
 （本轮没有新增可下架条目）
 
 
-1. [电影] 貂女 · 子清单不可用：首分片取不到：fetch failed · https://v1.ppqrrs.com/wjv1/202308/20/7SZcQBcAux2/video/index.m3u8
-2. [电影] 入侵异次元 · 首分片取不到：fetch failed · https://jimaoys96.com/public/playback/f5d4bb6cac932b4776740928437027e3/smart.m3u8
-3. [电影] 贺龙军长 · 首分片取不到：fetch failed · https://svip11.czzyplay.com/play/4162/main/index.m3u8
-4. [电影] 完美嫁衣 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v9.ppqrrs.com/wjv9/202404/19/Hhkk5w4wB381/video/index.m3u8
-5. [电影] 星月争辉 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202404/19/WVvec6cc9e82/video/index.m3u8
-6. [剧集] 摩托出租车 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://setup.ffzy-ting.com/20261206/48492_62bd738b/index.m3u8
-7. [电影] 恐惧回响 · 伪分片（分片返回 application/json; charse） · https://jimaoys96.com/public/playback/cac7fe858ef081f3ebe58e9927918df0/smart.m3u8
-8. [电影] 吃人井 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202404/19/HHXXTnSVwQ78/video/index.m3u8
-9. [电影] 谍海花 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v9.ppqrrs.com/wjv9/202404/19/v2jTRkLJFs81/video/index.m3u8
-10. [电影] 枪访要塞 · 首分片取不到：fetch failed · https://svip11.czzyplay.com/play/4689/main/index.m3u8
-11. [电影] 杀手三分半钟 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202404/19/ejqRwsiQcR76/video/index.m3u8
-12. [电影] 欢乐青春 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v7.ppqrrs.com/wjv7/202404/19/jFdTXG0fwh79/video/index.m3u8
-13. [电影] 无形的战线 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/4694/main/index.m3u8
-14. [电影] 玉钗盟 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v1.ppqrrs.com/wjv1/202404/19/2XwZ7J4WuN85/video/index.m3u8
-15. [电影] 凤飞飞 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202310/07/EdL3MSGBFv1/video/index.m3u8
-16. [电影] 恶虎村 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202404/21/ryscARAieV77/video/index.m3u8
-17. [剧集] 致命厨房 · 全部 2 路都不可用（首分片取不到：fetch failed） · https://jimaoys94.com/public/playback/08bd79615831bd60744bd6b96e106b9e/smart.m3u8
-18. [电影] 太阴指 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202404/21/P5t2y9XD6f74/video/index.m3u8
-19. [电影] 了不起的妈妈第二季 · The operation was aborted due to timeout · https://vip.ffzy-online3.com/20260421/43690_259906fe/index.m3u8
-20. [电影] 回民支队 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/4887/main/index.m3u8
-21. [电影] 电影香江之功夫世家 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v12.ppqrrs.com/wjv12/202404/21/9BBbEm9zuc84/video/index.m3u8
-22. [剧集] 法律与秩序第二十六季 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://super.ffzy-online6.com/20261014/43199_8dda4f8a/index.m3u8
-23. [电影] 走出硝烟的女神 · 首分片取不到：The operation was aborted due  · https://svip11.czzyplay.com/play/4873/main/index.m3u8
-24. [剧集] 命运速递 · 中段分片取不到 · http://289023.vip/M3u8_G/56431baf75fcac091e39ad39b35bf0b7/index.m3u8
-25. [电影] 生化危机：爆发夜【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202611/09/5nYbDVXKM194/video/index.m3u8
-26. [剧集] 魔鬼时刻第二季 · 全部 3 路都不可用（The operation was aborted due to timeout） · https://setup.ffzy-ting.com/20261204/48385_d4cdb5c3/index.m3u8
+1. [电影] 恐怖房间【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202609/12/SFxW6HmVBh93/video/index.m3u8
+2. [电影] 海洋奇缘：启航【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v8.ppqrrs.com/wjv8/202609/12/XBvFxLvw0G97/video/index.m3u8
+3. [电影] 2025-7-21 NBA夏季联赛 老鹰VS凯尔特人 · 子清单不可用：首分片取不到：The operation was aborted due  · https://vod.360zyx.vip/20250804/SqoTcFDf/index.m3u8
+4. [电影] 祭弑【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202609/12/KAZQSzahnV89/video/index.m3u8
+5. [电影] 数学漫步之旅第二季 · 子清单不可用：The operation was aborted due to timeout · https://vip.ffzy-play9.com/20260509/40359_7b7b8fe6/index.m3u8
+6. [电影] 黑煞女2【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v6.ppqrrs.com/wjv6/202608/15/ThABGxUH7s95/video/index.m3u8
+7. [电影] 数学漫步之旅 · 全部 2 路都不可用（子清单不可用：首分片取不到：The operation was aborted due ） · https://vip.ffzy-play9.com/20260509/40370_6c1aec70/index.m3u8
+8. [电影] 蜘蛛侠：崭新之日【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202608/30/UZDui8i9Li89/video/index.m3u8
+9. [电影] 朝鲜战争 · The operation was aborted due to timeout · https://vod.ffzy-plays50.com/20260429/59099_be7b0198/index.m3u8
+10. [剧集] 名校风暴(印度版) · 首分片取不到：The operation was aborted due  · https://jimaoys94.com/public/playback/33201caec3fcced2e5511acb7e85e18c/smart.m3u8
+11. [电影] 灵魂伴侣2026【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202608/10/qLx41nkwR086/video/index.m3u8
+12. [电影] 小弟的机器人【影视解说】 · 子清单不可用：首分片取不到：fetch failed · https://v5.ppqrrs.com/wjv5/202607/13/2zpDQvaBy892/video/index.m3u8
+13. [电影] K-POP：猎魔女团【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v9.ppqrrs.com/wjv9/202606/29/bpitG8Vt9v96/video/index.m3u8
+14. [剧集] 风云变 · 全部 2 路都不可用（首分片取不到：The operation was aborted due ） · https://jimaoys94.com/public/playback/8af17906ee63c8f4ce2c6beb341ee20d/smart.m3u8
+15. [电影] 极寒潜袭【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202606/29/vWfX52XtVj87/video/index.m3u8
+16. [电影] 异境寻父【影视解说】 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202606/29/4YVqPgdKCp93/video/index.m3u8
+17. [剧集] 网恋诈骗复仇记 · 首分片取不到：The operation was aborted due  · https://jimaoys94.com/public/playback/7d5b984eb78c1b77826234990a75b19d/smart.m3u8
+18. [电影] 编个丈夫预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v2.ppqrrs.com/wjv2/202611/27/mBK8Vm3Bn691/video/index.m3u8
+19. [电影] 418 · 首分片取不到：The operation was aborted due  · https://jimaoys96.com/public/playback/08f9578f192602e691f1da49cb528bc7/smart.m3u8
+20. [电影] 湾区升明月 2024大湾区电影音乐晚会 · 全部 2 路都不可用（子清单不可用：首分片取不到：The operation was aborted due ） · https://v11.ppqrrs.com/wjv11/202409/23/AgSGJnV0RW83/video/index.m3u8
+21. [电影] 时间里的爱人预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v10.ppqrrs.com/wjv10/202611/04/VJqyD7DrBj88/video/index.m3u8
+22. [电影] 白衣逆行者预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v11.ppqrrs.com/wjv11/202611/04/DyXGd8TAC687/video/index.m3u8
+23. [电影] 鲸口脱险预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v4.ppqrrs.com/wjv4/202609/30/a1rykGZrHU89/video/index.m3u8
+24. [剧集] 三只小猪的逆袭 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261202/54175_33769ddf/index.m3u8
+25. [电影] 去你的岛预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202607/27/chQFVbLGpk86/video/index.m3u8
+26. [电影] 怪屋预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202609/02/qtKvcRZwwt90/video/index.m3u8
+27. [电影] 我想留在你身边预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202607/27/XrnZuATeRN95/video/index.m3u8
+28. [剧集] 比赛开始 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261202/54120_0a4a525a/index.m3u8
+29. [电影] 逃出绝命街预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v5.ppqrrs.com/wjv5/202607/27/H0srAheUXv96/video/index.m3u8
+30. [电影] 大唐妖探预告片 · 子清单不可用：首分片取不到：fetch failed · https://v10.ppqrrs.com/wjv10/202606/28/SSG9897YJZ93/video/index.m3u8
+31. [剧集] 未来妈妈 · 全部 3 路都不可用（The operation was aborted due to timeout） · https://vip.ffzy-play9.com/20261202/54160_c48ed44a/index.m3u8
+32. [电影] 群星闪耀时预告片 · 子清单不可用：首分片取不到：The operation was aborted due  · https://v3.ppqrrs.com/wjv3/202606/28/nQrtmRsTXy96/video/index.m3u8
+33. [剧集] 月村欢迎你 · 全部 2 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261202/76533_187db408/index.m3u8
+34. [剧集] 跟鲨鱼接吻 · 全部 2 路都不可用（The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261202/76514_8623f55a/index.m3u8
+35. [电影] 2025-7-17 NBA夏季联赛 奇才VS爵士 · The operation was aborted due to timeout · https://vod.360zyx.vip/20250804/nFInRvt2/index.m3u8
+36. [剧集] 奇妙连接 · 全部 3 路都不可用（子清单不可用：The operation was aborted due to timeout） · https://vod.ffzy-plays50.com/20261202/76532_3335282c/index.m3u8

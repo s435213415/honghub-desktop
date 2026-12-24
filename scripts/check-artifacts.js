@@ -275,6 +275,38 @@ function run(opts) {
     if (!seen) warn('dist 里没有 HAP，跳过出厂片库检查');
   }
 
+  /* —— 10) 公网更新清单必须与本次产物同版本 ——
+     1.7.201~1.7.203 踩坑：那几版直接跑 build-client-exe 出包、没走 pack 流水线，
+     dist/public/remote-manifest.json 停在 1.7.200。客户端检查更新读到旧版本号 →
+     判定「已是最新」，新包根本推不下去；下载页显示的 sha256/体积也和实际包对不上。
+     没有任何门禁看过这份清单。 */
+  {
+    const relP = path.join(DIST, 'release.json');
+    const manP = path.join(DIST, 'public', 'remote-manifest.json');
+    if (!exists(relP)) warn('缺少 dist/release.json，跳过更新清单检查');
+    else if (!exists(manP)) bad('缺少 dist/public/remote-manifest.json（客户端会拿不到更新）');
+    else {
+      let rel = null;
+      let man = null;
+      try { rel = JSON.parse(fs.readFileSync(relP, 'utf8')); } catch (e) { bad('dist/release.json 解析失败：' + e.message); }
+      try { man = JSON.parse(fs.readFileSync(manP, 'utf8')); } catch (e) { bad('remote-manifest.json 解析失败：' + e.message); }
+      if (rel && man) {
+        const art = rel.artifacts || {};
+        if (String(man.versionName) !== String(rel.versionName)) {
+          bad('更新清单版本落后：remote-manifest 是 ' + man.versionName + '，产物是 ' + rel.versionName + '（客户检查更新会拿到旧版本）');
+        } else if (Number(man.versionCode) !== Number(rel.versionCode)) {
+          bad('更新清单版本码不一致：manifest ' + man.versionCode + ' / release ' + rel.versionCode);
+        } else if (art.desktop && (Number(man.desktopSize) !== Number(art.desktop.size) || man.desktopSha256 !== art.desktop.sha256)) {
+          bad('更新清单 desktop 哈希/体积与产物不一致（下载页校验值会对不上）');
+        } else if (art.hap && (Number(man.hapSize) !== Number(art.hap.size) || man.hapSha256 !== art.hap.sha256)) {
+          bad('更新清单 hap 哈希/体积与产物不一致');
+        } else {
+          ok('更新清单与产物一致：v' + man.versionName + ' / #' + man.versionCode + ' · exe ' + man.desktopSize + ' B · hap ' + man.hapSize + ' B');
+        }
+      }
+    }
+  }
+
   /* —— 9) 桌面交付目录与 dist 一致 ——
      1.7.199 踩坑：dist 已出 1.7.199 变体，交付目录里还是 1.7.198 的旧 -dev/-store，
      拿到手的包和校验值对不上，没有任何门禁看过交付目录。 */

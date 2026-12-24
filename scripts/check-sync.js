@@ -130,19 +130,26 @@ haps.forEach(function (h) {
 
 /* ---------- 2.5) 产物不能互为硬链接 ----------
    1.7.158 踩过：honghub-harmony.hap 与 honghub-harmony-store.hap 共享 inode，
-   resign 写 -store 名字时把通用名一起截断成了商店净化版。出包前必须一人一个 inode。 */
+   resign 写 -store 名字时把通用名一起截断成了商店净化版。出包前必须一人一个 inode。
+
+   2026-12-24 修正判据：Windows 上 NTFS 的 ino 是 64 位文件索引，取出后按 Number
+   会超出 2^53 被截断，两个毫不相干的 HAP 会碰撞成同一个数（实测 honghub-harmony.hap
+   与 kaihongcinema-harmony.hap 都变成 18295873486584270）→ 天天误报「互为硬链接」，
+   真出问题时反而被当成已知噪音。改用 bigint 取 ino，并且 nlink<=1 直接跳过：
+   链接数为 1 说明没有第二个名字指向这个文件，不可能是硬链接。 */
 console.log('\n== 2.5) 产物 inode 独立性 ==');
 const inoMap = {};
 haps.forEach(function (h) {
-  let st = null; try { st = fs.statSync(h.path); } catch (e) { return; }
+  let st = null; try { st = fs.statSync(h.path, { bigint: true }); } catch (e) { return; }
   if (!st || !st.ino) return;
+  if (typeof st.nlink === 'bigint' && st.nlink <= 1n) return;
   const k = String(st.ino);
   if (inoMap[k]) {
     console.log('   [FAIL] ' + inoMap[k] + ' ≡ ' + h.name + '（同一 inode）');
     problems.push('产物互为硬链接：' + inoMap[k] + ' 与 ' + h.name + ' 共享 inode，写一个会连带改另一个');
   } else inoMap[k] = h.name;
 });
-console.log('   ' + haps.length + ' 个 HAP / ' + Object.keys(inoMap).length + ' 个独立文件');
+console.log('   ' + haps.length + ' 个 HAP / ' + (Object.keys(inoMap).length || haps.length) + ' 个独立文件');
 
 /* ---------- 3) 内容比对 ---------- */
 let source = null;
