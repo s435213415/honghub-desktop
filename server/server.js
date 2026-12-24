@@ -2104,6 +2104,7 @@ const BOARD = [
   '<h2>🧰 维护巡检（发布包一致性 · C 盘 · 公网证书 · 包体预算 · 备份盘 · 上报体量）</h2>',
   '<div class="sub2">每天 09:00 自动跑一次，出包/发版前也可点「立即巡检」。红=会让客户装不上或连不上，黄=该处理但不影响今天使用。</div>',
   '<div class="bar"><span id="mtState" class="note">加载中…</span><button id="mtBtn" onclick="mtRun()">⟳ 立即巡检</button></div>',
+  '<div class="bar"><span id="bkState" class="note">备份盘：读取中…</span><button onclick="bkRun()">💾 立即备份</button><button onclick="bkLog()">📄 看同步日志</button></div>',
   '<div class="row" id="mtList"></div>',
   '<div class="cards" id="cards"></div>',
   '<h2>问题类别 Top</h2><div class="row" id="top"></div>',
@@ -2219,6 +2220,11 @@ const BOARD = [
   'function mtRender(d){var st=document.getElementById("mtState"),el=document.getElementById("mtList");if(!d||!d.items){if(st)st.textContent=(d&&d.error)||"暂无巡检结果";if(el)el.innerHTML="<div class=empty>还没跑过巡检，点右侧「立即巡检」</div>";return;}var bad=0,warn=0;d.items.forEach(function(i){if(i.level==="bad")bad++;if(i.level==="warn")warn++;});if(st)st.textContent=(bad?("❌ 严重 "+bad+" 项"):"✅ 无严重项")+(warn?(" · ⚠️ 待处理 "+warn+" 项"):"")+" · 巡检于 "+tm(d.checkedAt)+(d.stale?"（已过期，建议重跑）":"");if(el)el.innerHTML=d.items.map(function(i){return "<div class=item"+(i.level==="bad"?" style=margin-right:0;border-color:#B03A2E":"")+"><div class=t>"+mtLevel(i.level)+" "+esc(i.title)+"</div><div class=m>"+esc(i.detail)+(i.fix?(" · 建议："+esc(i.fix)):"")+"</div></div>";}).join("")||"<div class=empty>全部正常 ✅</div>";}',
   'function mtLoad(){fetch("/api/maintain",{cache:"no-store"}).then(function(r){return r.json()}).then(mtRender).catch(function(){})}',
   'function mtRun(){var b=document.getElementById("mtBtn");if(b){b.disabled=true;b.textContent="巡检中…"}fetch("/api/maintain/run",{method:"POST",cache:"no-store"}).then(function(r){return r.json()}).then(function(d){mtRender(d);if(b){b.disabled=false;b.textContent="⟳ 立即巡检"}}).catch(function(){if(b){b.disabled=false;b.textContent="⟳ 立即巡检"}})}',
+  'function bkRender(d){var s=document.getElementById("bkState");if(!s)return;if(!d||!d.ok){s.textContent="备份盘：读取失败";return;}var t=d.last?new Date(d.last.at).toLocaleString():"从未同步";var g=d.disk?(" · D 盘剩 "+d.disk.freeGB+" GB"):"";var b=d.badCount?(" · 异常 "+d.badCount+" 行"):" · 正常";s.textContent="备份盘：最近同步 "+t+b+g;}',
+  'function bkLoad(){fetch("/api/backup/status",{cache:"no-store"}).then(function(r){return r.json()}).then(bkRender).catch(function(){})}',
+  'function bkRun(){var s=document.getElementById("bkState");if(s)s.textContent="备份盘：已触发，正在同步…";fetch("/api/backup/run",{method:"POST",cache:"no-store"}).then(function(r){return r.json()}).then(function(d){if(s)s.textContent=d.ok?"备份盘：已触发，1-3 分钟后自动刷新":"备份盘：触发失败 "+(d.error||"");setTimeout(bkLoad,120000);}).catch(function(){if(s)s.textContent="备份盘：触发请求失败";})}',
+  'function bkLog(){fetch("/api/backup/status",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){window.khAsk("最近一次同步日志（"+((d.last&&d.last.name)||"还没有日志")+"）：",(d.tail||[]).join("\\n"),true)})}',
+  'setTimeout(bkLoad,700);',
   'setTimeout(mtLoad,300);setInterval(mtLoad,300000);',
   /* 1.7.170 客户备注名：把匿名设备 ID 绑成「张哥/某厂」，点设备卡即可编辑 */
   'function noteOf(id){var n=(window.__notes||{})[id||""]||"";return n;}',
@@ -2701,6 +2707,42 @@ function handleRequest(req, res) {
       let j = null;
       try { j = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'maintain-check.json'), 'utf8')); } catch (e) { j = null; }
       send(res, 200, j || { ok: false, error: '巡检未产出结果' });
+    });
+    return;
+  }
+  /* 1.7.210b：备份盘中转盘 —— 面板直接看「最近一次同步到什么状态」并一键触发，
+     原来只能等计划任务按点跑，用户天天问「D 盘中转盘更新了吗」却没地方看。 */
+  if (u.pathname === '/api/backup/status' && req.method === 'GET') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const LOGD = path.join('D:\\', '鸿汇影备份', '_同步日志');
+    let last = null;
+    let tail = [];
+    try {
+      const logs = fs.readdirSync(LOGD).filter((n) => /^sync-.*\.log$/i.test(n))
+        .map((n) => ({ n: n, t: fs.statSync(path.join(LOGD, n)).mtimeMs }))
+        .sort((a, b) => b.t - a.t);
+      if (logs.length) {
+        last = { name: logs[0].n, at: logs[0].t, ms: logs[0].t };
+        tail = fs.readFileSync(path.join(LOGD, logs[0].n), 'utf8').split(/\r?\n/).filter(Boolean).slice(-14);
+      }
+    } catch (e) { last = null; }
+    let disk = null;
+    try {
+      const { execFileSync } = require('child_process');
+      const out = execFileSync('powershell', ['-NoProfile', '-Command', '$d=Get-PSDrive D; "{0}|{1}" -f $d.Free,$d.Used'], { encoding: 'utf8', timeout: 8000 }).trim();
+      const parts = out.split('|');
+      disk = { freeGB: Math.round(Number(parts[0]) / 1073741824 * 10) / 10, usedGB: Math.round(Number(parts[1]) / 1073741824 * 10) / 10 };
+    } catch (e) { disk = null; }
+    const bad = tail.filter((l) => /V-FAIL|\bFAIL\b|哈希不符|读取异常|失败项 [1-9]/.test(l));
+    send(res, 200, { ok: true, last: last, disk: disk, tail: tail, badCount: bad.length });
+    return;
+  }
+  if (u.pathname === '/api/backup/run' && req.method === 'POST') {
+    if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
+    const { execFile } = require('child_process');
+    execFile('schtasks', ['/run', '/tn', '鸿汇影备份盘同步'], { timeout: 15000 }, (err) => {
+      if (err) { send(res, 500, { ok: false, error: String((err && err.message) || err).slice(0, 140) }); return; }
+      send(res, 200, { ok: true, note: '已触发计划任务，1-3 分钟后回来看状态' });
     });
     return;
   }
