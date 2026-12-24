@@ -112,8 +112,11 @@ if (KH_DISABLE_GPU) {
 })();
 
 /* 1.7.193 白屏自愈：遮挡检测关掉后理论上不会再白，但老驱动仍可能「窗口在、内容不合成」。
-   判据 webContents.isPainting()：窗口可见却连续 32 秒无绘制 → 写 soft-gpu.flag（下次软渲染）并重启一次；
-   同一台机器最多自愈 2 次，超过就只记日志，避免无限重启。 */
+   1.7.204 修正：isPainting() 单独判白不可靠——部分显卡驱动、窗口被别的窗口完全遮挡、
+   远程桌面会话下它都会恒为 false，而页面其实有内容。真机上曾因此把正常窗口判成白屏、
+   写 soft-gpu.flag 并自动重启，客户看到的是「应用自己闪退重启一次」，软渲染后反而更糟。
+   现改为双判据：连续 64 秒 isPainting=false **且** 页面正文也确实没有内容，才写软渲染重启；
+   页面有内容则只记日志（判定为合成层异常，不影响用户看）。同一台机器最多自愈 2 次。 */
 function startPaintGuard(win) {
   try {
     if (!win || win.__khPaintGuard) return;
@@ -121,6 +124,23 @@ function startPaintGuard(win) {
     let miss = 0;
     const file = (function () { try { return path.join(app.getPath('userData'), 'paint-guard.json'); } catch (e) { return ''; } })();
     const readN = function () { try { return Number((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).n) || 0; } catch (e) { return 0; } };
+    const doHeal = function (why) {
+      const n = readN() + 1;
+      try { fs.writeFileSync(file, JSON.stringify({ n: n, at: new Date().toISOString() }), 'utf8'); } catch (e) {}
+      if (n > 2) { console.log('[白屏自愈] 已自愈 ' + (n - 1) + ' 次仍不绘制，停止自动重启'); return; }
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'soft-gpu.flag'), 'auto-paint-guard ' + new Date().toISOString(), 'utf8'); } catch (e) {}
+      recordCrash('paint', '窗口可见但连续 64 秒未绘制且页面无内容（' + why + '），已切软渲染并重启（第 ' + n + ' 次）');
+      console.log('[白屏自愈] 窗口可见、页面无内容，已写 soft-gpu.flag 并重启（第 ' + n + ' 次）');
+      setTimeout(function () { try { app.relaunch(); app.exit(0); } catch (e) {} }, 500);
+    };
+    /* 页面到底有没有内容：innerText 去空白后的字数。>40 字就算「用户能看到东西」。 */
+    const askPageText = function () {
+      try {
+        return win.webContents.executeJavaScript(
+          "(function(){try{return ((document.body&&document.body.innerText)||'').replace(/\\s+/g,'').length}catch(e){return -1}})()"
+        );
+      } catch (e) { return Promise.resolve(-1); }
+    };
     const timer = setInterval(function () {
       try {
         if (!win || win.isDestroyed()) { clearInterval(timer); return; }
@@ -129,15 +149,16 @@ function startPaintGuard(win) {
         try { painting = win.webContents.isPainting(); } catch (e) { painting = true; }
         if (painting) { miss = 0; return; }
         miss += 1;
-        if (miss < 4) return;
+        if (miss < 8) return;   /* 8×8s = 64s，足够扛过片库同步、首屏加载 */
         clearInterval(timer);
-        const n = readN() + 1;
-        try { fs.writeFileSync(file, JSON.stringify({ n: n, at: new Date().toISOString() }), 'utf8'); } catch (e) {}
-        if (n > 2) { console.log('[白屏自愈] 已自愈 ' + (n - 1) + ' 次仍不绘制，停止自动重启'); return; }
-        try { fs.writeFileSync(path.join(app.getPath('userData'), 'soft-gpu.flag'), 'auto-paint-guard ' + new Date().toISOString(), 'utf8'); } catch (e) {}
-        recordCrash('paint', '窗口可见但连续 32 秒未绘制，已切软渲染并重启（第 ' + n + ' 次）');
-        console.log('[白屏自愈] 窗口可见但未绘制，已写 soft-gpu.flag 并重启（第 ' + n + ' 次）');
-        setTimeout(function () { try { app.relaunch(); app.exit(0); } catch (e) {} }, 500);
+        Promise.resolve().then(askPageText).then(function (len) {
+          const has = Number(len) || 0;
+          if (has > 40) {
+            console.log('[绘制守卫] isPainting=false 但页面正文 ' + has + ' 字，判定为合成层异常，不重启也不写软渲染');
+            return;
+          }
+          doHeal(has < 0 ? '取不到页面正文' : '正文仅 ' + has + ' 字');
+        }).catch(function () { doHeal('探测页面内容失败'); });
       } catch (e) { clearInterval(timer); }
     }, 8000);
     if (typeof timer.unref === 'function') timer.unref();

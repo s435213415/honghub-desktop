@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-24T00:42:25.011Z",
+    "generatedAt": "2026-12-24T01:01:02.826Z",
     "latest": {
-      "versionName": "1.7.203",
-      "versionCode": 1000319,
-      "publishedAt": "2026-12-24T00:42:25.011Z",
+      "versionName": "1.7.204",
+      "versionCode": 1000320,
+      "publishedAt": "2026-12-24T01:01:02.826Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",
@@ -1866,8 +1866,8 @@
     "beta": null,
     "betaNote": "内测清单未配置：当前归档仅有稳定包；配置真实内测包前，内测设备回退稳定清单，此处不提供内测下载链接",
     "hap": {
-      "versionName": "1.7.203",
-      "versionCode": 1000319,
+      "versionName": "1.7.204",
+      "versionCode": 1000320,
       "devVersionCodeOffset": 100,
       "hapPath": "HongHubMovie.hap",
       "hapShaFile": "HongHubMovie.hap.sha256",

@@ -1,3 +1,5 @@
+/* 1.7.204：首屏「加载中」宽限期基准点（空库不等于装坏了） */
+var KH_BOOT_AT = Date.now();
 /* HongHub 前端模块：本地存储/DOM 引用/通用 UI/视图渲染/能力开关
    由 app/index.html 单文件版拆分（1.7.72 模块化），按 <script> 顺序加载，顶层函数/常量共享全局作用域。 */
 /* ---------------- 本地存储：带类型守卫，损坏数据自动自愈 ----------------
@@ -2010,17 +2012,38 @@ function render(){
         '<button class="btn-ghost" style="margin-left:10px" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="receive-file" title="设备端起本机上传页，同 Wi-Fi 手机浏览器直传文件（仅设备端）">📥 局域网传片</button>' +
       '</div></div>';
-    } else {
+    } else if(
+      /* 1.7.204：三条都算「还在加载」——seed 分块在读、中枢快照在拉、或刚启动 90 秒内 */
+      (typeof KH_SEED !== 'undefined' && KH_SEED.loading) ||
+      (typeof KH_LIB !== 'undefined' && KH_LIB.loading) ||
+      (typeof KH_BOOT_AT !== 'undefined' && (Date.now() - KH_BOOT_AT) < 90000)
+    ){
+      /* 1.7.204：加载中 ≠ 没有片源。1.7.203 及以前首屏在读库期间直接写「这一版不预置任何片源」，
+         客户首装看到这句会认定装坏了（包里其实内置两万多部，只是还没解析完）。 */
+      var _seedBlk = (KH_SEED.chunks ? ((KH_SEED.okChunks || 0) + '/' + KH_SEED.chunks + ' 块') : '准备中');
       html += '<div class="hero"><div class="hero-inner">' +
-        '<div class="hero-tag">还没有片源 · 三条路任选一条</div>' +
-        '<h1>先选一条路，就能播</h1>' +
-        '<p>这一版不预置任何片源。三个入口任选：导入影视仓配置（一次拿一批接口站）、添加一条直链、或直接看直播；桌面版还能直接打开本机视频。</p>' +
-        '<button class="btn-primary" data-act="view" data-view="sites">① 平台入口 / 影视仓</button>' +
+        '<div class="hero-tag">正在载入片库 · 首次打开约 10 秒</div>' +
+        '<h1>片库正在读，稍等一下</h1>' +
+        '<p>包里自带整库片源，正在解析（' + _seedBlk + '），读完自动刷新，不用你操作。想先看点东西就点右边的直播。</p>' +
+        '<button class="btn-primary" data-act="view" data-view="live">③ 先看直播（' + LIVE_CHANNELS.length + ' 个）</button>' +
+        '<button class="btn-ghost" style="margin-left:10px" data-act="seed-retry" title="重新读一遍包内片库">↻ 不想等，立即重读</button>' +
+        '<button class="btn-ghost" style="margin-left:10px" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
+      '</div></div>';
+    } else {
+      var _seedErr = (typeof KH_SEED !== 'undefined' && KH_SEED.err) ? String(KH_SEED.err) : '';
+      html += '<div class="hero"><div class="hero-inner">' +
+        '<div class="hero-tag">片库暂时是空的</div>' +
+        '<h1>先把片库读出来，就能播</h1>' +
+        '<p>' + (_seedErr
+          ? ('内置片库没读出来：' + esc(_seedErr) + '。先点下面的「重新读一遍」，还不行就到「🩺 诊断」导出一份发我。')
+          : '内置片库这次没读出来，点下面的按钮重读一次；也可以先导入影视仓配置、加一条直链，或直接看直播。') + '</p>' +
+        '<button class="btn-primary" data-act="seed-retry" title="重新读一遍包内片库">↻ 重新读一遍</button>' +
+        '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="sites">① 平台入口 / 影视仓</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="resources">② 添加一条直链</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="view" data-view="live">③ 看直播（' + LIVE_CHANNELS.length + ' 个）</button>' +
         '<button class="btn-ghost" style="margin-left:10px" data-act="open-file" title="从本机选一个视频文件直接播（仅桌面版）">📂 打开本机视频</button>' +
-        '<button class="btn-ghost" style="margin-left:10px" data-act="receive-file" title="设备端起本机上传页，同 Wi-Fi 手机浏览器直传文件（仅设备端）">📥 局域网传片</button>' +
       '</div></div>' +
+
       '<div class="section-head"><h2>第一次用？按这个顺序</h2><span>不连中枢也能做完</span></div>' +
       '<div class="sitebox"><p>' +
       '<b>1. 有接口站</b>：到「网站」页 → 影视仓，粘贴或导入站点配置（形如 https://…/api.php/provide/vod/），保存后片名能直接搜到。<br>' +

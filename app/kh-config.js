@@ -2818,6 +2818,50 @@ function khLiveUrlMatches(name, url) {
   var got = khLiveCctvNum(String(url || '').replace(/cctv[_-]?(\d{1,2})/ig, 'cctv-$1'));
   return !got || got === want;
 }
+/* 1.7.204：直播数据源里混着三类脏条目，统一合并在入口清掉 —— 中枢 /api/live/all 与随包
+   kh-live-seed.json 都走这里，一处生效双端一致：
+   ① m3u 注释/广告行被当频道名：公众号【xx】、qq群【xxx】、szyyds.cn、更新于、26年6月26日
+   ② 点播回放混进直播：世界杯…全场回放（xx解说）、名字带 02:35 时长的节目名、超长节目名
+   ③ 画质与备注后缀粘在名字上：(600p)、[Not 24/7]
+   实测不清理时桌面端会到 590 个频道，其中「影视剧场」210 个里大半是回放节目，客户点开
+   直播看到的是录像，体验直接崩。 */
+function khLiveNameClean(s) {
+  return String(s || '')
+    .replace(/\[\s*(Not\s*24\/?7|Geo-?blocked|Multi-?subs?(itles)?|720p|1080p|576p|480p|4K)\s*\]/gi, '')
+    .replace(/\((?:480|576|600|720|1080|2160)p\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+function khLiveNameBad(s) {
+  var t = String(s || '').trim();
+  if (t.length < 2) return true;
+  if (/公众号|qq\s*群|QQ\s*群|微信群|加群|交流群|永不失联|更新于|更新时间|请关注|扫码|备用站/i.test(t)) return true;
+  if (/^https?:\/\//i.test(t)) return true;
+  if (/\.(com|cn|net|cc|top|xyz|org|vip|me)\b/i.test(t)) return true;
+  if (/^[\d\s\-_.·|,#]+$/.test(t)) return true;
+  if (/Mozilla|AppleWebKit|Gecko|Chrome\/\d|like Gecko|Windows NT/i.test(t)) return true;
+  if (/回放|录像|重播|集锦|纯享|花絮|预告|精彩片段|赛事回顾|录播|超清回看|完整版/i.test(t)) return true;
+  if (t.length > 20) return true;          /* 直播频道名一般很短，超长多是节目名 */
+  if (/\d{2}:\d{2}/.test(t)) return true;  /* 名字里带时长，基本是回放 */
+  return false;
+}
+/* 分组口径归一：数据源里分组名有中英/近义多种写法，统一落到渲染层认识的几个组 */
+function khLiveGroupOf(g) {
+  var s = String(g || '').trim();
+  var ok = { '央视频道': 1, '卫视频道': 1, '中国港澳台地区': 1, '体育竞技': 1, '新闻资讯': 1, '影视剧场': 1, '少儿动画': 1, '纪录科教': 1, '音乐娱乐': 1, '财经生活': 1, '网络直播': 1 };
+  if (ok[s]) return s;
+  if (/央视|cctv/i.test(s)) return '央视频道';
+  if (/卫视/.test(s)) return '卫视频道';
+  if (/港澳|台湾|香港|澳门/.test(s)) return '中国港澳台地区';
+  if (/体育/.test(s)) return '体育竞技';
+  if (/新闻/.test(s)) return '新闻资讯';
+  if (/影视|剧场|电影/.test(s)) return '影视剧场';
+  if (/少儿|动画|卡通/.test(s)) return '少儿动画';
+  if (/纪录|科教|纪实/.test(s)) return '纪录科教';
+  if (/音乐|娱乐/.test(s)) return '音乐娱乐';
+  if (/财经|生活/.test(s)) return '财经生活';
+  return '网络直播';
+}
 function khClbugMerge(list) {
   var i, n = 0;
   for (i = LIVE_CHANNELS.length - 1; i >= 0; i--) {
@@ -2829,19 +2873,19 @@ function khClbugMerge(list) {
     var k = khClbugKey(LIVE_CHANNELS[i].name);
     if (k && !map[k]) map[k] = LIVE_CHANNELS[i];
   }
-  var groupsOk = { '央视频道': 1, '卫视频道': 1, '中国港澳台地区': 1, '体育竞技': 1, '新闻资讯': 1, '影视剧场': 1, '少儿动画': 1, '纪录科教': 1, '音乐娱乐': 1, '财经生活': 1, '网络直播': 1 };
   for (var j = 0; j < list.length; j++) {
     var c = list[j];
     if (!c || !Array.isArray(c.urls) || !c.urls.length) continue;
-    if (/Mozilla|AppleWebKit|Gecko|Chrome\/\d|like Gecko/i.test(String(c.name || ''))) continue;
+    var cname = khLiveNameClean(c.name);
+    if (khLiveNameBad(cname)) continue;
     var cu = [];
     for (var cq = 0; cq < c.urls.length; cq++) {
       var cu1 = khCleanLiveUrl(c.urls[cq]);
-      if (cu1 && !khLiveUrlMatches(c.name, cu1)) continue;
+      if (cu1 && !khLiveUrlMatches(cname, cu1)) continue;
       if (cu1 && cu.indexOf(cu1) < 0) cu.push(cu1);
     }
     if (!cu.length) continue;
-    var hit = khClbugFind(map, khClbugKey(c.name));
+    var hit = khClbugFind(map, khClbugKey(cname));
     if (hit) {
       hit.sources = hit.sources || [];
       /* 1.7.176b：内置源是写死的旧地址，多数已死/极慢；中枢探活后的源必须排在前面试播，
@@ -2860,15 +2904,15 @@ function khClbugMerge(list) {
       else if (lead.length) hit.sources = lead.concat(hit.sources).slice(0, 5);
       continue;
     }
-    var grp = groupsOk[c.group] ? c.group : '网络直播';
+    var grp = khLiveGroupOf(c.group);
     LIVE_CHANNELS.push({
       id: 'cb' + (j + 1), no: LIVE_CHANNELS.length + 1,
-      name: String(c.name).slice(0, 24), group: grp,
-      logo: String(c.name).slice(0, 1), color: '#B45309',
+      name: cname.slice(0, 24), group: grp,
+      logo: cname.slice(0, 1), color: '#B45309',
       epg: 'CLBUG', net: true, clbug: 1,
       sources: cu.slice(0, 3).map(function (x, k) { return { label: 'CLBUG 源' + (k + 1), url: x, third: 1 }; })
     });
-    map[khClbugKey(c.name)] = LIVE_CHANNELS[LIVE_CHANNELS.length - 1];
+    map[khClbugKey(cname)] = LIVE_CHANNELS[LIVE_CHANNELS.length - 1];
     n++;
   }
   return n;
@@ -4756,3 +4800,28 @@ try{
     setTimeout(function(){ try{ khSeedSync(); }catch(e){} }, 5000);
   }
 }catch(e){}
+
+/* ---------------- 随包直播频道池（1.7.204） ----------------
+   开鸿端没有中枢，khSyncClbug 拿不到 /api/live/all，只能吃硬编码那 95 个频道，
+   而桌面端能到 400+。构建时用 scripts/build-kh-live-seed.js 把桌面端的合并探活池
+   导出成 kh-live-seed.json 打进包，这里读出来喂给 khClbugMerge —— URL 清洗、
+   CCTV 编号校验、「探活源前置到试播顺序」那套逻辑全部复用，不另写一份。
+   商店纯净变体（KH_STORE）不加载，保持无在线内容入口。 */
+function khLiveSeedPull(){
+  if(window.KH_STORE) return;
+  var u = 'kh-live-seed.json';
+  try{ u = new URL('kh-live-seed.json', location.href).href; }catch(e){}
+  khSeedFetchText(u, { tries: 2, timeout: 8000 }).then(function(txt){
+    var j = null;
+    try{ j = JSON.parse(txt); }catch(e){ throw new Error('解析失败'); }
+    var list = (j && Array.isArray(j.channels)) ? j.channels : [];
+    if(!list.length) throw new Error('池子里没有频道');
+    var before = LIVE_CHANNELS.length, n = 0;
+    try{ n = khClbugMerge(list); }catch(e){ n = 0; }
+    khLog('INFO', 'live', '随包直播池：池内 ' + list.length + ' 个 · 合并新增 ' + n + ' 个 · 频道总数 ' + before + ' → ' + LIVE_CHANNELS.length);
+    try{ if(typeof render === 'function' && typeof state !== 'undefined' && state && state.view === 'live') render(); }catch(e){}
+  }).catch(function(e){
+    khLog('WARN', 'live', '随包直播池读取失败 ' + String((e && e.message) || e));
+  });
+}
+try{ setTimeout(khLiveSeedPull, 1200); }catch(e){}

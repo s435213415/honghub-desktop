@@ -2366,6 +2366,10 @@ function serveStatic(res, u, req) {
   const rel = p.replace(/^\/+/, '');
   const allowStatic = rel === 'index.html' || rel === 'favicon.ico' ||
     rel.indexOf('app/') === 0 || rel.indexOf('assets/') === 0 || rel.indexOf('lib/') === 0 ||
+    /* 1.7.204：随包直播频道池与分块片库是页面要 fetch 的数据文件，不在上面几类里，
+       旧白名单会把它们当源码一律 404 —— 表现就是开鸿/脱中枢端直播只有硬编码 95 个频道。
+       seed/ 只含片库分块与出厂配置，不含可执行逻辑，放行是安全的。 */
+    rel === 'kh-live-seed.json' || rel.indexOf('seed/') === 0 ||
     /^[^/\\]+\.(js|css)$/.test(rel);
   if (!allowStatic) { send(res, 404, { ok: false, error: 'not found' }); return; }
   fs.stat(fp, (e, st) => {

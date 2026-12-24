@@ -225,6 +225,17 @@ for (const rel of pageScripts) {
   fs.copyFileSync(f, path.join(dstAppDir, rel));
 }
 if (pageScripts.length) log('[0/4] 已同步页面外链脚本 ' + pageScripts.length + ' 个：' + pageScripts.join(', '));
+/* 1.7.204：随包直播频道池。它不在 index.html 的 script 清单里，上面的外链脚本同步抓不到，
+   必须单独带 —— 漏了不会白屏，但开鸿端和脱中枢的客户机直播页会退回硬编码 95 个频道，
+   看不到卫视/地方台全量。 */
+const liveSeedSrc = path.join(srcAppDir, 'kh-live-seed.json');
+if (fs.existsSync(liveSeedSrc)) {
+  const lj = JSON.parse(fs.readFileSync(liveSeedSrc, 'utf8').replace(/^\uFEFF/, ''));
+  fs.copyFileSync(liveSeedSrc, path.join(dstAppDir, 'kh-live-seed.json'));
+  log('[0/4] 已同步随包直播频道池 kh-live-seed.json · ' + lj.count + ' 个频道 · ' + fs.statSync(liveSeedSrc).size + ' B');
+} else {
+  throw new Error('随包直播频道池缺失，无法出包：app/kh-live-seed.json（先跑 node scripts/build-kh-live-seed.js）');
+}
 if (fs.existsSync(srcPre)) fs.copyFileSync(srcPre, dstPre);
 /* 1.7.133：主进程新增的本地模块也要同步。diag-log 漏过一次 —— 包内 electron-main.js
    require('./diag-log') 找不到模块，主进程崩溃、整窗白屏（用户实测截图命中）。 */
@@ -420,26 +431,31 @@ try {
   const zipPath = path.join(OUT, zipName);
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
   if (!fs.existsSync(SEVEN)) throw new Error('7za 不存在');
-  /* 1.7.82：免安装 zip 里的顶层目录改成用户看得懂的名字（以前 arm64 那份解压出来叫
-     win-arm64-unpacked，客户以为是残包）。做法是打 zip 前临时改名、打完立刻改回。 */
-  const niceRoot = path.join(path.dirname(UNPACKED), '鸿汇影桌面版 ' + VER + SUFFIX);
+  /* 1.7.204：zip 顶层目录必须是客户看得懂的名字。
+     旧做法只靠 rename，而 rename 要独占目录句柄——electron-builder 刚退出时拿不到，
+     重试 5 次仍 EPERM 就退化成 win-unpacked（客户解压看到这名字，会以为是残包）。
+     现在：先试改名（快），失败就复制一份副本再打包（只读不独占，稳），打完删副本。 */
+  const niceName = '鸿汇影桌面版 ' + VER + SUFFIX;
+  const niceRoot = path.join(path.dirname(UNPACKED), niceName);
   let zipRoot = UNPACKED;
+  let madeCopy = false;
   try {
     if (fs.existsSync(niceRoot)) fs.rmSync(niceRoot, { recursive: true, force: true });
-    /* 1.7.83：electron-builder 刚退出时目录句柄可能还没释放，rename 会偶发 EPERM。
-       以前一次失败就退化成 win-unpacked 顶层名，所以重试 5 次（每次等 1.2 秒）。 */
-    let lastErr = null;
-    for (let i = 0; i < 5; i++) {
-      try { fs.renameSync(UNPACKED, niceRoot); lastErr = null; break; }
-      catch (e) {
-        lastErr = e;
-        if (i < 4) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
-      }
+    let renamed = false;
+    for (let i = 0; i < 3; i++) {
+      try { fs.renameSync(UNPACKED, niceRoot); renamed = true; break; }
+      catch (e) { if (i < 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200); }
     }
-    if (lastErr) throw lastErr;
-    zipRoot = niceRoot;
+    if (renamed) {
+      zipRoot = niceRoot;
+    } else {
+      fs.cpSync(UNPACKED, niceRoot, { recursive: true });
+      zipRoot = niceRoot;
+      madeCopy = true;
+      log('[3/4] 目录被占用改不了名，已复制副本打包，zip 顶层目录：' + niceName);
+    }
   } catch (e) {
-    log('[警告] 临时改名失败，zip 顶层目录名仍为 ' + path.basename(UNPACKED) + '：' + (e && e.message));
+    log('[警告] 顶层目录改名与复制均失败，zip 顶层目录名仍为 ' + path.basename(UNPACKED) + '：' + (e && e.message));
     zipRoot = UNPACKED;
   }
   /* 1.7.85：免安装 zip 根放一份安装说明，客户解压后知道该双击哪个 exe */
@@ -464,7 +480,8 @@ try {
   } finally {
     if (readmePath) { try { fs.unlinkSync(readmePath); } catch (e) {} }
     if (zipRoot !== UNPACKED) {
-      try { fs.renameSync(zipRoot, UNPACKED); } catch (e) { throw new Error('zip 打完改名回原失败：' + (e && e.message)); }
+      if (madeCopy) { try { fs.rmSync(zipRoot, { recursive: true, force: true }); } catch (e) {} }
+      else { try { fs.renameSync(zipRoot, UNPACKED); } catch (e) { throw new Error('zip 打完改名回原失败：' + (e && e.message)); } }
     }
   }
   if (rz.status !== 0 || !fs.existsSync(zipPath)) throw new Error('免安装 zip 打包失败');
