@@ -759,6 +759,13 @@ function issueFileName(ext){
    默认端点由发版流水线写入 ISSUE_REMOTE_DEFAULT；用户可在问题中心改成自己的接口。
    只上报脱敏摘要 + 匿名设备 ID，本地完整记录始终保留，可随时暂停。 */
 var ISSUE_REMOTE_KEY = 'kh_issue_remote_v1';
+/* 1.7.212：随包出厂上报端点。
+   1.7.211 之前客户版的默认值是空串（只有开发端走同源 /api/report），界面上只有一行
+   灰字示例，客户装完永远是「尚未上报 · 今日 0/N」——用户实测的「上报也上报不了」就是这个，
+   不是网络问题。出厂默认指向开发端公网（Tailscale funnel 的中枢 /api/report）；开发机关机时
+   上报会失败并留一条失败记录，不影响采集与播放；用户可在问题中心改成自己的接口，留空即停。
+   商店变体（KH_STORE）仍然只认手填，不接受任何预置端点。 */
+var ISSUE_REMOTE_FALLBACK = 'https://desktop-cc04793.tailfd4f80.ts.net/api/report';
 var ISSUE_REMOTE_DEFAULT = '/api/report';
 window.KH_DESKTOP = true;
 var ISSUE_REMOTE_LAST_TRY = 0;
@@ -813,17 +820,25 @@ function issueHubBase(){
   return '';
 }
 function issueDefaultUrl(){
+  var fb = (typeof ISSUE_REMOTE_FALLBACK === 'string') ? ISSUE_REMOTE_FALLBACK : '';
+  /* 商店变体：只认用户手填，任何预置端点都不给（上架审核口径） */
+  if(window.KH_STORE) return '';
   if(window.KH_HARMONY){
     var hb = issueHubBase();
     if(hb) return hb + '/api/report';
+    /* 开鸿同机跑不了中枢，出厂公网端点就是唯一能连通的那个（1.7.212） */
+    return fb;
   }
   var d = (typeof ISSUE_REMOTE_DEFAULT === 'string') ? ISSUE_REMOTE_DEFAULT : '';
   if(/^https?:\/\//i.test(d)) return d;
-  if(d.charAt(0) !== '/') return '';
-  if(window.KH_DESKTOP){
-    try{ if(/^https?:$/i.test(location.protocol)) return String(location.origin).replace(/\/+$/, '') + d; }catch(e){}
+  if(d.charAt(0) === '/'){
+    if(window.KH_DESKTOP){
+      try{ if(/^https?:$/i.test(location.protocol)) return String(location.origin).replace(/\/+$/, '') + d; }catch(e){}
+    }
+    return window.KH_UI_CLEAN ? fb : d;
   }
-  return window.KH_UI_CLEAN ? '' : d;
+  /* d 为空：没中枢也没注入端点。客户版回落到出厂公网端点，开发端保持空（自己填） */
+  return window.KH_UI_CLEAN ? fb : '';
 }
 function issueRemoteCfg(){
   var c = getStore(ISSUE_REMOTE_KEY, null);
@@ -1297,9 +1312,10 @@ function khLoadItemEps(m, cb){
     if(!spec) return false;
     var u = '';
     try{ u = new URL('seed/eps/' + spec, location.href).href; }catch(e){ u = 'seed/eps/' + spec; }
-    fetch(u, { cache: 'force-cache' })
-      .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function(data){
+    khSeedFetchText(u, { tries: 2, timeout: 12000 }, 'www/seed/eps/' + spec)
+      .then(function(txt){
+        var data = null;
+        try{ data = JSON.parse(txt); }catch(e){ throw new Error('解析失败'); }
         var list = key ? (data && data[key]) : data;
         if(!Array.isArray(list) || list.length < 2) return done();
         absorb(list);
@@ -1357,7 +1373,9 @@ function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }cat
    桌面端自带中枢，本段永远走不到，留着只为双端代码一致。 */
 var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null, syncing: false,
   /* 1.7.201：分块读取的现场数据，诊断页与上报都读它 */
-  chunks: 0, okChunks: 0, failChunks: 0, firstOkMs: 0, retryAt: 0, src: '' };
+  chunks: 0, okChunks: 0, failChunks: 0, firstOkMs: 0, retryAt: 0, src: '',
+  /* 1.7.212：腿②（原生 readRaw）成功次数，用来分辨「fetch 挂了但原生兜住了」和「两条腿都断」 */
+  nativeHits: 0 };
 /* 1.7.161 在线自更新：包内 seed 是出货快照，新片进不来。
    这里把中枢最新的 /vod-seed.jsonl（同格式裁剪）拉到 localStorage 覆盖，
    以后翻库/搜索优先用这份更新的；6 小时同步一次，拉不到就继续用旧的，不影响使用。 */
@@ -1385,8 +1403,39 @@ function khSeedIndexUrl(){
 function khSeedChunkUrl(n){
   try{ return new URL('seed/vod/' + n, location.href).href; }catch(e){ return 'seed/vod/' + n; }
 }
-/* 带超时与重试的文本读取：rawfile 读取偶发慢，不能一次失败就整库放弃 */
-function khSeedFetchText(u, opt){
+/* 1.7.212：包内文件的两条读取腿。
+   腿① fetch：桌面端与部分开鸿版本可用；
+   腿② 原生 KHHap.readRaw：走资源管理器读 rawfile，绕开 ArkWeb 对 resource:// 的
+        fetch 限制。1.7.211 在联想开鸿上腿①整体失败（诊断里是 E-SEED Failed to fetch、
+        片库 0 部，而打包与门禁都是好的），腿②是兜住这种情况的那条路。
+   rel 是 rawfile 根相对路径，如 'www/seed/vod/b000.jsonl'。 */
+function khNativeReadRaw(rel){
+  try{
+    if(window.KHHap && typeof window.KHHap.readRaw === 'function'){
+      var t = window.KHHap.readRaw(String(rel || ''));
+      if(typeof t === 'string' && t){
+        KH_SEED.nativeHits = (Number(KH_SEED.nativeHits) || 0) + 1;
+        return t;
+      }
+    }
+  }catch(e){}
+  return '';
+}
+/* 等原生桥（KHHap.readRaw）就绪；没有就回 false，让上层如实报失败 */
+function khWaitRawBridge(){
+  if(window.KHHap && typeof window.KHHap.readRaw === 'function') return Promise.resolve(true);
+  return new Promise(function(res){
+    var t0 = Date.now();
+    (function tick(){
+      if(window.KHHap && typeof window.KHHap.readRaw === 'function') return res(true);
+      if(Date.now() - t0 > 1500) return res(false);
+      setTimeout(tick, 150);
+    })();
+  });
+}
+/* 带超时与重试的文本读取：rawfile 读取偶发慢，不能一次失败就整库放弃。
+   rel 给了就先试 fetch，失败再走原生读——两条腿都断才算真失败。 */
+function khSeedFetchText(u, opt, rel){
   opt = opt || {};
   var tries = Math.max(1, Number(opt.tries) || 1);
   var timeout = Math.max(1000, Number(opt.timeout) || 12000);
@@ -1408,13 +1457,22 @@ function khSeedFetchText(u, opt){
   }
   var p = once();
   for(var i = 1; i < tries; i++){ p = p.catch(function(){ return once(); }); }
-  return p;
+  if(!rel) return p;
+  return p.catch(function(e){
+    /* 原生代理可能比页面脚本晚就绪（Web 组件先加载、代理后注册），
+       给它最多 1.5 秒，别因时序差把整库判死 */
+    return khWaitRawBridge().then(function(){
+      var t = khNativeReadRaw(rel);
+      if(t) return t;
+      throw e;
+    });
+  });
 }
 /* 读分块片库：先索引 → 并发 3 块 → 部分失败不整体失败。
    索引本身读不到时退回单体 vod.jsonl（兼容 1.7.200 及更早的包）。 */
 function khSeedReadChunks(){
   var _t0 = Date.now();
-  return khSeedFetchText(khSeedIndexUrl(), { tries: 2, timeout: 8000 }).then(function(txt){
+  return khSeedFetchText(khSeedIndexUrl(), { tries: 2, timeout: 8000 }, 'www/seed/vod-index.json').then(function(txt){
     var idx = null;
     try{ idx = JSON.parse(txt); }catch(e){ throw new Error('索引解析失败'); }
     var chunks = (idx && Array.isArray(idx.chunks)) ? idx.chunks : [];
@@ -1427,7 +1485,8 @@ function khSeedReadChunks(){
         while(inflight < 3 && next < chunks.length){
           (function(i){
             inflight++;
-            khSeedFetchText(khSeedChunkUrl(chunks[i].name), { tries: 3, timeout: 15000 })
+            khSeedFetchText(khSeedChunkUrl(chunks[i].name), { tries: 3, timeout: 15000 },
+              'www/seed/vod/' + chunks[i].name)
               .then(function(t){
                 parts[i] = t; KH_SEED.okChunks++;
                 if(!KH_SEED.firstOkMs) KH_SEED.firstOkMs = Date.now() - _t0;
@@ -1455,7 +1514,7 @@ function khSeedReadChunks(){
   }).catch(function(e){
     khLog('WARN', 'seed', '分块索引不可用（' + ((e && e.message) || e) + '），回退单体 vod.jsonl');
     KH_SEED.src = 'single';
-    return khSeedFetchText(khSeedUrl(), { tries: 2, timeout: 25000 });
+    return khSeedFetchText(khSeedUrl(), { tries: 2, timeout: 25000 }, 'www/seed/vod.jsonl');
   });
 }
 /* 内置库读不到要留痕：过去这类失败只在内存里躺一个 KH_SEED.err，一刷新就没了，
@@ -1518,6 +1577,8 @@ function khSeedEnsure(force){
   if(force){
     KH_SEED.loaded = false; KH_SEED._p = null; KH_SEED.err = ''; KH_SEED.retryAt = 0;
     KH_SEED.chunks = 0; KH_SEED.okChunks = 0; KH_SEED.failChunks = 0; KH_SEED.firstOkMs = 0;
+    /* 1.7.212：重试要把腿②的计数一起清，诊断里才看得出这次走的是哪条路 */
+    KH_SEED.nativeHits = 0;
   }
   if(KH_SEED.loaded && KH_SEED.items && KH_SEED.items.length) return Promise.resolve(KH_SEED.items);
   if(KH_SEED._p) return KH_SEED._p;
@@ -1549,7 +1610,8 @@ function khSeedEnsure(force){
     KH_SEED.loading = false;
     /* 关键：失败不能写成 loaded=true，否则整个会话再也不重试，客户只能重装 */
     KH_SEED.loaded = false;
-    KH_SEED.err = String((e && e.message) || e);
+    KH_SEED.err = String((e && e.message) || e) +
+      (KH_SEED.nativeHits ? '［原生读成功 ' + KH_SEED.nativeHits + ' 次］' : '［原生读未生效］');
     KH_SEED.retryAt = Date.now() + 15000;
     if(!KH_SEED.items || !KH_SEED.items.length) KH_SEED.items = [];
     khLog('WARN', 'seed', '内置片库读取失败 ' + KH_SEED.err);
@@ -2479,7 +2541,9 @@ setInterval(function () { try { whAutoTick(); } catch (e) { } }, 60000);
    写入本机 localStorage（kh_sites / kh_wh / kh_wh_sites），只做一次（版本标记 kh_seed_v）；
    用户随后删除不会被重新灌回。内置仓 url 留空 → whAutoTick 按 !url 跳过，不会被远程覆盖。 */
 var SEED_VER_KEY = 'kh_seed_v';
-var SEED_VER = 4;   /* 4：内置影视仓剔除实测无效站（量子/影视天涯/影视极速/创享系 404），只留能出片单的 9 站 */
+var SEED_VER = 5;   /* 5：内置影视仓从 9 站扩到中枢实测在线的 36 站（开鸿端不连中枢时只能吃这份常量）；
+                      4：剔除实测无效站（量子/影视天涯/影视极速/创享系 404），只留能出片单的 9 站
+                      常量由 scripts/sync-kh-source-seed.js 从 server/data/vod-sources.json 生成，勿手改 */
 var SEED_WH_ID = 'wh_builtin_seed';
 var SEED_WH_NAME = '内置资源仓';
 /* 内置网站（来自用户提供清单；zhaoju4 已在 BUILTIN_SITES，按 url 去重自动跳过） */
@@ -2496,15 +2560,42 @@ var SEED_SITES = [
    影视极速 jszyapi（超时）、创享影视 ys.cxkjg.cn 及其 9 个 source 变体（全部 404）、
    光速资源(切)（与光速资源同接口、仅多斜杠） */
 var SEED_WH_APIS = [
+  ['巨量资源','https://api.juliang.live/api/provide/vod'],
   ['光速资源','https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8'],
   ['虎牙采集','https://www.huyaapi.com/api.php/provide/vod/from/hym3u8'],
-  ['淘片采集','https://taopianapi.com/cjapi/mc/vod/json.html'],
+  ['淘片·采集','https://taopianapi.com/cjapi/mc/vod/json.html'],
   ['火狐采集','https://hhzyapi.com/api.php/provide/vod/'],
-  ['百度采集','https://api.apibdzy.com/api.php/provide/vod/?ac=list'],
-  ['影视非凡','http://ffzy.tv/api.php/provide/vod/'],
-  ['影视建安','http://154.219.117.232:9981/jacloudapi.php/provide/vod'],
   ['金鹰采集','https://jyzyapi.com/api.php/provide/vod/'],
-  ['非凡2','https://api.ffzyapi.com/api.php/provide/vod/']
+  ['非凡2','https://api.ffzyapi.com/api.php/provide/vod/'],
+  ['无尽资源','https://api.wujinapi.me/api.php/provide/vod/'],
+  ['360资源','https://360zy.com/api.php/provide/vod/'],
+  ['最大资源','https://api.zuidapi.com/api.php/provide/vod/'],
+  ['非凡直连','http://ffzy.tv/api.php/provide/vod/'],
+  ['建安资源','http://154.219.117.232:9981/jacloudapi.php/provide/vod'],
+  ['360资源站(备)','https://360zyzz.com/api.php/provide/vod'],
+  ['好看资源采集官网','http://hkzyw.com/api.php/provide/vod/'],
+  ['新芒果资源网','https://api.changzhang.tv/api.php/provide/vod/'],
+  ['天涯影视资源网','https://ty.tyyszy5.com/api.php/provide/vod/'],
+  ['无水印资源网','https://api.wsyzy.net/api.php/provide/vod/from/wsym3u8/'],
+  ['牛牛资源网','https://api.niuniuzy.me/api.php/provide/vod/from/nnm3u8/'],
+  ['大众资源站','https://cdn.dzzyapi.com/api.php/provide/vod/'],
+  ['金鹰备用线','https://jinyingzy.com/provide/vod/from/jinyingm3u8/'],
+  ['无尽备用线','https://api.wujinapi.com/api.php/provide/vod/'],
+  ['玉兔资源','https://apiyutu.com/api.php/provide/vod/'],
+  ['量子 | 采集','https://lzzyapi.com/api.php/provide/vod/'],
+  ['速播 | 采集','https://subocj.com/api.php/provide/vod/'],
+  ['暴风 | 采集','https://apibfzy.com/api.php/provide/vod/'],
+  ['极速 | 采集','https://jszyapicj.com/api.php/provide/vod/'],
+  ['鸭鸭 | 采集','https://cj.yayazy.net/api.php/provide/vod/'],
+  ['百度 | 采集','https://api.apibdzy.com/api.php/provide/vod/'],
+  ['OK资源┃刺桐','https://api.okzyw.net/api.php/provide/vod/?ac=list'],
+  ['U酷资源┃刺桐','https://api.ukuapi88.com/api.php/provide/vod/'],
+  ['天涯资源┃刺桐','https://tyyszyapi.com/api.php/provide/vod/'],
+  ['闪电资源┃刺桐','http://sdzyapi.com/api.php/provide/vod/'],
+  ['爱奇艺资源┃刺桐','https://iqiyizyapi.com/api.php/provide/vod/'],
+  ['艾旦 | 采集','https://www.lovedan.net/api.php/provide/vod/'],
+  ['魔都 | 采集','https://caiji.moduapi.cc/api.php/provide/vod/'],
+  ['红牛 | 采集','https://www.hongniuzy2.com/api.php/provide/vod/']
 ];
 function khSeedBuiltin(){
   if(window.KH_STORE) return;   /* 商店变体：不灌任何内置网站/影视仓种子 */
@@ -4837,7 +4928,7 @@ function khLiveSeedPull(){
   if(window.KH_STORE) return;
   var u = 'kh-live-seed.json';
   try{ u = new URL('kh-live-seed.json', location.href).href; }catch(e){}
-  khSeedFetchText(u, { tries: 2, timeout: 8000 }).then(function(txt){
+  khSeedFetchText(u, { tries: 2, timeout: 8000 }, 'www/kh-live-seed.json').then(function(txt){
     var j = null;
     try{ j = JSON.parse(txt); }catch(e){ throw new Error('解析失败'); }
     var list = (j && Array.isArray(j.channels)) ? j.channels : [];

@@ -452,6 +452,31 @@ class HapBridge {
     return '0';
   }
 
+  /* ===== 包内 rawfile 直读桥（1.7.212 · 脱中枢片库 0 部根因） =====
+     现象：1.7.211 在联想开鸿上内置片库「共 0 部」，诊断里 E-SEED ×4 全是
+     「内置片库读取失败：Failed to fetch」，而 HAP 里 www/seed 是齐的、门禁也过。
+     原因：页面由 Web({src: $rawfile('www/index.html')}) 加载，相对路径被解析成
+     resource://rawfile/…，这套设备/ArkWeb 版本上对 resource:// 的 fetch 直接抛
+     Failed to fetch（连 400KB 分块都拿不到）。打包没问题，是读取这条路断了。
+     这里用资源管理器按 rawfile 根相对路径同步读，绕开 WebView 的 scheme 限制：
+     网页传 'www/seed/vod/b000.jsonl' 这样的路径，回文本；读不到回空串，
+     网页据此如实记一条失败（不再整库报废）。 */
+  readRaw(path: string): string {
+    const p: string = String(path || '').replace(/^\/+/, '');
+    if (!p || !this.ctx) {
+      return '';
+    }
+    try {
+      const buf: Uint8Array = this.ctx.resourceManager.getRawFileContentSync(p);
+      if (!buf || buf.length === 0) {
+        return '';
+      }
+      return util.TextDecoder.create('utf-8', { ignoreBOM: true }).decodeToString(buf);
+    } catch (e) {
+      return '';
+    }
+  }
+
   /* ===== 采集网络桥（1.7.167 · 开鸿脱中枢采集） =====
      网页侧直接 fetch 采集站会被 CORS / Referer 校验挡掉，ArkWeb 里连响应都拿不到。
      这里用原生 http 直连，只做 GET 取文本，不落盘、不缓存；结果经 __KH_NET_EVT 异步回推。 */
@@ -1351,7 +1376,7 @@ struct Index {
             'castDetect', 'castDiscover', 'castCast', 'hubScan', 'uploadStart', 'uploadStop',
             'diagAppend', 'diagRead', 'diagInfo', 'hwDec', 'netGet', 'netGetB64',
             'resSaveChunk', 'resCommit', 'resMeta', 'resChunk', 'resClear',
-            'keepAlive', 'requestDeepLink']);
+            'keepAlive', 'requestDeepLink', 'readRaw']);
       }
       this.proxiesReady = true;
     } catch (e) {
