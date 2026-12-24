@@ -6155,6 +6155,11 @@ function khQueuePoller(){
           note = '诊断摘要：' + String(txt || '').replace(/\s+/g, ' ').slice(0, 150);
           try { copyIssueText(txt || '无内容', '诊断报告'); } catch (e) {}
         }
+        else if (it.action === 'restart') {
+          note = '清缓存并整体重载界面';
+          try { sessionStorage.clear(); } catch (e1) {}
+          try { if (window.caches && caches.keys) caches.keys().then(function (ks) { ks.forEach(function (k) { try { caches.delete(k); } catch (e2) {} }); }); } catch (e3) {}
+        }
         else if (it.action === 'rollback') {
           var v = String(it.version || '');
           try { localStorage.setItem('kh_pinned_version', v); } catch (e) {}
@@ -6176,7 +6181,7 @@ function khQueuePoller(){
         setStore('khQueueLog', qlog.slice(0, 20));
       } catch (e2) {}
       ackNow();
-      if (it.action === 'reload' && result === 'done') setTimeout(function () { location.reload(); }, 1200);
+      if ((it.action === 'reload' || it.action === 'restart') && result === 'done') setTimeout(function () { location.reload(); }, 1200);
     }).catch(function () {});
 }
 

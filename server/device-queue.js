@@ -15,7 +15,8 @@ const ACTIONS = {
   rollback: { label: '切回指定版本', desc: '把该设备的更新目标切到指定版本（需带 version）' },
   reload: { label: '重载页面', desc: '让客户端重新加载影视页' },
   report: { label: '立即回传', desc: '让客户端立刻上报一次设备能力与状态' },
-  diagnose: { label: '生成诊断包', desc: '让客户端打包一次诊断报告并回传' }
+  diagnose: { label: '生成诊断包', desc: '让客户端打包一次诊断报告并回传' },
+  restart: { label: '远程重启', desc: '让客户端清掉页面缓存并整体重载一次（等同客户重开界面，不改配置与片库）' }
 };
 
 function ensure() {
