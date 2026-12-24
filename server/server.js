@@ -7150,12 +7150,14 @@ function handleRequest(req, res) {
        所以这里挑名字之后要能把文件交付出去才行。 */
     const hapName = pick('HongHubMovie.hap', /\.hap$/i, /开发端|-dev|-store|devtools|kaihongcinema/i);
     /* 1.7.191：对外体验版标识改由版本名单驱动（1.7.175/176 小范围验证后沿用同一策略；
-       1.7.190/191 为当前体验版，收口正式稳定版时把对应版本从名单里去掉即可）。 */
-    const EXP_VER = /^1\.7\.(17[56]|19[012])$/;
+       1.7.190/191 为当前体验版，收口正式稳定版时把对应版本从名单里去掉即可）。
+       1.7.211：本版外发体验版（远程重启真正生效），反馈窗口 3 天到 12 月 27 日。 */
+    const EXP_VER = /^1\.7\.(17[56]|19[012]|211)$/;
+    const EXP_FEEDBACK_UNTIL = '12 月 27 日';
     const payload = {
       version: ver,
       experience: EXP_VER.test(ver),
-      feedbackUntil: EXP_VER.test(ver) ? '12 月 25 日' : '',
+      feedbackUntil: EXP_VER.test(ver) ? EXP_FEEDBACK_UNTIL : '',
       libCount: (function () { try { const s = vodLibrary.snapshot(); return Number(s.total) || 0; } catch (e) { return 0; } })(),
       setup: info(setupName, M.desktopSha256 || ''),
       zip: info(zipName, M.portableSha256 || ''),
