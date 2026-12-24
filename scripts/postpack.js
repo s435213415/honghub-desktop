@@ -19,14 +19,23 @@ function newest(re) {
     .map(n => ({ n: n, t: fs.statSync(path.join(DIST, n)).mtimeMs }))
     .sort((a, b) => b.t - a.t)[0];
 }
+// 同步等待（毫秒）：Windows 上大 exe 常被杀软/中枢下载流短暂占用，靠退避重试躲过去
+function sleepMs(ms){ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 // 同卷硬链接 → 不额外占磁盘；跨卷/失败回退为复制
+// 1.7.208：别名文件约 175 MB，被占用时 copyFileSync 直接 EPERM（1.7.207 出包就因此整条流水线中止）。
+//          改成「删旧→硬链接→复制」每步最多重试 6 次，不再让一次瞬时占用把出包打下来。
 function alias(src, dstName) {
   const srcPath = typeof src === 'string' ? src : path.join(DIST, src.n);
   const dst = path.join(DIST, dstName);
   if (path.resolve(srcPath) === path.resolve(dst)) return '同一文件（无需别名）';
-  try { if (fs.existsSync(dst)) fs.unlinkSync(dst); } catch (e) {}
-  try { fs.linkSync(srcPath, dst); return '硬链接'; }
-  catch (e) { fs.copyFileSync(srcPath, dst); return '复制'; }
+  let lastErr = null;
+  for (let i = 0; i < 6; i++) {
+    if (i) sleepMs(500 * i);
+    try { if (fs.existsSync(dst)) fs.unlinkSync(dst); } catch (e) { lastErr = e; continue; }
+    try { fs.linkSync(srcPath, dst); return i ? '硬链接（重试 ' + i + ' 次）' : '硬链接'; } catch (e) { lastErr = e; }
+    try { fs.copyFileSync(srcPath, dst); return i ? '复制（重试 ' + i + ' 次）' : '复制'; } catch (e) { lastErr = e; }
+  }
+  throw new Error('别名写入失败（目标可能被杀软或中枢下载流占用，请关掉占用后重试）：' + dstName + ' ← ' + (lastErr && lastErr.message));
 }
 function shaOf(p) {
   return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');

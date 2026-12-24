@@ -3488,7 +3488,7 @@ function khMatchDelta(latest, curCode){
    阶段枚举：check 检查中 · download 下载中 · verify 校验中 · install 安装中 · done 已完成 · failed 失败。
    二进制断点续传与差分包合并属原生/发布端链路；前端只做阶段呈现、失败归类、安装前预检与失败回退下载页，
    不在网页层假装可直接续传安装包。 */
-var KH_UPGRADE_STAGES = {check:'检查中',download:'下载中',verify:'校验中',install:'安装中',done:'已完成',failed:'失败'};
+var KH_UPGRADE_STAGES = {check:'检查中',download:'下载中',verify:'校验中',install:'安装中',done:'已完成',failed:'失败',notice:'提示'};
 function khUpgradeFailKind(err){
   var s = String(err == null ? '' : (err.message || err));
   if(/取消|cancel/i.test(s)) return 'cancel';
@@ -3633,6 +3633,17 @@ function khUpgradeInstallPayload(latest, pick){
   };
 }
 function khUpgradeInstall(latest){
+  /* 1.7.208（戴尔开鸿真机实测）：开鸿端一律不走应用内下载安装。
+     HAP 沙箱没有写盘权限，系统安装器固定回
+     "Failed to write the received data to the disk or application（口令 14 位）"，
+     顶部横幅就一直停在「下载中 / 失败」，客户以为包坏了，其实播放完全正常。
+     这里放在最前面（连磁盘预检都不跑），只如实告诉客户去本机装。 */
+  if(window.KH_HARMONY || (window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function')){
+    var vvHap = (latest && latest.versionName) || '';
+    khUpgradeSetStage('notice', '开鸿设备请在本机装：把 hap 拷到 U 盘，打开「文件管理 → U 盘」点它安装（装好后这里显示 v' + vvHap + '）', {channel: 'hap'});
+    try{ toast('开鸿端不支持应用内自动装更新：请用 U 盘 / 文件管理器装 v' + vvHap); }catch(e0){}
+    return;
+  }
   var pre;
   try{
     pre = khUpgradePrecheck(latest, {});
@@ -3684,20 +3695,6 @@ function khUpgradeInstall(latest){
     });
     return;
   }
-  try{
-    if(window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function'){
-      /* 设备端安装器只认整包 HAP（增量差分包由原生侧无法直接拼装），不走 delta */
-      var payload = khUpgradeInstallPayload(latest, {url: pick.url, kind: 'full', delta: null});
-      if(!payload.url){
-        khUpgradeSetStage('failed', '没有可用的更新包地址，请检查中枢连接后重试', {channel: 'hap'});
-        toast('⚠️ 没有可用的更新包地址');
-        return;
-      }
-      khUpgradeSetStage('download', '已交给设备端安装器，正在下载更新包…', {channel: 'hap'});
-      window.KaihongBridge.retryUpgrade(JSON.stringify(payload));
-      return;
-    }
-  }catch(e){}
   khUpgradeSetStage('download', pick.kind === 'delta' ? '优先使用增量包更新…' : '正在下载整包安装包…', {channel: pick.kind});
   khOpenUpdate(pick.url || (latest && (latest.downloadPage || latest.hapUrl)) || '');
 }
@@ -3706,7 +3703,7 @@ function khUpgradePaint(){
   if(!el) return;
   var u = window.KH_UPGRADE;
   if(!u){ el.innerHTML = ''; return; }
-  var c = u.stage === 'failed' ? '#FF9B9B' : (u.stage === 'done' ? '#6BE3A0' : '#9CC5FF');
+  var c = u.stage === 'failed' ? '#FF9B9B' : (u.stage === 'done' ? '#6BE3A0' : (u.stage === 'notice' ? '#FFD479' : '#9CC5FF'));
   var label = KH_UPGRADE_STAGES[u.stage] || u.stage || '';
   var head = label ? ('[' + label + '] ') : '';
   el.innerHTML = '<span style="color:' + c + '">⚡ ' + head + esc(String(u.message || '')) + '</span>' +
@@ -3743,16 +3740,20 @@ function khUpdateBar(hasNew, apiOk, latest){
   if(!hasNew){ bar.style.display = 'none'; return; }
   var _delta = khMatchDelta(latest, window.KH_DEVICE && window.KH_DEVICE.appCode);
   var _dsz = (_delta && Number(_delta.size) > 0) ? ('（约 ' + (Number(_delta.size) / 1048576).toFixed(1) + ' MB）') : '';
+  /* 开鸿设备上「立即安装 / 重试」只会撞系统的写盘授权（口令 14 位），换成人话按钮 */
+  var _hap = !!window.KH_HARMONY;
   var txt = '🆕 发现新版本 v' + esc(latest.versionName) +
     '（当前 v' + (window.KH_DEVICE ? window.KH_DEVICE.appVersion : '?') + '）· ' +
     esc(String(latest.notes || '建议更新到最新版本')) +
     (apiOk ? ' · 当前开鸿系统兼容' : ' · 当前系统版本偏低，建议先升级系统') +
-    (_delta ? (' · 增量包优先' + _dsz + '，不可用时回退整包') : ' · 整包更新') +
-    ' · 安装前自动检查磁盘空间，更新失败可在「设置 → 回滚版本」恢复上一版';
+    (_hap
+      ? ' · 开鸿端请在「文件管理」里点 hap 安装（拷到 U 盘也行），不支持应用内自动装'
+      : ((_delta ? (' · 增量包优先' + _dsz + '，不可用时回退整包') : ' · 整包更新') +
+         ' · 安装前自动检查磁盘空间，更新失败可在「设置 → 回滚版本」恢复上一版'));
   bar.innerHTML = '<span style="flex:1;min-width:220px">' + txt + '</span>' +
     '<span id="khUpgradeState" style="font-size:12px;color:#9CC5FF"></span>' +
     '<button id="khUpdateBtn" style="border:0;border-radius:16px;padding:6px 16px;background:#FF4D5E;' +
-    'color:#fff;font-weight:700;cursor:pointer">⚡ 立即安装 / 重试</button>' +
+    'color:#fff;font-weight:700;cursor:pointer">' + (_hap ? '📁 怎么装' : '⚡ 立即安装 / 重试') + '</button>' +
     '<button id="khUpdateLater" style="border:0;background:transparent;color:#9AA6C4;cursor:pointer">稍后</button>';
   bar.style.display = 'flex';
   khUpgradePaint();
@@ -3807,12 +3808,15 @@ function khDeviceCardHtml(){
   h += row('应用版本', 'v' + d.appVersion + '（code ' + d.appCode + '） / 云端最新 ' + newest);
   if(r && r.notes) h += row('本次更新', r.notes);
   var _u = window.KH_UPGRADE;
+  var _hapDev = !!window.KH_HARMONY;
   var _us = _u ? String(_u.message || _u.stage) :
-    (r && Number(r.versionCode) > Number(d.appCode) ? '云端有新版，应用正在自动下载安装包…' : '已保持最新，无需操作');
+    (_hapDev
+      ? (r && Number(r.versionCode) > Number(d.appCode) ? '开鸿端不走应用内自动装，请用 U 盘 / 文件管理器装新 hap' : '已保持最新，无需操作')
+      : (r && Number(r.versionCode) > Number(d.appCode) ? '云端有新版，应用正在自动下载安装包…' : '已保持最新，无需操作'));
   h += row('自动升级', _us);
   h += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
     '<button class="qbtn" data-act="kh-check-update">⟳ 立即检查更新</button>' +
-    '<button class="qbtn" data-act="kh-upgrade-install">⚡ 立即安装 / 重试</button>' +
+    '<button class="qbtn" data-act="kh-upgrade-install">' + (_hapDev ? '📁 怎么装新版' : '⚡ 立即安装 / 重试') + '</button>' +
     '<button class="qbtn" data-act="kh-hap-saved">📦 已下载包</button>' +
     '<button class="qbtn" data-act="kh-hap-clear">🧹 清理安装包缓存</button></div>' +
     '<div id="khHapSavedBox"></div>';

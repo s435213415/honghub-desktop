@@ -2154,6 +2154,14 @@ window.khLocalTransBind = function () {
     return (t === 'low' || t === 'high') ? t : 'mid';
   }
   var LT_LIMIT = { low: 400, mid: 800, high: 1500 };
+  /* 1.7.209：开鸿端再降一档。开鸿跑在 ArkWeb 粒子里，堆上限比桌面 Chromium 低，
+     同样 800MB 的源在开鸿上峰值能到 2GB 以上。端上转码本来就只是「应急换封装」，
+     大文件有电脑端鸿媒体兜底，所以开鸿端把上限压到 mid=400 / high=750。 */
+  function ltLimit(tier) {
+    var mb = LT_LIMIT[tier] || LT_LIMIT.mid;
+    if (window.KH_HARMONY) mb = (tier === 'high') ? 750 : (tier === 'low' ? 200 : 400);
+    return mb;
+  }
   var LT_KEEP = 3;      /* A5/A8：最多留 3 个产物，超出的立刻 revoke，内存不会一路涨 */
   var ltItems = [];
 
@@ -2203,7 +2211,7 @@ window.khLocalTransBind = function () {
     var f = inp.files && inp.files[0];
     if (!f) { say('先点「选择文件」挑一个放不了的片子。'); return; }
     if (!window.KHLocalTrans) { say('转码模块没加载（kh-localtrans.js 缺失），这版包有问题，请反馈。'); return; }
-    var tier = ltTier(), limitMb = LT_LIMIT[tier];
+    var tier = ltTier(), limitMb = ltLimit(tier);
     if (f.size > limitMb * 1048576) {
       say('这个文件 ' + (f.size / 1048576).toFixed(0) + 'MB，超过本机（' + tier + ' 档）的端上处理上限 ' + limitMb +
         'MB。大文件请用电脑端鸿媒体转，或直接换源。');

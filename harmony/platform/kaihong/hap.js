@@ -176,11 +176,32 @@
     var _need = Number(khRel && khRel.latest && khRel.latest.minApi) || 0;
     if (_need > khApi) khApi = _need;
   }
+  /* 1.7.209：档位按真实硬件算，不再写死 high。
+     写死 high 的实际后果：8GB 笔记本被当成高配，端上转码上限放到 1500MB，
+     而端上转码是整文件读进内存再换封装（峰值≈源文件 2 倍），弱机一转就崩。
+     规则与 khPlayerProfile 保持一致：核≤2 或内存≤2GB 或小屏 → low；
+     核≤4 或内存≤4GB → mid；其余 high。取不到硬件信息时按 mid 保守处理。 */
+  var khTier = (function(){
+    try {
+      var o = (window.__KH_OS && typeof window.__KH_OS === 'object') ? window.__KH_OS : {};
+      var cores = Number(o.cores) || Number(navigator.hardwareConcurrency) || 0;
+      var mem = Number(o.memGB) || Number(navigator.deviceMemory) || 0;
+      var small = Math.min(window.innerWidth || 1280, window.innerHeight || 720) < 600;
+      if (small || (cores && cores <= 2) || (mem && mem <= 2)) return 'low';
+      /* 内存探不到时不开高配：开鸿 ArkWeb 多数不实现 navigator.deviceMemory，
+         只看核数会把 8GB 机器按 8 核判成 high。未知一律 mid。
+         只有「内存明确 >4GB 且核 >4」才算高配。 */
+      if (!mem || mem <= 4 || !cores || cores <= 4) return 'mid';
+      return 'high';
+    } catch (e) { return 'mid'; }
+  })();
   var khDeviceProfile = {
     marketName: '深开鸿 KaihongOS', deviceType: 'tablet', model: 'HongHub-Harmony',
     abi: 'harmony', osFullName: 'KaihongOS ' + khOsVer, osVersion: khOsVer,
     ua: navigator.userAgent || '', apiVersion: khApi, minApi: 9, targetApi: khApi,
-    tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
+    tier: khTier, cores: Number((window.__KH_OS && window.__KH_OS.cores) || navigator.hardwareConcurrency) || 0,
+    memGB: Number((window.__KH_OS && window.__KH_OS.memGB) || navigator.deviceMemory) || 0,
+    screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
     densityDPI: 240, appVersion: khLocalVer + '-harmony', appCode: khLocalCode
   };
   try { window.__khSetDeviceProfile(khDeviceProfile); } catch (e) {}
@@ -346,60 +367,25 @@
     try {
       if (document.getElementById('khHarmonyUpdateBanner')) return;
       try { if (localStorage.getItem('khHarmonyDismissed') === String(lat.versionCode)) return; } catch (e) {}
-      var rawUrl = String(lat.hapUrl || '/download/honghub-harmony.hap');
-      var absUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : (KH_HUB + (rawUrl.charAt(0) === '/' ? rawUrl : ('/' + rawUrl)));
-      var fbUrl = (KH_HUB && /\.hap(\?|$)/i.test(rawUrl)) ? (KH_HUB + '/download/HongHubMovie.hap') : '';
-      if(fbUrl === absUrl) fbUrl = '';
-      var shaTip = lat.hapSha256 ? '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">SHA256 ' + esc(String(lat.hapSha256).slice(0, 16)) + '… · 下载后自动校验</div>' : '';
+      /* 1.7.208：不再算下载地址、不再晒 SHA256。开鸿端装不了应用内下载的包，这些信息只会引导客户去点。 */
       var b = document.createElement('div'); b.id = 'khHarmonyUpdateBanner';
       /* top 不能是 10px：顶栏高度约 44px，横幅压在导航上会被遮住、按钮也点不到。
          放到顶栏下方 52px，并把层级抬到导航之上，窄屏也不会盖住「首页/直播」等入口。 */
       b.setAttribute('style', 'position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:10002;box-sizing:border-box;background:#1B2233;color:#E7ECF5;border:1px solid #3A4256;border-radius:12px;padding:10px 14px;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw');
-      b.innerHTML = '🆕 发现新版本 v' + esc(lat.versionName) + '（#' + esc(lat.versionCode) + '） <button id="khUpdBtn" style="border:0;border-radius:8px;padding:4px 10px;background:#2563EB;color:#fff;cursor:pointer;margin-left:6px">⬇️ 下载更新包</button> <span id="khUpdClose" style="cursor:pointer;margin-left:6px;color:#9AA6C4">✕</span>' + shaTip +
-        '<div id="khUpdState" style="color:#9AA6C4;font-size:11px;margin-top:4px">应用内自动下载→SHA256 校验→拉起系统安装器；系统未开放安装权限时改由电脑端 hdc 推送</div>';
+      b.innerHTML = '🆕 有新版本 v' + esc(lat.versionName) + '（当前 v' + esc(String(window.KH_APP_VERSION || '')) + '） <span id="khUpdClose" style="cursor:pointer;margin-left:6px;color:#9AA6C4">知道了</span>' +
+        '<div style="color:#9AA6C4;font-size:11px;margin-top:4px">开鸿设备不支持应用内自动装：把新的 hap 拷到 U 盘，打开「文件管理 → U 盘」点它安装（不影响现在看片）</div>';
       document.body.appendChild(b);
-      document.getElementById('khUpdBtn').onclick = function () {
-        var btn = document.getElementById('khUpdBtn');
-        var st = document.getElementById('khUpdState');
-        try {
-          if (window.KaihongBridge && typeof window.KaihongBridge.retryUpgrade === 'function') {
-            var payload = {
-              url: absUrl,
-              fallbackUrl: fbUrl,
-              sha256: String(lat.hapSha256 || ''),
-              size: Number(lat.hapSize || 0) || 0,
-              versionName: String(lat.versionName || ''),
-              versionCode: Number(lat.versionCode || 0) || 0,
-              token: String(khAccessToken() || '')
-            };
-            if (btn) { btn.disabled = true; btn.textContent = '安装中…'; }
-            if (st) st.textContent = '正在下载更新包…';
-            window.__khUpdBannerState = function (txt) {
-              try {
-                var u = (typeof txt === 'string') ? JSON.parse(txt) : txt;
-                if (!u) return;
-                if (st) st.textContent = String(u.message || '');
-                if (u.stage === 'done' || u.stage === 'failed') {
-                  if (btn) { btn.disabled = false; btn.textContent = '⬇️ 重新下载更新包'; }
-                }
-              } catch (e) {}
-            };
-            window.KaihongBridge.retryUpgrade(JSON.stringify(payload));
-            return;
-          }
-          if (window.KaihongBridge && typeof window.KaihongBridge.openUpdatePage === 'function') {
-            window.KaihongBridge.openUpdatePage(absUrl);
-          } else { window.open(absUrl, '_blank'); }
-          khShowToast('📦 已打开更新包下载页');
-        } catch (e) {
-          try { window.open(absUrl, '_blank'); } catch (x) {}
-        }
-      };
+      /* 1.7.208（戴尔开鸿真机实测）：原来这里点「下载更新包」会走 KaihongBridge.retryUpgrade，
+         HAP 沙箱没有写盘权限，系统安装器固定回
+         "Failed to write the received data to the disk or application（口令 14 位）"，
+         顶部横幅就卡在「下载中/失败」，客户以为包坏了（其实播放完全正常）。
+         这段整段移除，只留上面那句安装说明；更新一律由客户在本机用 U 盘 / 文件管理器装。 */
       document.getElementById('khUpdClose').onclick = function () { try { localStorage.setItem('khHarmonyDismissed', String(lat.versionCode)); } catch (e) {} b.style.display = 'none'; };
     } catch (e) {}
   }
   khHarmonyUpdateCheck();
-  setInterval(khHarmonyUpdateCheck, 15000);
+  /* 1.7.208：原来每 15 秒查一次，没见过新版本也一直请求；改成每 6 小时一次 */
+  setInterval(khHarmonyUpdateCheck, 6 * 3600 * 1000);
 
   // 设备端触发「自动优化」：驱动桌面中枢执行 提取问题→自愈→优化→发布→补装功能
   var khOptBtn = null;

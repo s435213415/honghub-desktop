@@ -468,10 +468,19 @@ try {
     if (renamed) {
       zipRoot = niceRoot;
     } else {
-      fs.cpSync(UNPACKED, niceRoot, { recursive: true });
+      /* 1.7.209 修复：这里原来用 fs.cpSync 复制到中文目标目录，本机实测会「静默失败」——
+         cpSync 正常返回，但按正确名字查目标不存在（实际建出的是 UTF-8 被当 GBK 解出来的乱码目录），
+         于是紧接着写「先看我-安装说明.txt」必 ENOENT、7za 也找不到源目录，整个免安装 zip 必挂。
+         改用系统自带 robocopy 复制：它是 Unicode 程序，中文长路径稳定，退出码 0–7 都算成功。 */
+      const rr = spawnSync('robocopy',
+        [UNPACKED, niceRoot, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/R:1', '/W:1'],
+        { encoding: 'utf8', windowsHide: true });
+      const rc = (rr.status === null ? -1 : rr.status);
+      if (rc < 0 || rc > 7) throw new Error('robocopy 复制副本失败（exit=' + rc + '）');
+      if (!fs.existsSync(niceRoot)) throw new Error('robocopy 复制后目标目录仍不存在：' + niceName);
       zipRoot = niceRoot;
       madeCopy = true;
-      log('[3/4] 目录被占用改不了名，已复制副本打包，zip 顶层目录：' + niceName);
+      log('[3/4] 目录被占用改不了名，已用 robocopy 复制副本打包，zip 顶层目录：' + niceName);
     }
   } catch (e) {
     log('[警告] 顶层目录改名与复制均失败，zip 顶层目录名仍为 ' + path.basename(UNPACKED) + '：' + (e && e.message));
@@ -494,8 +503,14 @@ try {
   } catch (e) { readmePath = null; log('[警告] 安装说明写入失败：' + (e && e.message)); }
   let rz;
   try {
-    /* 7za 24 对绝对路径会把目录内容平铺到 zip 根；切到父目录传目录名，保持顶层目录 */
-    rz = spawnSync(SEVEN, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zipPath, path.basename(zipRoot)], { stdio: 'ignore', cwd: path.dirname(zipRoot) });
+    /* 7za 24 对绝对路径会把目录内容平铺到 zip 根；切到父目录传目录名，保持顶层目录。
+       1.7.209：不再 stdio:ignore —— 失败时把 7za 的 stderr 打出来，否则永远只看到一句
+       「免安装 zip 打包失败」，无法判断是路径、占用还是权限。 */
+    rz = spawnSync(SEVEN, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', zipPath, path.basename(zipRoot)], { cwd: path.dirname(zipRoot), windowsHide: true });
+    if (rz.status !== 0) {
+      const err = rz.stderr ? rz.stderr.toString().trim().slice(-600) : '';
+      log('[错误] 7za exit=' + rz.status + (err ? ' · ' + err : ''));
+    }
   } finally {
     if (readmePath) { try { fs.unlinkSync(readmePath); } catch (e) {} }
     if (zipRoot !== UNPACKED) {

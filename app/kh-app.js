@@ -1876,7 +1876,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000323;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000325;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1895,7 +1895,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.207')
+  || (window.KH_VERSION_NAME || '1.7.209')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -1989,6 +1989,10 @@ function khInstallUpdate() {
 function khShowUpdateBanner(lat) {
   try {
     if (window.KH_STORE) return;   /* 商店版更新交给应用市场，不弹私发更新条 */
+    /* 1.7.208：开鸿端的更新提示统一由开鸿注入段（khHarmonyUpdateBanner）负责，那条只说明
+       「拷到 U 盘，用文件管理装」。这里再弹一条带「下载安装包 / 覆盖安装（免卸载）」的，
+       客户一点就撞系统写盘授权（Failed to write … 口令 14 位），所以开鸿端直接退出。 */
+    if (window.KH_HARMONY) return;
     /* 1.7.171（维护项 #28）：正在播放时不弹更新条——它固定在顶部中央，会压在画面上，
        既遮挡又容易误触。先记下来，等这段播完/暂停后 1.5 秒再弹。 */
     try {
@@ -2391,6 +2395,11 @@ function khFeatureUpdateCheck() {
            同一版本只试一次，失败不重试（kh_update_tried 记录），安装本身仍需在向导里确认 */
         var auto = false, tried = '';
         try { auto = getStore('kh_auto_update', 1) === 1; tried = String(localStorage.getItem('kh_update_tried') || ''); } catch (e) {}
+        /* 1.7.208：开鸿端不做自动下载安装。HAP 沙箱没有写盘权限，设备端安装器会回
+           "Failed to write the received data to the disk or application（口令 14 位）"，
+           每次启动弹一条失败横幅，客户看着像包坏了。开鸿只提示有新版本，
+           安装由客户用 U 盘 / 文件管理器完成（落地页与客户说明里都写了路径）。 */
+        if (window.KH_HARMONY) auto = false;
         if (auto && tried !== String(lat.versionCode)) {
           try { localStorage.setItem('kh_update_tried', String(lat.versionCode)); } catch (e) {}
           try { khMarkUpgradeAttempt('auto'); } catch (e) {}
@@ -2544,6 +2553,9 @@ function khMarkUpgradeAttempt(kind){
 }
 function khCheckUpgradePending(){
   try{
+    /* 1.7.208：开鸿端本来就不走应用内安装，这条「上次升级未生效」在开鸿上永远成立，
+       对客户只是惊吓。清掉旧记录，不再弹。 */
+    if(window.KH_HARMONY){ localStorage.removeItem('kh_upgrade_attempt'); return; }
     var a = getStore('kh_upgrade_attempt', null);
     if(!a || !a.at) return;
     if(Date.now() - Number(a.at) > 7 * 24 * 3600 * 1000){ localStorage.removeItem('kh_upgrade_attempt'); return; }
@@ -5446,11 +5458,19 @@ function khFeatureOS(){
     }
   } catch (e) {}
   try {
+    /* 1.7.209：桌面端档位同样按真实硬件算（核数/内存），不再写死 high。
+       4GB 的老办公机原来被当高配，UI 动效与并发都按高配跑，卡了还查不出原因。 */
+    var deskCores = Number(navigator.hardwareConcurrency) || 0;
+    var deskMem = Number((window.__KH_HW && window.__KH_HW.totalMemGB) || (window.__KH_OS && window.__KH_OS.memGB) || navigator.deviceMemory) || 0;
+    var deskTier = (deskCores && deskCores <= 2) || (deskMem && deskMem <= 2) ? 'low'
+      : ((deskCores && deskCores <= 4) || (deskMem && deskMem <= 4)) ? 'mid'
+      : (deskCores || deskMem) ? 'high' : 'mid';
     window.__khSetDeviceProfile({
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
-      tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.207-desktop', appCode: 1000323
+      tier: deskTier, cores: deskCores, memGB: deskMem,
+      screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
+      densityDPI: 96, appVersion: '1.7.209-desktop', appCode: 1000325
     });
   } catch (e) {}
   function deskUpdate() {
