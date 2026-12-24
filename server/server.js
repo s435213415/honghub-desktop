@@ -6585,7 +6585,12 @@ function handleRequest(req, res) {
     }
     /* 被归并的旧 ID 不单独占一行，挂在主 ID 的 aliases 里；1.7.172 附在线状态（10 分钟内有上报算在线） */
     const _nowMs = Date.now();
-    const devices = allDevs.filter((d) => !d.aliasOf).slice(0, 120).map((d) => {
+    /* 1.7.206：台账原来硬截 120 台，超过就看不见。改成可翻页（dlimit/doffset，默认 500，上限 5000），
+       并回传总数与是否还有下一页；老调用不带参数时拿到的台数只多不少，不影响现有前端。 */
+    const _devRows = allDevs.filter((d) => !d.aliasOf);
+    const _dLimit = Math.min(5000, Math.max(1, Number(u.searchParams.get('dlimit') || 500) || 500));
+    const _dOffset = Math.max(0, Number(u.searchParams.get('doffset') || 0) || 0);
+    const devices = _devRows.slice(_dOffset, _dOffset + _dLimit).map((d) => {
       const offMin = Math.max(0, Math.floor((_nowMs - (Number(d.lastAt) || 0)) / 60000));
       /* 1.7.206：台账每行补 CPU / 显卡档。按真实核数与显卡名判定，探不到就标「未知（走安全档）」，
          不靠内存档猜——同一 high 档里核显和独显解码能力差几倍，客户报「卡」时要一眼分得清。 */
