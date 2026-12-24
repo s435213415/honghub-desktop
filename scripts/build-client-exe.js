@@ -644,6 +644,37 @@ function syncManifests(dest) {
     const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'manifest.json'), 'utf8'));
     mf = (m && m.release && m.release.latest) || {};
   } catch (e) { mf = {}; }
+  /* 1.7.205：真相源脏了不能静默沿用旧版本号，也不能因为被意外覆盖就整包作废。
+     8/24 那次 server/manifest.json 停在 1.7.204/1000320，本脚本照它把 release.json
+     也写成 1.7.204，产物带着错版本号进了分发目录。谁覆盖的至今没定位到（备份脚本
+     是单向、中枢启动也不写），所以这里做成：以本次出包版本（根 package.json）为准，
+     就地修正真相源再继续 —— 出包版本永远正确，且日志留痕。 */
+  const pkgCode = Number(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).versionCode) || 0;
+  if (!mf.versionName || mf.versionName !== VER || (pkgCode && Number(mf.versionCode) !== pkgCode)) {
+    log('[警告] 版本真相源与本次出包不一致：server/manifest.json = ' + (mf.versionName || '空') + '/' + (mf.versionCode || '-') +
+      ' · 本次出包 = ' + VER + '/' + pkgCode + ' → 以本次出包为准就地修正真相源');
+    try {
+      const mfPath = path.join(ROOT, 'server', 'manifest.json');
+      const m = JSON.parse(fs.readFileSync(mfPath, 'utf8'));
+      m.release = m.release || {};
+      m.release.latest = m.release.latest || {};
+      m.release.latest.versionName = VER;
+      if (pkgCode) {
+        m.release.latest.versionCode = pkgCode;
+        if (m.release.hap && typeof m.release.hap === 'object') {
+          m.release.hap.versionName = VER;
+          m.release.hap.versionCode = pkgCode;
+        }
+      }
+      m.release.generatedAt = new Date().toISOString();
+      fs.writeFileSync(mfPath, JSON.stringify(m, null, 2) + '\n', 'utf8');
+      mf = m.release.latest;
+      log('[0/4] 真相源已修正为 v' + VER + ' / #' + pkgCode);
+    } catch (e) {
+      log('[FAIL] 真相源修正失败：' + (e && e.message) + '，已中止出包');
+      process.exit(1);
+    }
+  }
   const vName = mf.versionName || VER;
   const vCode = Number(mf.versionCode) || 0;
   /* HAP 与桌面版在同一次发版里可能分开出包，这里顺带把 hap 记录对齐实物，

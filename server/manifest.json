@@ -1801,11 +1801,11 @@
   },
   "release": {
     "schema": 1,
-    "generatedAt": "2026-12-24T05:20:14.785Z",
+    "generatedAt": "2026-12-24T01:01:02.826Z",
     "latest": {
       "versionName": "1.7.205",
       "versionCode": 1000321,
-      "publishedAt": "2026-12-24T04:49:25.840Z",
+      "publishedAt": "2026-12-24T01:01:02.826Z",
       "minApi": 12,
       "targetApi": 26,
       "compatibleSdk": "5.0.0(12)",

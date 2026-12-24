@@ -2374,6 +2374,13 @@ function serveStatic(res, u, req) {
   if (!allowStatic) { send(res, 404, { ok: false, error: 'not found' }); return; }
   fs.stat(fp, (e, st) => {
     if (e || !st.isFile()) {
+      /* 1.7.205：数据类路径缺失时不要回退到 index.html。
+         seed/ 与 kh-live-seed.json 是页面 fetch 的 JSON，缺失却拿到一段 HTML，
+         页面只会报一句「Unexpected token <」或者静默当成空数据，排查时看不到真因。
+         数据缺失就明确 404，前端按「没有这份数据」处理。 */
+      if (rel.indexOf('seed/') === 0 || rel === 'kh-live-seed.json') {
+        send(res, 404, { ok: false, error: 'seed not found', path: rel }); return;
+      }
       const idx = path.join(APP_DIR, 'index.html');
       fs.readFile(idx, (e2, buf) => {
         if (e2) { send(res, 404, { ok: false, error: 'not found' }); return; }
