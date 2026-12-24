@@ -1333,12 +1333,20 @@ function khLibAvailable(){ try{ return !!khVodHubBase() || khSeedCapable(); }cat
 /* 1.7.161 内置片库：HAP 里带 www/seed/vod.jsonl（出厂种子库），
    中枢连不上时照样能翻分类、能搜、能播；能连中枢就优先用中枢（更全、更新）。
    桌面端自带中枢，本段永远走不到，留着只为双端代码一致。 */
-var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null, syncing: false };
+var KH_SEED = { loading: false, loaded: false, items: null, err: '', _p: null, syncing: false,
+  /* 1.7.201：分块读取的现场数据，诊断页与上报都读它 */
+  chunks: 0, okChunks: 0, failChunks: 0, firstOkMs: 0, retryAt: 0, src: '' };
 /* 1.7.161 在线自更新：包内 seed 是出货快照，新片进不来。
    这里把中枢最新的 /vod-seed.jsonl（同格式裁剪）拉到 localStorage 覆盖，
    以后翻库/搜索优先用这份更新的；6 小时同步一次，拉不到就继续用旧的，不影响使用。 */
 var KH_SEED_CACHE_KEY = 'kh_seed_remote_v1';
 var KH_SEED_SYNC_AT_KEY = 'kh_seed_sync_at';
+/* 1.7.203：在线片库缓存的格式版本。
+   客户从老版本覆盖安装上来时，沙箱里的 localStorage 会原样留着老包写的那份缓存，
+   而这份缓存优先级高于包内 seed —— 结果是装着新包、片库却还是老内容（甚至空）。
+   写缓存时带上这个版本号，版本对不上或压根没有这个字段（老包写的）就整份作废，
+   强制回落到包内分块 seed。以后 seed 结构再变，把它 +1 即可。 */
+var KH_SEED_CACHE_VER = 2;
 var KH_SEED_TTL = 6 * 3600 * 1000;
 function khSeedCapable(){
   try{ return /ArkWeb|OpenHarmony|Kaihong/i.test(navigator.userAgent || ''); }catch(e){ return false; }
@@ -1346,12 +1354,110 @@ function khSeedCapable(){
 function khSeedUrl(){
   try{ return new URL('seed/vod.jsonl', location.href).href; }catch(e){ return 'seed/vod.jsonl'; }
 }
+/* 1.7.201：片库分块。索引只有 1KB 左右，读完就知道有几块，再按块并发取。
+   为什么要改：真机实测 8.59MB 的单体 vod.jsonl 读不回来（同目录 1.2MB 的 eps 块都正常），
+   首屏直接「共 0 部」；而旧代码一旦失败就把 loaded 钉成 true，整个会话不再重试。 */
+function khSeedIndexUrl(){
+  try{ return new URL('seed/vod-index.json', location.href).href; }catch(e){ return 'seed/vod-index.json'; }
+}
+function khSeedChunkUrl(n){
+  try{ return new URL('seed/vod/' + n, location.href).href; }catch(e){ return 'seed/vod/' + n; }
+}
+/* 带超时与重试的文本读取：rawfile 读取偶发慢，不能一次失败就整库放弃 */
+function khSeedFetchText(u, opt){
+  opt = opt || {};
+  var tries = Math.max(1, Number(opt.tries) || 1);
+  var timeout = Math.max(1000, Number(opt.timeout) || 12000);
+  function once(){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var timer = setTimeout(function(){ if(!done){ done = true; reject(new Error('超时 ' + timeout + 'ms')); } }, timeout);
+      fetch(u, { cache: 'force-cache' }).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function(t){
+        if(done) return;
+        done = true; clearTimeout(timer); resolve(t);
+      }).catch(function(e){
+        if(done) return;
+        done = true; clearTimeout(timer); reject(e);
+      });
+    });
+  }
+  var p = once();
+  for(var i = 1; i < tries; i++){ p = p.catch(function(){ return once(); }); }
+  return p;
+}
+/* 读分块片库：先索引 → 并发 3 块 → 部分失败不整体失败。
+   索引本身读不到时退回单体 vod.jsonl（兼容 1.7.200 及更早的包）。 */
+function khSeedReadChunks(){
+  var _t0 = Date.now();
+  return khSeedFetchText(khSeedIndexUrl(), { tries: 2, timeout: 8000 }).then(function(txt){
+    var idx = null;
+    try{ idx = JSON.parse(txt); }catch(e){ throw new Error('索引解析失败'); }
+    var chunks = (idx && Array.isArray(idx.chunks)) ? idx.chunks : [];
+    if(!chunks.length) throw new Error('索引里没有分块');
+    KH_SEED.chunks = chunks.length; KH_SEED.src = 'chunk';
+    var parts = new Array(chunks.length);
+    return new Promise(function(resolve, reject){
+      var next = 0, inflight = 0, finished = 0;
+      function pump(){
+        while(inflight < 3 && next < chunks.length){
+          (function(i){
+            inflight++;
+            khSeedFetchText(khSeedChunkUrl(chunks[i].name), { tries: 3, timeout: 15000 })
+              .then(function(t){
+                parts[i] = t; KH_SEED.okChunks++;
+                if(!KH_SEED.firstOkMs) KH_SEED.firstOkMs = Date.now() - _t0;
+              })
+              .catch(function(){ KH_SEED.failChunks++; parts[i] = ''; })
+              .then(function(){
+                inflight--; finished++;
+                if(finished >= chunks.length) finish(); else pump();
+              });
+          })(next++);
+        }
+      }
+      function finish(){
+        var joined = parts.join('\n');
+        if(!joined.replace(/\s/g, '')){ reject(new Error('全部 ' + chunks.length + ' 块都读不到')); return; }
+        if(KH_SEED.failChunks){
+          khLog('WARN', 'seed', '内置片库 ' + KH_SEED.okChunks + '/' + KH_SEED.chunks + ' 块可用，' +
+            KH_SEED.failChunks + ' 块读取失败');
+        }
+        resolve(joined);
+      }
+      if(!chunks.length){ reject(new Error('索引里没有分块')); return; }
+      pump();
+    });
+  }).catch(function(e){
+    khLog('WARN', 'seed', '分块索引不可用（' + ((e && e.message) || e) + '），回退单体 vod.jsonl');
+    KH_SEED.src = 'single';
+    return khSeedFetchText(khSeedUrl(), { tries: 2, timeout: 25000 });
+  });
+}
+/* 内置库读不到要留痕：过去这类失败只在内存里躺一个 KH_SEED.err，一刷新就没了，
+   客户侧表现为「共 0 部」但中枢收不到任何记录。 */
+function khSeedReportFail(msg){
+  try{
+    issuePush('资源', '内置片库读取失败：' + String(msg || '未知').slice(0, 120) +
+      '（' + (KH_SEED.src || '?') + ' ' + KH_SEED.okChunks + '/' + KH_SEED.chunks + ' 块）',
+      { code: 'E-SEED' });
+  }catch(e){}
+}
 function khSeedCached(){
   try{
     var raw = localStorage.getItem(KH_SEED_CACHE_KEY);
     if(!raw) return null;
     var o = JSON.parse(raw);
     if(!o || typeof o.text !== 'string' || o.text.length < 1000) return null;
+    /* 1.7.203：格式版本对不上就当场作废（老包写的缓存没有 v 字段，命中这条）。
+       不清掉的话它会被当成"比包内 seed 更新"，新包装完还是显示旧内容。 */
+    if(Number(o.v) !== KH_SEED_CACHE_VER){
+      khLog('INFO', 'seed', '在线片库缓存版本不符（' + o.v + '≠' + KH_SEED_CACHE_VER + '），作废并回退包内 seed');
+      try{ localStorage.removeItem(KH_SEED_CACHE_KEY); }catch(e){}
+      return null;
+    }
     return o;
   }catch(e){ return null; }
 }
@@ -1386,25 +1492,46 @@ function khSeedYear(sub){
   var m = /(19|20)\d{2}/.exec(String(sub || ''));
   return m ? m[0] : '';
 }
-function khSeedEnsure(){
-  if(KH_SEED.loaded) return Promise.resolve(KH_SEED.items || []);
+function khSeedEnsure(force){
+  if(force){
+    KH_SEED.loaded = false; KH_SEED._p = null; KH_SEED.err = ''; KH_SEED.retryAt = 0;
+    KH_SEED.chunks = 0; KH_SEED.okChunks = 0; KH_SEED.failChunks = 0; KH_SEED.firstOkMs = 0;
+  }
+  if(KH_SEED.loaded && KH_SEED.items && KH_SEED.items.length) return Promise.resolve(KH_SEED.items);
   if(KH_SEED._p) return KH_SEED._p;
+  /* 失败后 15 秒内不再重打：片库页每个分类切换都会调到这里，
+     不加限流会把 21 个块重复读几十遍。 */
+  if(KH_SEED.retryAt && Date.now() < KH_SEED.retryAt) return Promise.resolve(KH_SEED.items || []);
   KH_SEED.loading = true;
+  var _t0 = Date.now();
   var cached = khSeedCached();
-  var srcP = cached
-    ? Promise.resolve(cached.text)
-    : fetch(khSeedUrl(), { cache: 'force-cache' }).then(function(r){
-        if(!r.ok) throw new Error('HTTP ' + r.status);
-        return r.text();
-      });
+  var srcP = cached ? Promise.resolve(cached.text) : khSeedReadChunks();
   KH_SEED._p = srcP.then(function(txt){
     var out = khSeedParse(txt);
-    KH_SEED.items = out; KH_SEED.loaded = true; KH_SEED.loading = false;
-    if(cached) khLog('INFO', 'seed', '使用在线更新的片库 ' + out.length + ' 条（' + new Date(cached.at || 0).toLocaleString('zh-CN') + '）');
+    /* 在线更新的缓存也可能坏（条数够但字段全废），解析出 0 条就别认它 */
+    if(cached && !out.length){
+      khLog('WARN', 'seed', '在线更新的片库解析出 0 条，丢弃缓存回退包内 seed');
+      try{ localStorage.removeItem(KH_SEED_CACHE_KEY); }catch(e){}
+      KH_SEED._p = null; KH_SEED.loading = false;
+      return khSeedEnsure(true);
+    }
+    if(!out.length) throw new Error('解析后 0 条（' + KH_SEED.src + '）');
+    KH_SEED.items = out; KH_SEED.loaded = true; KH_SEED.loading = false; KH_SEED.err = '';
+    KH_SEED.retryAt = 0;
+    khLog('INFO', 'seed', '内置片库就绪 ' + out.length + ' 条 · ' +
+      (KH_SEED.src === 'chunk' ? (KH_SEED.okChunks + '/' + KH_SEED.chunks + ' 块') : '单体文件') +
+      ' · 首块 ' + (KH_SEED.firstOkMs || (Date.now() - _t0)) + 'ms' +
+      (cached ? '（在线更新）' : ''));
     return out;
   }).catch(function(e){
-    KH_SEED.loading = false; KH_SEED.loaded = true; KH_SEED.err = String((e && e.message) || e);
-    KH_SEED.items = [];
+    KH_SEED.loading = false;
+    /* 关键：失败不能写成 loaded=true，否则整个会话再也不重试，客户只能重装 */
+    KH_SEED.loaded = false;
+    KH_SEED.err = String((e && e.message) || e);
+    KH_SEED.retryAt = Date.now() + 15000;
+    if(!KH_SEED.items || !KH_SEED.items.length) KH_SEED.items = [];
+    khLog('WARN', 'seed', '内置片库读取失败 ' + KH_SEED.err);
+    khSeedReportFail(KH_SEED.err);
     return KH_SEED.items;
   });
   return KH_SEED._p;
@@ -1427,7 +1554,7 @@ function khSeedSync(force){
       var n = 0, ls = String(txt).split('\n');
       for(var i=0;i<ls.length;i++) if(ls[i].trim()) n++;
       if(n < 100) throw new Error('条数异常 ' + n);
-      try{ localStorage.setItem(KH_SEED_CACHE_KEY, JSON.stringify({ at: Date.now(), count: n, text: txt })); }
+      try{ localStorage.setItem(KH_SEED_CACHE_KEY, JSON.stringify({ v: KH_SEED_CACHE_VER, at: Date.now(), count: n, text: txt })); }
       catch(e){ throw new Error('本地存储写入失败（配额可能不足）'); }
       /* 内存里的旧解析作废，下次取片重新解析 */
       KH_SEED.loaded = false; KH_SEED._p = null; KH_SEED.items = null; KH_SEED.err = '';
@@ -2793,8 +2920,12 @@ function khSyncWhLives(done) {
   }
   next();
 }
-function khSrcCount(){ var n=0; for(var i=0;i<LIVE_CHANNELS.length;i++) n += LIVE_CHANNELS[i].sources.length; return n; }
-function khMultiCount(){ var n=0; for(var i=0;i<LIVE_CHANNELS.length;i++) if(LIVE_CHANNELS[i].sources.length>1) n++; return n; }
+/* 1.7.202：这两个函数以前直接读 LIVE_CHANNELS[i].sources.length。
+   一旦有频道缺 sources（中枢同步回来的频道、用户配置残缺、商店变体清空后的残留），
+   就会抛 TypeError 把整个直播页渲染打断成空白 —— 客户看到的就是「直播没有内容」。
+   现在逐条防御：缺字段按 0 计，宁可少算一条线路，也不能让整页白掉。 */
+function khSrcCount(){ var n=0; for(var i=0;i<LIVE_CHANNELS.length;i++){ var c=LIVE_CHANNELS[i]; n += (c && c.sources && c.sources.length) ? c.sources.length : 0; } return n; }
+function khMultiCount(){ var n=0; for(var i=0;i<LIVE_CHANNELS.length;i++){ var c=LIVE_CHANNELS[i]; if(c && c.sources && c.sources.length>1) n++; } return n; }
 function khLiveGroups(){ var out=[], seen={}; for(var i=0;i<LIVE_CHANNELS.length;i++){ var g=LIVE_CHANNELS[i].group; if(!seen[g]){ seen[g]=1; out.push(g); } } return out; }
 var LIVE_GROUPS = ["全部", "央视频道", "卫视频道", "中国港澳台地区", "体育竞技", "新闻资讯", "影视剧场", "少儿动画", "纪录科教", "音乐娱乐", "财经生活", "网络直播", "我添加的", "已收藏"];
 

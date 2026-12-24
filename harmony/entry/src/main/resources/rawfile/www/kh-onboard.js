@@ -127,12 +127,19 @@
           '<div id="khOnbS1">' +
             '<h3>① 先找到中枢</h3>' +
             '<p>中枢就是跑鸿汇影的那台电脑，两台设备要在同一个 Wi-Fi / 局域网里。</p>' +
-            '<input id="khOnbHub" type="text" placeholder="http://192.168.1.100:8787" value="' + esc(hub) + '">' +
+            '<input id="khOnbHub" type="text" placeholder="http://192.168.x.x:8787" value="' + esc(hub) + '">' +
             '<div class="row">' +
               (canScan ? '<button class="pri" id="khOnbScan">自动找一下</button>' : '') +
               '<button id="khOnbS1Next">用这个地址</button>' +
             '</div>' +
             '<div class="msg" id="khOnbS1Msg"></div>' +
+            /* 1.7.202：把「不配中枢也能用」说清楚。
+               以前这里只有一个灰色「跳过」，客户不敢点；而同一台电脑双系统切换时中枢
+               物理上不可能在线，自动发现必然失败，客户就卡在这一步认定软件坏了。 */
+            '<p style="margin-top:10px;color:#4e5969;font-size:12.5px">' +
+              '不想配中枢也能用：点下面的<b>「不连中枢，直接用本机模式」</b>，包内自带的片库、直播频道、搜索都能正常看。' +
+              '中枢只是让片库更新更快、多台设备之间同步收藏和进度。' +
+            '</p>' +
           '</div>' +
           '<div id="khOnbS2" style="display:none">' +
             '<h3>② 配对设备</h3>' +
@@ -150,7 +157,7 @@
           '</div>' +
         '</div>' +
         '<div class="ft">' +
-          '<button class="skip" id="khOnbSkip">跳过，用本机模式</button>' +
+          '<button class="skip" id="khOnbSkip" style="color:#165dff;font-weight:600">不连中枢，直接用本机模式</button>' +
           '<button class="pri" id="khOnbDone" style="display:none">完成，进入</button>' +
         '</div>' +
       '</div>';
@@ -176,7 +183,13 @@
         window.khHubScan.scan(2200).then(function (r) {
           if (!r || !r.ok || !r.hubs || !r.hubs.length) {
             btn.disabled = false;
-            msg('khOnbS1Msg', (r && r.reason) || '没找到中枢，可以手动填地址', 'bad');
+            /* 1.7.202：自动发现失败时给结论 + 出路，不再只丢一句技术原因。
+               中枢只在跑着那台电脑上广播；同一台电脑切到开鸿系统时它必然不在，
+               这不是客户填错地址，也不是网络坏。 */
+            msg('khOnbS1Msg', '没找到中枢。' +
+              '如果中枢就是这台电脑（双系统切换过来），那它现在不可能在运行 —— ' +
+              '直接点下面的「不连中枢，直接用本机模式」就行。' +
+              (r && r.reason ? '（' + r.reason + '）' : ''), 'bad');
             return;
           }
           var h = r.hubs[0];
@@ -321,9 +334,13 @@
   /* 启动：走过了就什么都不做；没走过先探同源中枢。
      ?onboard=1 是调试/演示用：跳过同源探测，直接弹（但排在首运声明之后）。 */
   function boot() {
-    if (isDone() && !force) { return; }
+    /* 1.7.203：中枢从「入门前提」降级为「可选增强」。
+       以前每次首次启动都先弹一个要填 IP 的框，单机客户直接被挡在门外；
+       更糟的是同一台电脑双系统切换过来时中枢物理上不可能在运行，
+       自动发现必然超时，客户看到「正在局域网探测」然后什么也没有，会认定软件坏了。
+       现在默认什么都不弹：片库、直播、端上采集、网页源解析都不需要中枢。
+       真要接中枢的（另有一台常开电脑），走设置页「接入中枢（可选）」，或 ?onboard=1。 */
     if (force) { waitConsent(show); return; }
-    probeThenMaybeShow();
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

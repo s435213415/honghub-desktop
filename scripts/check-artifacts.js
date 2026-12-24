@@ -110,9 +110,9 @@ function run(opts) {
   /* —— 3) 免安装 zip（client 原件 + dist 根别名） —— */
   const zipChecks = [
     ['client x64 zip', path.join(DIST, 'client', '鸿汇影免安装 ' + V + '.zip')],
-    ['dist 根 x64 别名 zip', path.join(DIST, '鸿汇影桌面版 Setup ' + V + '.zip')],
+    ['dist 根 x64 别名 zip', path.join(DIST, '鸿汇影免安装 ' + V + '.zip')],
     ['client arm64 zip', path.join(DIST, 'client', '鸿汇影免安装 ' + V + '-arm64.zip')],
-    ['dist 根 arm64 别名 zip', path.join(DIST, '鸿汇影桌面版 Setup ' + V + '-arm64.zip')]
+    ['dist 根 arm64 别名 zip', path.join(DIST, '鸿汇影免安装 ' + V + '-arm64.zip')]
   ];
   for (const [tag, p] of zipChecks) {
     if (!exists(p)) { (tag.indexOf('arm64') >= 0 ? warn : bad)('缺少 ' + tag + '：' + rel(p)); continue; }
@@ -240,19 +240,36 @@ function run(opts) {
       if (!zipRead) { warn('缺少 scripts/lib/zip-read.js，无法校验 ' + n + ' 内片库'); continue; }
       let names = [];
       try { names = (zipRead.entries(p).out || []).map((x) => x.name); } catch (e) { bad(n + ' 读取失败：' + e.message); continue; }
+      /* 1.7.201 起出厂片库由单体 vod.jsonl 改为 vod-index.json + vod/ 分块，
+         这里两种形态都认；单体形态是历史包，仍按行数校验。 */
       const hit = names.filter((x) => /rawfile\/www\/seed\/vod\.jsonl$/i.test(String(x)));
-      if (!hit.length) bad(n + ' 缺少出厂片库 www/seed/vod.jsonl（开鸿客户首屏会是空库）');
-      else {
+      const idxHit = names.filter((x) => /rawfile\/www\/seed\/vod-index\.json$/i.test(String(x)));
+      const blocks = names.filter((x) => /rawfile\/www\/seed\/vod\/[^/]+\.jsonl$/i.test(String(x)));
+      if (!hit.length && !(idxHit.length && blocks.length)) {
+        bad(n + ' 缺少出厂片库（vod.jsonl 或 vod-index.json + vod/ 分块都没有，开鸿客户首屏会是空库）');
+      } else {
         const eps = names.filter((x) => /rawfile\/www\/seed\/eps\//i.test(String(x))).length;
         let rows = 0;
-        if (n === 'HongHubMovie.hap') {
+        let total = 0;
+        let need = 0;
+        if (hit.length) {
+          if (n === 'HongHubMovie.hap') {
+            try {
+              const txt = zipRead.readText(p, hit[0], 'utf8');
+              rows = String(txt).split('\n').filter((l) => l.trim()).length;
+              if (rows < 1000) bad(n + ' 出厂片库只有 ' + rows + ' 行（应 ≥1000，疑似生成不完整）');
+            } catch (e) { warn(n + ' 片库条目读取失败：' + e.message); }
+          }
+        } else {
           try {
-            const txt = zipRead.readText(p, hit[0], 'utf8');
-            rows = String(txt).split('\n').filter((l) => l.trim()).length;
-            if (rows < 1000) bad(n + ' 出厂片库只有 ' + rows + ' 行（应 ≥1000，疑似生成不完整）');
-          } catch (e) { warn(n + ' 片库条目读取失败：' + e.message); }
+            const j = JSON.parse(zipRead.readText(p, idxHit[0], 'utf8'));
+            total = Number(j && j.total) || 0;
+            need = ((j && j.chunks) || []).length;
+          } catch (e) { bad(n + ' 片库索引读取失败：' + e.message); }
+          if (total && total < 1000) bad(n + ' 出厂片库索引只有 ' + total + ' 部（应 ≥1000，疑似生成不完整）');
+          if (need && blocks.length < need) bad(n + ' 片库分块不全：索引要 ' + need + ' 块，包里只有 ' + blocks.length + ' 块');
         }
-        ok(n + ' 内含出厂片库' + (rows ? ('：' + rows + ' 条') : '') + (eps ? ('（分集表 ' + eps + ' 项）') : ''));
+        ok(n + ' 内含出厂片库' + (total ? ('：' + total + ' 部 / ' + blocks.length + ' 块') : (rows ? ('：' + rows + ' 行') : '')) + (eps ? ('（分集表 ' + eps + ' 项）') : ''));
       }
     }
     if (!seen) warn('dist 里没有 HAP，跳过出厂片库检查');

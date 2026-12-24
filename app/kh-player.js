@@ -856,17 +856,42 @@ function khResolveWebSrc(u, cb, force){
   }
   var done = 0;
   var fin = function(ok, urls, err){ if(done) return; done = 1; if(ok) khWebResPut(u, urls); try{ cb(ok, urls || [], err || ''); }catch(e){} };
-  var timer = setTimeout(function(){ fin(false, [], '解析超时'); }, 12000);
-  try{
-    khFetch('/api/vod/resolve?u=' + encodeURIComponent(u) + (force ? '&f=1' : ''), { cache:'no-store' })
-      .then(function(r){ return r.json(); })
-      .then(function(d){
+  /* 1.7.202：先让端上自己解析（开鸿原生桥 / Electron 主进程代发），中枢只做兜底。
+     这样中枢没跑时这三类页面站（jpai2 / 茶杯狐 / 金牌主站）仍然能起播，
+     而不是统一报「没解析出可播线路」。 */
+  var timer = setTimeout(function(){ fin(false, [], '解析超时'); }, 34000);
+  var viaHub = function(localErr){
+    var t2 = setTimeout(function(){ fin(false, [], localErr || '解析超时'); }, 9000);
+    try{
+      khFetch('/api/vod/resolve?u=' + encodeURIComponent(u) + (force ? '&f=1' : ''), { cache:'no-store' })
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          clearTimeout(t2);
+          if(d && d.ok && d.urls && d.urls.length) fin(true, d.urls, '');
+          else fin(false, [], (d && d.error) || localErr || '没解析出可播线路');
+        })
+        .catch(function(e){
+          clearTimeout(t2);
+          var hubErr = String((e && e.message) || e);
+          /* 两端都失败时，优先把端上那句更具体的原因给客户看 */
+          fin(false, [], localErr || hubErr);
+        });
+    }catch(e){
+      clearTimeout(t2);
+      fin(false, [], localErr || String((e && e.message) || e));
+    }
+  };
+  if(typeof window.khWebResolveLocal === 'function'){
+    try{
+      window.khWebResolveLocal(u, function(ok, urls, lerr){
         clearTimeout(timer);
-        if(d && d.ok && d.urls && d.urls.length) fin(true, d.urls, '');
-        else fin(false, [], (d && d.error) || '没解析出可播线路');
-      })
-      .catch(function(e){ clearTimeout(timer); fin(false, [], String((e && e.message) || e)); });
-  }catch(e){ clearTimeout(timer); fin(false, [], String((e && e.message) || e)); }
+        if(ok && urls && urls.length) fin(true, urls, '');
+        else viaHub(lerr || '');
+      });
+      return;
+    }catch(e){ /* 端上解析异常就当没有，继续走中枢 */ }
+  }
+  viaHub('');
 }
 /* 预热：后台把后面几集的直链先解析好（进本地缓存），客户点下一集/选集时秒开。
    串行 + 只处理播放页，最多 3 集，避免把中枢和原站同时打爆。 */

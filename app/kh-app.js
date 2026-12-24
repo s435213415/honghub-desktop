@@ -127,6 +127,17 @@ els.main.addEventListener('keydown', function(e){
       state.gridShown = (state.gridShown > 0 ? state.gridShown : 120) + 120; render();
     }
     try{ var _gm = document.querySelector('[data-act="grid-more"]'); if(_gm && _gm.scrollIntoView) _gm.scrollIntoView({ block: 'center' }); }catch(e){}
+  } else if(act === 'seed-retry'){
+    /* 1.7.201：内置片库读取失败后的显式重试。
+       旧逻辑一旦首次读失败就把 loaded 钉成 true，整个会话不再重试，客户只能重装。 */
+    if(typeof khSeedEnsure === 'function'){
+      toast('正在重新读取内置片库…');
+      khSeedEnsure(true).then(function(list){
+        var n = (list && list.length) || 0;
+        toast(n ? ('内置片库已恢复 ' + n + ' 部') : '仍读不到内置片库，请到「诊断」看原因');
+        render();
+      });
+    }
   } else if(act === 'search-more'){
     if(typeof khSearchMore === 'function' && khSearchMore()){ toast('正在加载更多结果…'); render(); }
   } else if(act === 'search-cat'){
@@ -1865,7 +1876,7 @@ setDiag('state','ready');
   } catch (e) {}
 })();
 
-var KH_APP_CODE = 1000316;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
+var KH_APP_CODE = 1000319;   // 当前客户端版本号（构建/发版时注入），用于自动更新比对
 /* 1.7.148 · 版本口径修正：这一行会被公网热更一起换掉，于是「页面已是新版、exe 还是旧版」时
    客户端会误判自己已升级（rel.versionCode > KH_APP_CODE 不再成立），从此既不提示更新也不再自动装。
    真实包号在打包进 asar 的 package.json 里（scripts/version.js 构建时写入 versionCode），
@@ -1884,7 +1895,7 @@ try {
    其次运行时注入的 KH_VERSION_NAME，最后才是本文件里的兜底常量（version.js 会随 bump 改写这一行）。
    以前这里写死 1.7.116 且没人覆盖，导致「已是最新」和诊断包里显示旧版本号。 */
 window.KH_APP_VERSION = window.KH_APP_VERSION
-  || (window.KH_VERSION_NAME || '1.7.200')
+  || (window.KH_VERSION_NAME || '1.7.203')
   || ((window.KH_RELEASE && window.KH_RELEASE.latest && window.KH_RELEASE.latest.versionName) || '')
   || '1.7.139';
 var KH_PRODUCT = '鸿汇影';   // 产品名（单点配置，改名只需改 build_desktop.py 顶部 PRODUCT_NAME）
@@ -4827,6 +4838,30 @@ function khBindSettings(){
   if(dg) dg.onclick = function(){
     try{ copyIssueText(issueReport(), '诊断报告'); }catch(e){ toast('诊断报告生成失败：' + khErrText(e)); }
   };
+  /* 1.7.203：首启不再自动弹中枢引导。下面是两个对应的自助入口：
+     「重建片库」清本地在线缓存并强制重读包内 seed；
+     「接入中枢（可选）」调起原来的三步引导（window.khOnboardForce 由 kh-onboard.js 暴露）。 */
+  var rb = byId('khSetRebuild');
+  if(rb) rb.onclick = function(){
+    try{ localStorage.removeItem('kh_seed_remote_v1'); }catch(e){}
+    toast('正在重建片库…');
+    var p = (typeof khSeedEnsure === 'function') ? khSeedEnsure(true) : null;
+    if(!p || typeof p.then !== 'function'){ toast('当前环境不支持重建，请关掉应用重开一次'); return; }
+    Promise.resolve(p).then(function(items){
+      var n = (items && items.length) || 0;
+      if(n > 0){
+        toast('片库已重建：' + n + ' 部');
+        try{ if(typeof render === 'function') render(); }catch(e){}
+      }else{
+        toast('重建后仍是 0 部，请点「导出诊断包」把日志发给开发者');
+      }
+    }).catch(function(e){ toast('重建失败：' + khErrText(e)); });
+  };
+  var ob = byId('khSetOnboard');
+  if(ob) ob.onclick = function(){
+    if(typeof window.khOnboardForce !== 'function'){ toast('当前版本不支持中枢引导，请先把客户端升级到最新版'); return; }
+    try{ window.khOnboardForce(); }catch(e){ toast('打开引导失败：' + khErrText(e)); }
+  };
   /* 1.7.133：一键导出诊断包（日志 + 上报 + 系统信息），客户出问题时唯一取证入口。
      桌面端走主进程打包到桌面；HAP / 网页无此桥，提示用「复制诊断报告」。 */
   var pk = byId('khSetPack');
@@ -5415,7 +5450,7 @@ function khFeatureOS(){
       marketName: '桌面版 Desktop', deviceType: 'desktop', model: 'HongHub-Desktop',
       abi: 'web', osFullName: navigator.userAgent, apiVersion: 26, minApi: 12, targetApi: 26,
       tier: 'high', screenW: window.innerWidth || 1280, screenH: window.innerHeight || 720,
-      densityDPI: 96, appVersion: '1.7.200-desktop', appCode: 1000316
+      densityDPI: 96, appVersion: '1.7.203-desktop', appCode: 1000319
     });
   } catch (e) {}
   function deskUpdate() {

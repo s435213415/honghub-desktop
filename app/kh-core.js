@@ -2187,6 +2187,16 @@ function render(){
         if(khBootPending()){
           html += '<div class="section-head" style="margin-top:4px"><h2>正在同步片库…</h2>' +
             '<span>本地缓存优先，同步完自动刷新</span></div>' + khSkeletonCards(8);
+        } else if(typeof KH_SEED !== 'undefined' && KH_SEED && KH_SEED.err){
+          /* 1.7.201：内置库读不到就直说，别用「暂无片源」把故障糊成「没这个分类」。
+             以前这里只说「换个分类看看」，客户和我们都看不出是读失败。 */
+          html += '<div class="empty"><span class="ico">⚠️</span>内置片库读取失败<br>' +
+            '<span style="opacity:.72;font-size:12px;line-height:1.7">' + esc(String(KH_SEED.err).slice(0, 90)) +
+            '<br>已读到 ' + (KH_SEED.okChunks || 0) + '/' + (KH_SEED.chunks || 0) + ' 块 · ' +
+            (KH_SEED.src === 'chunk' ? '分块模式' : (KH_SEED.src === 'single' ? '单体文件模式' : '未开始')) + '</span></div>' +
+            '<div class="chips" style="justify-content:center;margin-top:8px">' +
+            '<button class="chip on" data-act="seed-retry">🔄 重新读取片库</button>' +
+            '<button class="chip" data-act="view" data-view="diagnose">🧪 打开诊断</button></div>';
         } else {
           html += '<div class="empty"><span class="ico">🎬</span>「' + esc(state.category) + '」暂无片源<br>' +
             '这个分类走平台官方入口观看，或把你自己的直链加到「资源」页</div>' +
@@ -2375,7 +2385,17 @@ function render(){
     }
     html += khSeriesCardsHtml(histGroups);
   } else if(state.view === 'live' && !KH_STORE){
-    html += renderLiveView();
+    /* 1.7.202：直播页以前直接 html += renderLiveView()，一旦内部抛错（频道数据残缺、
+       探活状态异常）整个 render 中断，客户点「直播」就像没反应、页面停在原处。
+       现在兜住：渲染失败也给出一句人话 + 重试入口，不再让整页白掉。 */
+    try { html += renderLiveView(); }
+    catch (eLive) {
+      var _liveMsg = String((eLive && eLive.message) || eLive || '未知错误').slice(0, 120);
+      try { if (typeof issuePush === 'function') issuePush('渲染', '直播页渲染失败：' + _liveMsg, { code: 'E-LIVE-RENDER' }); } catch (e2) { }
+      html += '<div class="confirmbar">直播页渲染出错：' + esc(_liveMsg) +
+        '　<button class="btn-ghost" data-act="live-only">重试</button>' +
+        '<button class="btn-ghost" data-act="view" data-view="issues">查看问题</button></div>';
+    }
             } else if(state.view === 'custom'){
     html += '<div class="section-head"><h2>网址播放</h2><span>粘贴视频直链或影视网站，直接加载</span></div>' +
       '<div class="urlcard"><h3>播放任意视频网址 / 打开任意影视网站</h3>' +
@@ -2865,6 +2885,11 @@ if(MOVIES.length){
       /* 1.7.162：设备本地安装包可见 / 可重装 / 可清理。以前下过没装上就烂在沙箱里，客户看不见也删不掉。 */
       '<button class="qbtn" data-act="kh-hap-saved">📦 已下载安装包</button>' +
       '<button class="qbtn" data-act="kh-hap-clear">🧹 清理安装包缓存</button>' +
+      /* 1.7.203：首启不再自动弹中枢引导，所以给人留两个自助口子。
+         重建片库＝片库空/条数不对时清掉本地在线缓存回退包内 seed；
+         接入中枢＝确实另有一台常开电脑在跑中枢的客户，自己找过来配。 */
+      '<button class="qbtn" id="khSetRebuild" title="片库显示为空或条数不对时点这个：清掉本地在线片库缓存，重新从包内 seed 读一遍">🧱 重建片库</button>' +
+      '<button class="qbtn" id="khSetOnboard" title="另有一台电脑在跑鸿汇影中枢？点这里填地址，可同步片库/收藏/进度。不配也能正常看片">🔗 接入中枢（可选）</button>' +
       '</div><div id="khHapSavedBox"></div></div>' +
       /* 1.7.141（#64/#65/#68/#78/#56/#79）：本机环境自检。客户问"我这台能用吗""为什么一播就报错"，
          不用再截图问配置——这里直接给结论、原因和怎么办。 */

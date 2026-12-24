@@ -14,6 +14,17 @@ const OUTDIR = process.env.KH_SEED_OUT
   : path.join(ROOT, 'harmony', 'entry', 'src', 'main', 'resources', 'rawfile', 'www', 'seed');
 const OUT = path.join(OUTDIR, 'vod.jsonl');
 const EPSDIR = path.join(OUTDIR, 'eps');
+/* 1.7.201：片库也改分块。
+   真机实测（KaihongOS 6.1.1 / ArkWeb）：一个 8.59MB 的 seed/vod.jsonl，同目录下
+   几十个小块（seed/eps/b0xx.json，最大 1.2MB）都读得好好的，偏偏这个最大的读不回来，
+   首屏直接「分类片单 共 0 部」。结论：相邻体积的文件能读、最大的那个不能读 —— 是单文件
+   体积问题，不是路径或协议问题。
+   现在拆成 vod/b000.jsonl…（默认每块 ≤400KB，按整行切，不拆记录），外加一份
+   vod-index.json（约 1KB）告诉前端有几块。前端先读索引、再并发读块，哪块失败重试哪块，
+   成功一块就能先出一批片 —— 不再赌单个大文件。KH_SEED_VOD_CHUNK_BYTES 可调块大小。 */
+const VODDIR = path.join(OUTDIR, 'vod');
+const VODINDEX = path.join(OUTDIR, 'vod-index.json');
+const VOD_CHUNK_BYTES = Math.max(64 * 1024, Number(process.env.KH_SEED_VOD_CHUNK_BYTES) || 400 * 1024);
 
 if (!fs.existsSync(SRC)) { console.error('  缺少 server/seed/vod.jsonl，无法生成内置片库'); process.exit(1); }
 
@@ -94,7 +105,41 @@ for (const it of epsFiles) {
 }
 
 fs.mkdirSync(OUTDIR, { recursive: true });
-fs.writeFileSync(OUT, out.map(function (rec) { return JSON.stringify(rec); }).join('\n') + '\n');
+
+/* 按整行切块：一条记录不跨块，避免前端拿到半行 JSON */
+const vodChunks = [];
+let curLines = [], curBytes = 0;
+for (const rec of out) {
+  const line = JSON.stringify(rec);
+  const b = Buffer.byteLength(line) + 1;
+  if (curLines.length && curBytes + b > VOD_CHUNK_BYTES) {
+    vodChunks.push({ name: 'b' + String(vodChunks.length).padStart(3, '0') + '.jsonl', lines: curLines, bytes: curBytes });
+    curLines = []; curBytes = 0;
+  }
+  curLines.push(line); curBytes += b;
+}
+if (curLines.length) vodChunks.push({ name: 'b' + String(vodChunks.length).padStart(3, '0') + '.jsonl', lines: curLines, bytes: curBytes });
+
+if (fs.existsSync(VODDIR)) fs.rmSync(VODDIR, { recursive: true, force: true });
+fs.mkdirSync(VODDIR, { recursive: true });
+let vodBytes = 0;
+const vodIndexChunks = [];
+for (const c of vodChunks) {
+  const body = c.lines.join('\n') + '\n';
+  fs.writeFileSync(path.join(VODDIR, c.name), body);
+  const real = Buffer.byteLength(body);
+  vodBytes += real;
+  vodIndexChunks.push({ name: c.name, count: c.lines.length, bytes: real });
+}
+/* 上一版的单体种子库必须删掉：留着会被旧逻辑优先读到，也会让包体翻倍 */
+if (fs.existsSync(OUT)) fs.rmSync(OUT, { force: true });
+fs.writeFileSync(VODINDEX, JSON.stringify({
+  version: 2,
+  total: out.length,
+  bytes: vodBytes,
+  chunkBytes: VOD_CHUNK_BYTES,
+  chunks: vodIndexChunks
+}));
 
 /* 分集表：整目录重写，避免换版后残留旧条目（旧 epsF 指向已不存在的条目） */
 if (fs.existsSync(EPSDIR)) fs.rmSync(EPSDIR, { recursive: true, force: true });
@@ -106,10 +151,13 @@ for (const [bname, dict] of chunkMap) {
   epsBytes += Buffer.byteLength(body);
 }
 
-const sz = fs.statSync(OUT).size;
+const sz = vodBytes;
 const cats = {};
 out.forEach(function (rec) { const c = rec.category || '未分类'; cats[c] = (cats[c] || 0) + 1; });
-console.log('  内置片库：' + out.length + ' 条 · ' + (sz / 1048576).toFixed(2) + ' MB → ' + path.relative(ROOT, OUT) +
+console.log('  内置片库：' + out.length + ' 条 · ' + (sz / 1048576).toFixed(2) + ' MB → ' + vodChunks.length +
+  ' 个分块（每块 ≤' + Math.round(VOD_CHUNK_BYTES / 1024) + 'KB，最大 ' +
+  Math.round(Math.max.apply(null, vodIndexChunks.map(function (c) { return c.bytes; })) / 1024) + 'KB）· ' +
+  path.relative(ROOT, VODDIR) + ' + ' + path.relative(ROOT, VODINDEX) +
   '（' + (isFinite(PER_CAT) ? ('每类上限 ' + PER_CAT) : '每类不限 · 全量入包') + (skip ? '；跳过 ' + skip + ' 条：禁用/无地址/格式坏' : '') + '）');
 console.log('  内置分集：' + epsFiles.length + ' 条带选集 · ' + (epsBytes / 1048576).toFixed(2) + ' MB → ' +
   chunkMap.size + ' 个分块（每块 ' + EPS_CHUNK + ' 部）· ' + path.relative(ROOT, EPSDIR));

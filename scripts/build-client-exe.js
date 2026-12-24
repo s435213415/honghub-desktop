@@ -600,14 +600,35 @@ try {
 function syncManifests(dest) {
   const size = fs.statSync(dest).size;
   const hash = sha(dest);
+  /* 1.7.202：清单里的版本字段过去只在发布链路里写，单独跑本脚本做客户版时
+     release.json / archs.json 会停在旧版本号，门禁 check-artifacts 就会报
+     「release.json 版本 ≠ manifest」。这里统一以 manifest 真相源为准补齐。 */
+  let mf = {};
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'manifest.json'), 'utf8'));
+    mf = (m && m.release && m.release.latest) || {};
+  } catch (e) { mf = {}; }
+  const vName = mf.versionName || VER;
+  const vCode = Number(mf.versionCode) || 0;
+  /* HAP 与桌面版在同一次发版里可能分开出包，这里顺带把 hap 记录对齐实物，
+     避免 archs.json 的 hap 段长期停在上一版哈希。 */
+  const hapFile = path.join(DIST, 'honghub-harmony.hap');
+  let hapStamp = null;
+  if (fs.existsSync(hapFile)) {
+    hapStamp = { file: 'honghub-harmony.hap', size: fs.statSync(hapFile).size, sha256: sha(hapFile) };
+  }
   const rf = path.join(DIST, 'release.json');
   if (ARCH === 'x64' && fs.existsSync(rf)) {
     try {
       const rel = JSON.parse(fs.readFileSync(rf, 'utf8'));
       rel.artifacts = rel.artifacts || {};
       rel.artifacts.desktop = { file: 'desktop-setup.exe', size: size, sha256: hash };
+      if (hapStamp) rel.artifacts.hap = hapStamp;
+      rel.versionName = vName;
+      if (vCode) { rel.versionCode = vCode; rel.hapVersion = vCode; }
+      rel.buildAt = new Date().toISOString();
       fs.writeFileSync(rf, JSON.stringify(rel, null, 2) + '\n', 'utf8');
-      log('[5/5] release.json 已对准客户版：' + size + ' B · ' + hash.slice(0, 12) + '…');
+      log('[5/5] release.json 已对准客户版：' + size + ' B · ' + hash.slice(0, 12) + '… · v' + vName);
     } catch (e) { log('[警告] release.json 同步失败：' + (e && e.message)); }
   }
   const af = path.join(DIST, 'archs.json');
@@ -620,8 +641,11 @@ function syncManifests(dest) {
         slot.sha256 = hash;
         slot.customer = true;
         if (ARCH === 'x64') slot.file = 'desktop-setup.exe';
+        a.versionName = vName;
+        a.generatedAt = new Date().toISOString();
+        if (hapStamp) a.hap = Object.assign({ status: 'ready', url: '/download/honghub-harmony.hap' }, hapStamp);
         fs.writeFileSync(af, JSON.stringify(a, null, 2) + '\n', 'utf8');
-        log('[5/5] archs.json ' + ARCH + ' 已对准客户版：' + size + ' B · ' + hash.slice(0, 12) + '…');
+        log('[5/5] archs.json ' + ARCH + ' 已对准客户版：' + size + ' B · ' + hash.slice(0, 12) + '… · v' + vName);
       }
     } catch (e) { log('[警告] archs.json 同步失败：' + (e && e.message)); }
   }
