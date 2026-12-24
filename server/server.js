@@ -7540,7 +7540,8 @@ server.listen(PORT, HOST, () => {
     const devArchIv = setInterval(function () { try { archiveStaleDevices(30); } catch (e) {} }, 6 * 60 * 60 * 1000);
     if (devArchIv.unref) devArchIv.unref();
   } catch (e) {}
-  /* 1.7.158 片库增量刷新：滚动回捞全库新集（KH_VOD_REFRESH_MS=0 关闭；默认 30 分钟一批 120 部） */
+  /* 1.7.158 片库增量刷新：滚动回捞全库新集（KH_VOD_REFRESH_MS=0 关闭；
+     1.7.206 起默认 5 分钟一批 500 部，追更延迟 ≤5 分钟，每小时总量与原来持平） */
   try {
     const vr = require('./vod-refresh');
     const st0 = vr.status();

@@ -22,7 +22,12 @@ const STATE = path.join(DATA, 'vod-refresh-state.json');
 const REPORT = path.join(DATA, 'vod-refresh-report.json');
 const RETRY = path.join(DATA, 'vod-fill-retry.json');
 
-const DEFAULTS = { batch: 1500, hotMax: 2000, intervalMs: 15 * 60 * 1000 };
+/* 1.7.206（#113）增量轮提速：间隔 15 分钟 → 5 分钟。
+   只缩间隔不调批量，请求量会翻三倍，采集站很容易限流甚至封 IP，所以同步把每轮冷集合条数
+   1500 → 500：每小时总量基本持平（约 6000 部），但「上一集看完、下一集刚更新」的发现延迟
+   从最长 15 分钟压到 5 分钟内——提速提的是响应速度，不是去怼站点。
+   KH_VOD_REFRESH_MS / KH_VOD_REFRESH_BATCH 仍可覆盖。 */
+const DEFAULTS = { batch: 500, hotMax: 2000, intervalMs: 5 * 60 * 1000 };
 const STATION_CAP = 300;
 /* 1.7.194：补分集按「预计可补集数」降序（见 fillMissingEps），每轮默认 60 条（原 30）。
    片库实测 8940 条剧集/短剧/动画没有分集，30 条/轮要补 5 天，60 条/轮 ≈ 2.5 天。 */
