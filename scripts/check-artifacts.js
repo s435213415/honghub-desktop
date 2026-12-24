@@ -275,6 +275,39 @@ function run(opts) {
     if (!seen) warn('dist 里没有 HAP，跳过出厂片库检查');
   }
 
+  /* —— 11) 包内 package.json 的 versionCode 必须与真相源一致 ——
+     1.7.205 踩坑（用户当场看到）：开发端升到 1.7.205 后一直弹「发现新版本 v1.7.205」，
+     装完还弹。根因是 win-unpacked/resources/app/package.json 还留着上一版的
+     versionCode 1000320，而前端 khCurCode() 读的就是它（preload → kh:build-code），
+     清单里的 1000321 永远大于它 → 无限提示更新。客户版 Setup/zip 是从这个目录打出来的，
+     客户装了同样中招。改 build-client-exe 同步 package.json 之外，加这道闸门兜住。 */
+  {
+    const relP = path.join(DIST, 'release.json');
+    const cands = [
+      path.join(DIST, 'win-unpacked', 'resources', 'app', 'package.json'),
+      path.join(DIST, 'arch-arm64', 'win-arm64-unpacked', 'resources', 'app', 'package.json')
+    ];
+    let want = null;
+    try { want = JSON.parse(fs.readFileSync(relP, 'utf8')); } catch (e) {}
+    let checked = 0;
+    for (const p of cands) {
+      if (!exists(p)) continue;
+      checked++;
+      let got = null;
+      try { got = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { bad('包内 package.json 解析失败：' + path.relative(DIST, p)); continue; }
+      if (want) {
+        if (String(got.version) !== String(want.versionName)) {
+          bad('包内 package.json 版本名落后：' + got.version + ' ≠ 产物 ' + want.versionName + '（' + path.relative(DIST, p) + '）');
+        } else if (Number(got.versionCode) !== Number(want.versionCode)) {
+          bad('包内 package.json 版本码落后：#' + got.versionCode + ' ≠ 产物 #' + want.versionCode +
+            '（客户端会无限提示「发现新版本」）');
+        }
+      }
+      if (Number(got.versionCode) > 0) ok('包内版本码 v' + got.version + ' / #' + got.versionCode + '（' + path.relative(DIST, p) + '）');
+    }
+    if (!checked) warn('没有 win-unpacked，跳过包内 package.json 版本码检查');
+  }
+
   /* —— 10) 公网更新清单必须与本次产物同版本 ——
      1.7.201~1.7.203 踩坑：那几版直接跑 build-client-exe 出包、没走 pack 流水线，
      dist/public/remote-manifest.json 停在 1.7.200。客户端检查更新读到旧版本号 →

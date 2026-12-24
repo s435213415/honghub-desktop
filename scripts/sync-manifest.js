@@ -49,11 +49,15 @@ const hapPath = path.join(DIST, 'honghub-harmony.hap');
 if (!fs.existsSync(setupPath)) die('dist/desktop-setup.exe 不存在');
 if (!fs.existsSync(hapPath)) die('dist/honghub-harmony.hap 不存在');
 
+/* 1.7.205 修复：候选里必须排除「（开发端）」包。
+   pack-dev-zip.js 出的开发端 zip 名字同样以「鸿汇影免安装 」开头、mtime 还更新，
+   按 mtime 取最新就会把开发端包当成客户免安装包：portableSha256/Size 指向开发端包
+   （客户下载到开发端包 = 内容泄露），且清单与真实客户包不一致，门禁 STALE。 */
 const zipCandidates = fs.readdirSync(DIST)
-  .filter(function (f) { return /^鸿汇影免安装 .*\.zip$/.test(f); })
+  .filter(function (f) { return /^鸿汇影免安装 .*\.zip$/.test(f) && f.indexOf('（开发端）') < 0; })
   .map(function (f) { return { name: f, p: path.join(DIST, f), m: fs.statSync(path.join(DIST, f)).mtimeMs }; })
   .sort(function (a, b) { return b.m - a.m; });
-if (!zipCandidates.length) die('dist 里没有「鸿汇影免安装 *.zip」');
+if (!zipCandidates.length) die('dist 里没有客户版「鸿汇影免安装 *.zip」');
 const zip = zipCandidates[0];
 if (zip.name.indexOf(ver) < 0) die('免安装包版本与 release.json 不一致：' + zip.name + ' vs v' + ver);
 
@@ -97,6 +101,10 @@ function buildManifest(old) {
   m.portableSize = zipSize;
   m.hapSha256 = hapSha;
   m.hapSize = hapSize;
+  /* 1.7.205 修复：以前只继承 old 的 portableUrl，从 1.7.201 起它就死在
+     「…/download/鸿汇影免安装 1.7.204.zip」——包早就换名了，客户点免安装下载必 404。
+     URL 必须跟真实 zip 文件名一起原子更新。 */
+  if (m.baseUrl) m.portableUrl = m.baseUrl + '/download/' + encodeURIComponent(zip.name);
   m.features = rel.features || m.features;
   m.generatedAt = new Date().toISOString();
   return m;

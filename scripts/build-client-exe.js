@@ -184,6 +184,25 @@ const dstEp = path.join(UNPACKED, 'resources', 'app', 'server', 'public-endpoint
 const dstPre = path.join(UNPACKED, 'resources', 'app', 'preload.js');
 fs.copyFileSync(srcEm, dstEm);
 fs.copyFileSync(srcSv, dstSv);
+/* 1.7.205 补：根 package.json 也必须同步进包。
+   踩到的现场：升级到 1.7.205 后开发端弹「发现新版本 v1.7.205（当前 v1.7.205-desktop）」，
+   点安装装完还弹 —— 因为 win-unpacked/resources/app/package.json 还是 1.7.204 的
+   versionCode 1000320，而前端 khCurCode() 读的正是它（preload 经 kh:build-code 取出），
+   1000321 > 1000320 永远成立，于是无限提示。客户装同版本的 Setup 一样中招。
+   version.js --bump 只改项目根那份，dist 里的副本得靠这里带过去。 */
+{
+  const srcPkgPath = path.join(ROOT, 'package.json');
+  const dstPkgPath = path.join(UNPACKED, 'resources', 'app', 'package.json');
+  const srcPkg = JSON.parse(fs.readFileSync(srcPkgPath, 'utf8'));
+  fs.mkdirSync(path.dirname(dstPkgPath), { recursive: true });
+  fs.copyFileSync(srcPkgPath, dstPkgPath);
+  const got = JSON.parse(fs.readFileSync(dstPkgPath, 'utf8'));
+  if (String(got.version) !== String(srcPkg.version) || Number(got.versionCode) !== Number(srcPkg.versionCode)) {
+    throw new Error('package.json 同步失败：包内 ' + got.version + '/' + got.versionCode +
+      ' ≠ 项目根 ' + srcPkg.version + '/' + srcPkg.versionCode);
+  }
+  log('[0/4] 已同步 package.json：v' + got.version + ' / #' + got.versionCode);
+}
 /* 1.7.149：server 目录改为全量同步。以前只拷 server.js，新加的 server 模块（如
    domestic-feed.js）漏进包，运行时报 Cannot find module 后静默降级 —— 功能没了但
    没人看见。全量同步 + 逐条 require 自检，缺一个就中止出包。 */
