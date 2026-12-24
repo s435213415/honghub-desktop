@@ -2129,7 +2129,9 @@ function openSite(url, mode){
 /* 1.7.206 端上直接转（鸿媒体 · 不需要中枢、不需要 ffmpeg）
    纯开鸿客户没有 Windows 就没有 ffmpeg.exe；这里在 ArkWeb / 浏览器里
    用 kh-localtrans.js 把 MKV 就地换成 MP4（不重编码，只换封装）。
-   诚实边界：只换容器，解不了的编码不会被"修好"；TS 未接入，先用换源。 */
+   诚实边界：只换容器，解不了的编码不会被"修好"；支持 MKV / TS / FLV，
+   TS 里若是 HEVC 会如实报错让换源；开鸿端没有写下载目录的原生能力，
+   所以那边只提供在线播放、"保存"在电脑上才有效。 */
 window.khLocalTransBind = function () {
   var inp = document.getElementById('ltFile');
   var btn = document.getElementById('ltGo');
@@ -2176,10 +2178,17 @@ window.khLocalTransBind = function () {
           ' · ' + Math.round((info.durationMs || 0) / 1000) + ' 秒 · 耗时 ' + ms + ' ms · 产物 ' +
           (r.data.length / 1048576).toFixed(1) + ' MB');
         if (out) {
-          out.innerHTML = '<div class="siteform">' +
-            '<a class="mini" download="' + base.replace(/[\\/:*?"<>|]/g, '_') + '-转.mp4" href="' + url + '">保存文件</a>' +
+          var isHap = !!window.KH_HARMONY;
+          var safe = base.replace(/[\\/:*?"<>|]/g, '_');
+          var saveBtn = isHap
+            ? '<a class="mini" href="' + url + '" target="_blank" rel="noopener">新窗口打开</a>'
+            : '<a class="mini" download="' + safe + '-转.mp4" href="' + url + '">保存文件</a>';
+          var saveTip = isHap
+            ? '<div class="platnote">开鸿系统没给我们直接写下载目录的权限，这里点「保存」不会落盘；要留档请拿电脑端转一份，这里直接在线看就行。</div>'
+            : '';
+          out.innerHTML = '<div class="siteform">' + saveBtn +
             '<button class="mini" id="ltOpen">播放</button>' +
-            '</div><video id="ltVideo" controls playsinline preload="metadata" style="width:100%;max-height:420px;margin-top:8px;background:#000;border-radius:8px"></video>';
+            '</div>' + saveTip + '<video id="ltVideo" controls playsinline preload="metadata" style="width:100%;max-height:420px;margin-top:8px;background:#000;border-radius:8px"></video>';
           var vid = document.getElementById('ltVideo');
           if (vid) vid.src = url;
           var ob = document.getElementById('ltOpen');

@@ -604,15 +604,490 @@
     };
   }
 
+  /* ---------------- 通用 MP4 装配：MKV / TS / FLV 共用 ---------------- */
+  function assembleMp4(vt, vPlan, at, aPlan) {
+    var MOVIE_TS = 1000;
+    var movieDur = Math.max(vPlan.duration, aPlan ? aPlan.duration : 0);
+    var i, j;
+
+    function buildMoov(vOffsets, aOffsets) {
+      var traks = [];
+      traks.push(box('trak', concat([
+        tkhd(vt.id, vt.width, vt.height, vPlan.duration, false),
+        box('mdia', concat([
+          mdhd(MOVIE_TS, vPlan.duration),
+          hdlr('vide', 'VideoHandler'),
+          box('minf', concat([vmhd(), dinf(), box('stbl', concat([
+            stsdVideo(vt.sampleEntry, vt.width, vt.height, vt.confType, vt.priv),
+            sttsBox(vPlan.stts),
+            vPlan.ctts.length ? cttsBox(vPlan.ctts) : zeros(0),
+            stscBox(vPlan.stsc), stszBox(vPlan.sizes), stcoBox(vOffsets),
+            vPlan.keyIdx.length ? stssBox(vPlan.keyIdx) : zeros(0)
+          ]))]))
+        ]))
+      ])));
+      if (at && aPlan) {
+        traks.push(box('trak', concat([
+          tkhd(at.id, 0, 0, aPlan.duration, true),
+          box('mdia', concat([
+            mdhd(at.rate || 44100, aPlan.duration),
+            hdlr('soun', 'SoundHandler'),
+            box('minf', concat([smhd(), dinf(), box('stbl', concat([
+              stsdAudio(at.rate, at.channels, at.priv),
+              sttsBox(aPlan.stts), stscBox(aPlan.stsc), stszBox(aPlan.sizes), stcoBox(aOffsets)
+            ]))]))
+          ]))
+        ])));
+      }
+      return box('moov', concat([mvhd(MOVIE_TS, movieDur, at ? 3 : 2)].concat(traks)));
+    }
+
+    var ftyp = box('ftyp', concat([fourcc('isom'), u32(0x200), fourcc('isom'), fourcc('iso2'), fourcc('avc1'), fourcc('mp41')]));
+    var moovProbe = buildMoov(vPlan.offsets.map(function () { return 0; }), aPlan ? aPlan.offsets.map(function () { return 0; }) : []);
+    var mdatPayloadStart = ftyp.length + moovProbe.length + 8;
+    var vOffsets = vPlan.offsets.map(function (o) { return mdatPayloadStart + o; });
+    var aBase = mdatPayloadStart + vPlan.bytes;
+    var aOffsets = aPlan ? aPlan.offsets.map(function (o) { return aBase + o; }) : [];
+    var moov = buildMoov(vOffsets, aOffsets);
+    if (moov.length !== moovProbe.length) throw new Error('moov 长度不稳定（内部错误）');
+
+    var payloadSize = vPlan.bytes + (aPlan ? aPlan.bytes : 0);
+    var mdatHeader = new Uint8Array(8);
+    new DataView(mdatHeader.buffer).setUint32(0, 8 + payloadSize);
+    for (i = 0; i < 4; i++) mdatHeader[4 + i] = 'mdat'.charCodeAt(i);
+
+    var mdatBody = new Uint8Array(payloadSize), off = 0;
+    for (i = 0; i < vPlan.chunks.length; i++) {
+      for (j = 0; j < vPlan.chunks[i].length; j++) { mdatBody.set(vPlan.chunks[i][j].data, off); off += vPlan.chunks[i][j].data.length; }
+    }
+    if (aPlan) {
+      for (i = 0; i < aPlan.chunks.length; i++) {
+        for (j = 0; j < aPlan.chunks[i].length; j++) { mdatBody.set(aPlan.chunks[i][j].data, off); off += aPlan.chunks[i][j].data.length; }
+      }
+    }
+    if (off !== payloadSize) throw new Error('mdat 写入长度不符（内部错误）');
+
+    var data = concat([ftyp, moov, mdatHeader, mdatBody]);
+    return {
+      data: data,
+      info: {
+        container: 'mp4',
+        video: { codec: vt.sampleEntry, width: vt.width, height: vt.height, samples: vPlan.sizes.length },
+        audio: aPlan ? { codec: 'mp4a', rate: at.rate, channels: at.channels, samples: aPlan.sizes.length } : null,
+        durationMs: movieDur,
+        bytes: data.length
+      }
+    };
+  }
+
+  /* ---------------- H.264 参数集解析（TS / FLV 都要用） ---------------- */
+  function BitReader(bytes) { this.b = bytes; this.p = 0; }
+  BitReader.prototype.u = function (n) {
+    var v = 0;
+    for (var i = 0; i < n; i++) {
+      var byte = this.b[this.p >> 3];
+      if (byte === undefined) throw new Error('SPS 读取越界');
+      v = (v << 1) | ((byte >> (7 - (this.p & 7))) & 1);
+      this.p++;
+    }
+    return v;
+  };
+  BitReader.prototype.ue = function () {
+    var z = 0;
+    while (this.u(1) === 0) { z++; if (z > 31) throw new Error('SPS 指数哥伦布异常'); }
+    if (z === 0) return 0;
+    return Math.pow(2, z) - 1 + this.u(z);
+  };
+  BitReader.prototype.se = function () {
+    var v = this.ue();
+    return (v & 1) ? (v + 1) / 2 : -(v / 2);
+  };
+
+  function toRbsp(bytes) {
+    var out = [], zeros = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      var b = bytes[i];
+      if (zeros >= 2 && b === 3) { zeros = 0; continue; }
+      out.push(b);
+      zeros = (b === 0) ? zeros + 1 : 0;
+    }
+    return new Uint8Array(out);
+  }
+
+  function parseSps(nal) {
+    var rbsp = toRbsp(nal.subarray(1));
+    var r = new BitReader(rbsp);
+    var profile = r.u(8), compat = r.u(8), level = r.u(8);
+    r.ue();
+    var chroma = 1;
+    if (profile === 100 || profile === 110 || profile === 122 || profile === 244 || profile === 44 ||
+        profile === 83 || profile === 86 || profile === 118 || profile === 128 || profile === 138 ||
+        profile === 139 || profile === 134 || profile === 135) {
+      chroma = r.ue();
+      if (chroma === 3) r.u(1);
+      r.ue(); r.ue(); r.u(1);
+      if (r.u(1)) {
+        var n = chroma !== 3 ? 8 : 12;
+        for (var i = 0; i < n; i++) {
+          if (r.u(1)) {
+            var size = i < 6 ? 16 : 64, last = 8, next = 8;
+            for (var j = 0; j < size; j++) {
+              if (next !== 0) next = (last + r.se() + 256) % 256;
+              if (next !== 0) last = next;
+            }
+          }
+        }
+      }
+    }
+    r.ue();
+    var pocType = r.ue();
+    if (pocType === 0) r.ue();
+    else if (pocType === 1) {
+      r.u(1); r.se(); r.se();
+      var n2 = r.ue();
+      for (var k = 0; k < n2; k++) r.se();
+    }
+    r.ue();
+    r.u(1);
+    var wMbs = r.ue() + 1;
+    var hMap = r.ue() + 1;
+    var frameMbsOnly = r.u(1);
+    if (!frameMbsOnly) r.u(1);
+    r.u(1);
+    var cropL = 0, cropR = 0, cropT = 0, cropB = 0;
+    if (r.u(1)) { cropL = r.ue(); cropR = r.ue(); cropT = r.ue(); cropB = r.ue(); }
+    var subW = (chroma === 3) ? 1 : 2;
+    var subH = (chroma === 1) ? 2 : 1;
+    var cropUnitY = subH * (2 - frameMbsOnly);
+    var width = wMbs * 16 - subW * (cropL + cropR);
+    var height = (2 - frameMbsOnly) * hMap * 16 - cropUnitY * (cropT + cropB);
+    return { width: width, height: height, profile: profile, compat: compat, level: level };
+  }
+
+  function buildAvcC(sps, pps) {
+    var out = new Uint8Array(11 + sps.length + pps.length);
+    var o = 0;
+    out[o++] = 1;
+    out[o++] = sps[1]; out[o++] = sps[2]; out[o++] = sps[3];
+    out[o++] = 0xFF;      /* lengthSizeMinusOne = 3 */
+    out[o++] = 0xE1;      /* numOfSPS = 1 */
+    out[o++] = (sps.length >> 8) & 0xFF; out[o++] = sps.length & 0xFF;
+    out.set(sps, o); o += sps.length;
+    out[o++] = 1;
+    out[o++] = (pps.length >> 8) & 0xFF; out[o++] = pps.length & 0xFF;
+    out.set(pps, o);
+    return out;
+  }
+
+  function splitAnnexB(data) {
+    var idx = [], i;
+    for (i = 0; i + 3 < data.length; i++) {
+      if (data[i] === 0 && data[i + 1] === 0) {
+        if (data[i + 2] === 1) { idx.push({ s: i + 3, sc: 3 }); i += 2; }
+        else if (data[i + 2] === 0 && data[i + 3] === 1) { idx.push({ s: i + 4, sc: 4 }); i += 3; }
+      }
+    }
+    var nals = [];
+    for (i = 0; i < idx.length; i++) {
+      var s = idx[i].s;
+      var e = (i + 1 < idx.length) ? (idx[i + 1].s - idx[i + 1].sc) : data.length;
+      if (e > s) nals.push(data.subarray(s, e));
+    }
+    return nals;
+  }
+
+  /* 把多条轨道的时间戳统一归零：TS 的 PTS 常从几秒起跳，不归零会让 mvhd 时长算错、音画对不齐 */
+  function zeroBaseAll(lists) {
+    var min = Infinity, i, j;
+    for (i = 0; i < lists.length; i++) {
+      var L = lists[i];
+      if (!L) continue;
+      for (j = 0; j < L.length; j++) {
+        var v = (L[j].dtsMs === undefined) ? L[j].tsMs : L[j].dtsMs;
+        if (v < min) min = v;
+      }
+    }
+    if (!isFinite(min) || min <= 0) return 0;
+    for (i = 0; i < lists.length; i++) {
+      var M = lists[i];
+      if (!M) continue;
+      for (j = 0; j < M.length; j++) {
+        M[j].tsMs -= min;
+        if (M[j].dtsMs !== undefined) M[j].dtsMs -= min;
+      }
+    }
+    return min;
+  }
+
+  /* 补齐每帧时长：按 DTS（没有就用 PTS）差，末帧用默认值 */
+  function fillDur(samples, defMs) {
+    var arr = samples.slice().sort(function (a, b) {
+      return (a.dtsMs === undefined ? a.tsMs : a.dtsMs) - (b.dtsMs === undefined ? b.tsMs : b.dtsMs);
+    });
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].durMs > 0) continue;
+      var nxt = arr[i + 1];
+      var cur = (arr[i].dtsMs === undefined) ? arr[i].tsMs : arr[i].dtsMs;
+      var nx = nxt ? ((nxt.dtsMs === undefined) ? nxt.tsMs : nxt.dtsMs) : 0;
+      var d = nxt ? (nx - cur) : 0;
+      arr[i].durMs = (d > 0 && d < 2000) ? d : defMs;
+    }
+  }
+
+  /* ---------------- FLV 解析（H.264 + AAC） ---------------- */
+  function remuxFlv(buf) {
+    var b = buf;
+    if (b.length < 13) throw new Error('FLV 文件太短');
+    var headerSize = (b[5] * 16777216) + (b[6] << 16) + (b[7] << 8) + b[8];
+    var p = (headerSize >= 9 ? headerSize : 9) + 4;
+    var avcC = null, asc = null, ascInfo = null;
+    var vs = [], as = [];
+
+    while (p + 11 <= b.length) {
+      var tagType = b[p];
+      var dataSize = (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3];
+      var dts = ((b[p + 4] << 16) | (b[p + 5] << 8) | b[p + 6]) + b[p + 7] * 16777216;
+      var body = p + 11, bend = body + dataSize;
+      if (bend > b.length || dataSize < 0) break;
+      if (tagType === 9 && dataSize > 5) {
+        var ftype = (b[body] >> 4) & 0x0F, cid = b[body] & 0x0F;
+        if (cid === 7) {
+          var pkt = b[body + 1];
+          var cts = readInt(b, body + 2, 3);
+          var pl = b.subarray(body + 5, bend);
+          if (pkt === 0) avcC = pl;
+          else if (pkt === 1) vs.push({ data: pl, tsMs: dts + cts, dtsMs: dts, key: ftype === 1, durMs: 0 });
+        }
+      } else if (tagType === 8 && dataSize > 2) {
+        var fmt = (b[body] >> 4) & 0x0F;
+        if (fmt === 10) {
+          var atype = b[body + 1];
+          var ap = b.subarray(body + 2, bend);
+          if (atype === 0) asc = ap;
+          else as.push({ data: ap, tsMs: dts, dtsMs: dts, key: true, durMs: 0 });
+        }
+      }
+      p = bend + 4;
+    }
+    if (!avcC) throw new Error('FLV 里没有 AVC 配置，只有 H.264 的 FLV 能换封装');
+    if (!vs.length) throw new Error('FLV 里没读到视频帧');
+
+    /* avcC 里取第一个 SPS 解宽高 */
+    var sps = null, spsLen = 0;
+    var q = 5;
+    var numSps = avcC[q] & 0x1F;
+    q += 1;
+    if (numSps > 0) {
+      spsLen = (avcC[q] << 8) | avcC[q + 1];
+      q += 2;
+      sps = avcC.subarray(q, q + spsLen);
+    }
+    var dim = { width: 1280, height: 720 };
+    if (sps && sps.length > 4) { try { dim = parseSps(sps); } catch (e) { log('SPS 解析失败：' + e.message); } }
+
+    if (asc && asc.length >= 2) {
+      var fi = ((asc[0] & 0x07) << 1) | (asc[1] >> 7);
+      var ch = (asc[1] >> 3) & 0x0F;
+      ascInfo = { asc: asc, rate: AAC_RATES[fi] || 44100, ch: ch || 2 };
+    }
+
+    fillDur(vs, Math.round(1000 / 30));
+    if (as.length) fillDur(as, 23);
+
+    var vt = { id: 1, sampleEntry: 'avc1', confType: 'avcC', priv: avcC, width: dim.width, height: dim.height, samples: vs };
+    var at = ascInfo ? { id: 2, rate: ascInfo.rate, channels: ascInfo.ch, priv: ascInfo.asc, samples: as } : null;
+    var vPlan = planTrack(vt, 'video');
+    var aPlan = (at && at.samples.length) ? planTrack(at, 'audio') : null;
+    return assembleMp4(vt, vPlan, at, aPlan);
+  }
+
+  /* ---------------- TS（MPEG-TS）解析 ---------------- */
+  var AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+  function tsPayloadOffset(b, i) {
+    var afc = (b[i + 3] >> 4) & 0x03;
+    if (afc === 1) return i + 4;
+    if (afc === 3) return i + 5 + b[i + 4];
+    return -1;
+  }
+
+  function parseTsPat(b, i) {
+    var o = tsPayloadOffset(b, i);
+    if (o < 0 || o >= b.length) return -1;
+    var sec = o + 1 + b[o];            /* PSI 段前面有 pointer_field */
+    if (sec + 12 >= b.length || b[sec] !== 0x00) return -1;
+    var sl = ((b[sec + 1] & 0x0F) << 8) | b[sec + 2];
+    var end = sec + 3 + sl - 4;
+    for (var p = sec + 8; p + 4 <= end && p + 4 <= b.length; p += 4) {
+      var prog = (b[p] << 8) | b[p + 1];
+      var pid = ((b[p + 2] & 0x1F) << 8) | b[p + 3];
+      if (prog !== 0) return pid;
+    }
+    return -1;
+  }
+
+  function parseTsPmt(b, i) {
+    var out = { vPid: -1, aPid: -1, vType: 0 };
+    var o = tsPayloadOffset(b, i);
+    if (o < 0 || o >= b.length) return out;
+    var sec = o + 1 + b[o];
+    if (sec + 12 >= b.length || b[sec] !== 0x02) return out;
+    var sl = ((b[sec + 1] & 0x0F) << 8) | b[sec + 2];
+    var end = sec + 3 + sl - 4;
+    var pil = ((b[sec + 10] & 0x0F) << 8) | b[sec + 11];
+    var p = sec + 12 + pil;
+    while (p + 5 <= end && p + 5 <= b.length) {
+      var st = b[p];
+      var epid = ((b[p + 1] & 0x1F) << 8) | b[p + 2];
+      var esil = ((b[p + 3] & 0x0F) << 8) | b[p + 4];
+      if ((st === 0x1B || st === 0x24) && out.vPid < 0) { out.vPid = epid; out.vType = st; }
+      else if ((st === 0x0F || st === 0x03 || st === 0x04) && out.aPid < 0) { out.aPid = epid; }
+      p += 5 + esil;
+    }
+    return out;
+  }
+
+  function readTs33(b, p) {
+    return ((b[p] >> 1) & 0x07) * 1073741824 + (b[p + 1] << 22) +
+      (((b[p + 2] >> 1) & 0x7F) << 15) + (b[p + 3] << 7) + ((b[p + 4] >> 1) & 0x7F);
+  }
+
+  function adtsAsc(hdr) {
+    var profile = ((hdr[2] >> 6) & 0x03) + 1;
+    var fi = (hdr[2] >> 2) & 0x0F;
+    var ch = ((hdr[2] & 0x01) << 2) | ((hdr[3] >> 6) & 0x03);
+    return {
+      asc: new Uint8Array([(profile << 3) | (fi >> 1), ((fi & 1) << 7) | (ch << 3)]),
+      rate: AAC_RATES[fi] || 44100,
+      ch: ch || 2
+    };
+  }
+
+  function remuxTs(buf) {
+    var b = buf, i;
+    if (b.length < 188 * 3) throw new Error('TS 文件太短');
+    var start = 0;
+    for (var s0 = 0; s0 < Math.min(376, b.length - 376); s0++) {
+      if (b[s0] === 0x47 && b[s0 + 188] === 0x47 && b[s0 + 376] === 0x47) { start = s0; break; }
+    }
+
+    var pmtPid = -1, vPid = -1, aPid = -1, vType = 0;
+    for (i = start; i + 188 <= b.length; i += 188) {
+      var pid0 = ((b[i + 1] & 0x1F) << 8) | b[i + 2];
+      if (pid0 === 0 && (b[i + 1] & 0x40)) {
+        var cand = parseTsPat(b, i);
+        if (cand >= 0) pmtPid = cand;
+      } else if (pmtPid >= 0 && pid0 === pmtPid && (b[i + 1] & 0x40)) {
+        var pm = parseTsPmt(b, i);
+        if (pm.vPid >= 0) { vPid = pm.vPid; aPid = pm.aPid; vType = pm.vType; break; }
+      }
+    }
+    if (vPid < 0) throw new Error('TS 里没找到视频流（可能只有音频，或流被加密）');
+    if (vType === 0x24) throw new Error('TS 里是 HEVC，暂不支持换封装；请换源或用电脑端转');
+
+    var vs = [], as = [], sps = null, pps = null, ascInfo = null;
+    var cur = { v: null, a: null };
+
+    function flush(kind) {
+      var c = cur[kind];
+      if (!c || !c.parts.length) { cur[kind] = null; return; }
+      var data = concat(c.parts);
+      var tsMs = Math.round((c.pts || 0) / 90);
+      if (kind === 'v') {
+        var nals = splitAnnexB(data), kept = [], key = false, k;
+        for (k = 0; k < nals.length; k++) {
+          var t = nals[k][0] & 0x1F;
+          if (t === 7) { sps = nals[k]; continue; }
+          if (t === 8) { pps = nals[k]; continue; }
+          if (t === 9 || t === 12) continue;
+          if (t === 5) key = true;
+          kept.push(nals[k]);
+        }
+        if (kept.length) {
+          var total = 0, m;
+          for (m = 0; m < kept.length; m++) total += 4 + kept[m].length;
+          var outBuf = new Uint8Array(total), o = 0;
+          for (m = 0; m < kept.length; m++) {
+            var L = kept[m].length;
+            outBuf[o++] = (L >>> 24) & 0xFF; outBuf[o++] = (L >>> 16) & 0xFF;
+            outBuf[o++] = (L >>> 8) & 0xFF; outBuf[o++] = L & 0xFF;
+            outBuf.set(kept[m], o); o += L;
+          }
+          vs.push({ data: outBuf, tsMs: tsMs, dtsMs: tsMs, key: key, durMs: 0 });
+        }
+      } else {
+        var p = 0;
+        while (p + 7 <= data.length) {
+          if (data[p] !== 0xFF || (data[p + 1] & 0xF0) !== 0xF0) { p++; continue; }
+          var protAbsent = data[p + 1] & 0x01;
+          var hl = protAbsent ? 7 : 9;
+          var fl = ((data[p + 3] & 0x03) << 11) | (data[p + 4] << 3) | ((data[p + 5] >> 5) & 0x07);
+          if (fl < hl || p + fl > data.length) break;
+          if (!ascInfo) ascInfo = adtsAsc(data.subarray(p, p + hl));
+          var at2 = tsMs;
+          as.push({ data: data.subarray(p + hl, p + fl), tsMs: at2, dtsMs: at2, key: true, durMs: 0 });
+          tsMs += Math.round(1024 * 1000 / ((ascInfo && ascInfo.rate) || 44100));
+          p += fl;
+        }
+      }
+      cur[kind] = null;
+    }
+
+    for (i = start; i + 188 <= b.length; i += 188) {
+      var pid = ((b[i + 1] & 0x1F) << 8) | b[i + 2];
+      if (pid !== vPid && pid !== aPid) continue;
+      var isV = (pid === vPid);
+      var o2 = tsPayloadOffset(b, i);
+      if (o2 < 0 || o2 >= i + 188) continue;
+      var end2 = i + 188;
+      if (end2 > b.length) break;
+      var slot = isV ? 'v' : 'a';
+      if (b[i + 1] & 0x40) {
+        flush(slot);
+        if (b[o2] === 0 && b[o2 + 1] === 0 && b[o2 + 2] === 1) {
+          var hdrLen = b[o2 + 8];
+          var pd = (b[o2 + 7] >> 6) & 0x03;
+          var pts = (pd === 2 || pd === 3) ? readTs33(b, o2 + 9) : 0;
+          var ps = o2 + 9 + hdrLen;
+          if (ps <= end2) cur[slot] = { parts: [b.subarray(ps, end2)], pts: pts };
+        }
+      } else if (cur[slot]) {
+        cur[slot].parts.push(b.subarray(o2, end2));
+      }
+    }
+    flush('v'); flush('a');
+
+    if (!vs.length) throw new Error('TS 里没读到视频帧');
+    if (!sps || !pps) throw new Error('TS 里没读到 SPS/PPS，构造不了 MP4 头');
+
+    var dim = { width: 1280, height: 720 };
+    try { dim = parseSps(sps); } catch (e) { log('TS SPS 解析失败：' + e.message); }
+    var avcC = buildAvcC(sps, pps);
+
+    zeroBaseAll([vs, as]);
+    fillDur(vs, 40);
+    if (as.length) fillDur(as, 23);
+
+    var vt = { id: 1, sampleEntry: 'avc1', confType: 'avcC', priv: avcC, width: dim.width || 1280, height: dim.height || 720, samples: vs };
+    var at = (as.length && ascInfo) ? { id: 2, rate: ascInfo.rate, channels: ascInfo.ch, priv: ascInfo.asc, samples: as } : null;
+    var vPlan = planTrack(vt, 'video');
+    var aPlan = at ? planTrack(at, 'audio') : null;
+    return assembleMp4(vt, vPlan, at, aPlan);
+  }
+
   function remux(buf) {
     var s = sniff(buf);
     if (s.container === 'mkv') return remuxMkv(buf);
+    if (s.container === 'ts') return remuxTs(buf);
+    if (s.container === 'flv') return remuxFlv(buf);
     if (s.container === 'mp4') return { data: buf, info: { container: 'mp4', passthrough: true, bytes: buf.length } };
-    if (s.container === 'ts') throw new Error('TS 重封装还没接入（先用换源）');
     throw new Error('不认识的容器：' + s.container);
   }
 
-  var API = { caps: caps, sniff: sniff, remux: remux, remuxMkv: remuxMkv, parseMkv: parseMkv, log: function () { return LOG.slice(); } };
+  var API = {
+    caps: caps, sniff: sniff, remux: remux, remuxMkv: remuxMkv, remuxTs: remuxTs, remuxFlv: remuxFlv,
+    parseMkv: parseMkv, parseSps: parseSps, log: function () { return LOG.slice(); }
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   root.KHLocalTrans = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
