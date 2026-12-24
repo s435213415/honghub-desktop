@@ -181,5 +181,95 @@ document.getElementById('btnPrefer').onclick = function(){
 
 load(); loadSources();
 </script>
+<h2 id="sites">平台条目（改分类 / 改名 / 删除） <span class="sub" id="stSum">加载中…</span>
+  <span class="sub">· 源健康度：<span id="stHealth">读取中…</span></span></h2>
+<p class="sub" id="stHint">改分类 / 改名字 / 删条目都在这里做；删错可从 server/data/manifest.before-site-*.json 还原。</p>
+<div class="bar" style="margin-bottom:12px">
+  <select id="stCat" style="background:#101828;color:#E8F1FF;border:1px solid #2A4A72;border-radius:8px;padding:6px 10px"><option value="">全部分类</option></select>
+  <select id="stProv" style="background:#101828;color:#E8F1FF;border:1px solid #2A4A72;border-radius:8px;padding:6px 10px"><option value="">全部省份</option></select>
+  <input id="stQ" placeholder="搜索名称或网址" style="min-width:240px;background:#101828;color:#E8F1FF;border:1px solid #2A4A72;border-radius:8px;padding:6px 10px;font-size:13px">
+  <button id="stReload">刷新</button>
+  <button id="stSyncBase">把当前清单写回页面基线</button>
+</div>
+<table><thead><tr><th style="width:52px">#</th><th style="width:170px">名称</th><th>网址</th><th style="width:110px">分类</th><th style="width:70px">省份</th><th style="width:150px">操作</th></tr></thead>
+<tbody id="stRows"></tbody></table>
+
+<script>
+/* 1.7.211：原 /admin/sites 整页并入这里（15 个面板），脚本 IIFE 隔离 + id 加 st 前缀，不碰体检页自己的函数；
+   原来两处 prompt() 在 Electron 里是 "prompt() is not supported."，这里统一走 khAsk 自绘浮层。 */
+(function(){
+  var SITES = [], FILTER = {cat:'', prov:'', q:''};
+  function $(id){ return document.getElementById(id); }
+  function stEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(ch){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]; }); }
+  function ask(msg, def){ if(typeof window.khAsk === 'function'){ return window.khAsk(msg, def || ''); } return Promise.resolve(window.prompt(msg, def)); }
+  function stLoad(){
+    fetch('/api/sites', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+      SITES = d.sites || [];
+      $('stSum').textContent = '共 ' + SITES.length + ' 个平台 · 清单 v' + (d.manifestVersion || '-');
+      var cats = {}, provs = {};
+      SITES.forEach(function(s){ cats[s.cat || '综合视频'] = 1; if(s.prov){ provs[s.prov] = 1; } });
+      $('stCat').innerHTML = '<option value="">全部分类</option>' + Object.keys(cats).map(function(x){ return '<option>' + stEsc(x) + '</option>'; }).join('');
+      $('stProv').innerHTML = '<option value="">全部省份</option>' + Object.keys(provs).map(function(x){ return '<option>' + stEsc(x) + '</option>'; }).join('');
+      $('stCat').value = FILTER.cat; $('stProv').value = FILTER.prov;
+      stRender();
+    }).catch(function(e){ $('stSum').textContent = '读取失败：' + e.message; });
+  }
+  function stRender(){
+    var list = SITES.filter(function(s){
+      if(FILTER.cat && (s.cat || '综合视频') !== FILTER.cat){ return false; }
+      if(FILTER.prov && s.prov !== FILTER.prov){ return false; }
+      if(FILTER.q){
+        var k = FILTER.q.toLowerCase();
+        if((s.name || '').toLowerCase().indexOf(k) < 0 && (s.url || '').toLowerCase().indexOf(k) < 0){ return false; }
+      }
+      return true;
+    });
+    $('stRows').innerHTML = list.map(function(s, i){
+      return '<tr data-url="' + stEsc(s.url) + '"><td class="mut">' + (i + 1) + '</td><td>' + stEsc(s.name) + '</td>'
+        + '<td class="mut" style="word-break:break-all">' + stEsc(s.url) + '</td>'
+        + '<td class="mut">' + stEsc(s.cat || '综合视频') + '</td><td class="mut">' + stEsc(s.prov || s.tag || '') + '</td>'
+        + '<td><button data-sact="cat">改分类</button> <button data-sact="name">改名</button> <button class="danger" data-sact="del">删除</button></td></tr>';
+    }).join('') || '<tr><td colspan="6" class="mut">没有匹配的条目</td></tr>';
+  }
+  function stPost(u, body){
+    return fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+      .then(function(r){ return r.json(); }).then(function(d){ if(!d.ok){ alert('操作失败：' + (d.error || '未知错误')); } return d; });
+  }
+  document.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('button[data-sact]') : null;
+    if(!b){ return; }
+    var tr = b.closest('tr'), url = tr && tr.getAttribute('data-url'), act = b.getAttribute('data-sact');
+    var s = SITES.filter(function(x){ return x.url === url; })[0];
+    if(!s){ return; }
+    if(act === 'del'){
+      if(!confirm('确认删除「' + s.name + '」？')){ return; }
+      stPost('/api/sites/remove', {url:url}).then(stLoad);
+    } else if(act === 'cat'){
+      ask('新分类（例如 各地广电 / 综合视频 / 直播平台）', s.cat || '综合视频').then(function(v){
+        if(v === null || !String(v).trim()){ return; }
+        stPost('/api/sites/update', {url:url, patch:{cat:String(v).trim()}}).then(stLoad);
+      });
+    } else if(act === 'name'){
+      ask('新名称', s.name).then(function(v){
+        if(v === null || !String(v).trim()){ return; }
+        stPost('/api/sites/update', {url:url, patch:{name:String(v).trim()}}).then(stLoad);
+      });
+    }
+  });
+  $('stCat').addEventListener('change', function(){ FILTER.cat = $('stCat').value; stRender(); });
+  $('stProv').addEventListener('change', function(){ FILTER.prov = $('stProv').value; stRender(); });
+  $('stQ').addEventListener('input', function(){ FILTER.q = $('stQ').value.trim(); stRender(); });
+  $('stReload').addEventListener('click', stLoad);
+  $('stSyncBase').addEventListener('click', function(){
+    $('stHint').textContent = '写回页面基线请在本机执行：node scripts/sync-sites.js（写 app/index.html 的 BUILTIN_SITES，HAP 出包时会自动内嵌）';
+  });
+  fetch('/api/sources/health', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    $('stHealth').innerHTML = d.ready
+      ? ('<span class="ok">' + d.totals.ok + ' 可用 / ' + d.totals.tested + ' 已测</span> <span class="mut">· ' + (d.at || '').slice(0,16).replace('T',' ') + '</span>')
+      : ('<span class="warn">尚未运行体检</span> <span class="mut">（本机执行 npm run sources:verify）</span>');
+  }).catch(function(){ $('stHealth').textContent = '健康度读取失败'; });
+  stLoad();
+})();
+</script>
 </body>
 </html>

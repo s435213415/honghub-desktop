@@ -45,8 +45,20 @@
   <div class="card"><div class="k">dist 体积</div><div class="v" id="cSize">-</div><div class="d" id="dSize">加载中…</div></div>
 </div>
 
-<h2>播放回传（近 7 天）</h2>
-<table><thead><tr><th style="width:26%">条目</th><th style="width:14%">种类</th><th style="width:14%">播放次数</th><th>失败</th></tr></thead>
+<h2 id="heat">收视热度（谁真的在看 · 近 7 天） <span class="mut" id="heatAt"></span>
+  <button onclick="loadHeat()" style="float:right">刷新</button></h2>
+<div class="cards">
+  <div class="card"><div class="k">埋点事件</div><div class="v" id="hEvents">-</div></div>
+  <div class="card"><div class="k">被点开次数</div><div class="v" id="hOpens">-</div></div>
+  <div class="card"><div class="k">成功起播</div><div class="v" id="hStarts">-</div></div>
+  <div class="card"><div class="k">失败次数</div><div class="v bad" id="hFails">-</div></div>
+  <div class="card"><div class="k">有数据的条目</div><div class="v" id="hTouched">-</div></div>
+  <div class="card"><div class="k">从未被点开</div><div class="v mut" id="hCold">-</div></div>
+</div>
+<table><thead><tr><th>#</th><th>名称</th><th>分组</th><th>点开</th><th>起播</th><th>失败</th><th>失败率</th><th>平均延迟</th><th>主要错误</th></tr></thead>
+<tbody id="heatRows"><tr><td colspan="9" class="empty">加载中…</td></tr></tbody></table>
+
+<h2>播放回传（近 7 天）</h2><table><thead><tr><th style="width:26%">条目</th><th style="width:14%">种类</th><th style="width:14%">播放次数</th><th>失败</th></tr></thead>
 <tbody id="tbPlay"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody></table>
 
 <h2>14 天趋势（设备 / 升级 / 成功率）</h2>
@@ -55,8 +67,8 @@
 
 <h2>失效源 TOP（该先修哪条线）</h2>
 <div id="failTotals" class="sub" style="margin:0 0 8px"></div>
-<table><thead><tr><th style="width:16%">频道</th><th style="width:12%">分组</th><th style="width:10%">错误</th><th style="width:8%">耗时</th><th style="width:16%">检测时间</th><th>地址</th></tr></thead>
-<tbody id="tbFail"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody></table>
+<table><thead><tr><th style="width:16%">频道</th><th style="width:12%">分组</th><th style="width:10%">错误</th><th style="width:8%">耗时</th><th style="width:13%">检测时间</th><th>地址</th><th style="width:18%">可用备用线路</th></tr></thead>
+<tbody id="tbFail"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody></table>
 
 <h2>选源评分 TOP</h2>
 <table><thead><tr><th style="width:22%">条目</th><th style="width:12%">评分</th><th style="width:12%">成功率</th><th style="width:12%">时延</th><th>备注</th></tr></thead>
@@ -130,9 +142,12 @@ function loadFail(){
     var byErr = d.byError ? Object.keys(d.byError).map(function(k){ return k + ' ×' + d.byError[k]; }).join('，') : '';
     document.getElementById('failTotals').textContent = '统计时间 ' + ts(d.at) + (byErr ? ' · 错误分布：' + byErr : '');
     document.getElementById('tbFail').innerHTML = (d.rows || []).map(function(x){
+      var alt = (x.alt && x.alt.length)
+        ? x.alt.map(function(a){ return '<span class="ok">' + esc(a.label || '线路') + '</span> <span class="mut" style="word-break:break-all">' + esc(String(a.url || '').slice(0, 60)) + '</span>'; }).join('<br>')
+        : '<span class="bad">无可用备用线路</span>';
       return '<tr><td>' + esc(x.itemName || x.itemId) + '</td><td>' + esc(x.group) + '</td><td class="bad">' + esc(x.error || x.code) +
-        '</td><td>' + (x.ms || 0) + ' ms</td><td class="mut">' + ts(x.checkedAt) + '</td><td class="mut" style="word-break:break-all">' + esc((x.url || '').slice(0, 90)) + '</td></tr>';
-    }).join('') || '<tr><td colspan="6" class="empty">当前没有失效源</td></tr>';
+        '</td><td>' + (x.ms || 0) + ' ms</td><td class="mut">' + ts(x.checkedAt) + '</td><td class="mut" style="word-break:break-all">' + esc((x.url || '').slice(0, 90)) + '</td><td>' + alt + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty">当前没有失效源</td></tr>';
   });
 }
 
@@ -212,7 +227,29 @@ function cleanupRun(){
     }).catch(function(e){ document.getElementById('cleanMeta').textContent = '清理失败：' + e.message; });
 }
 
-function loadAll(){ document.getElementById('hint').textContent = ''; loadPlay(); loadTrend(); loadFail(); loadRank(); loadSbom(); loadSize(); }
+function loadHeat(){
+  fetch('/api/stats/heat?days=7',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    if(!d || !d.ok){ throw new Error((d && d.error) || '无数据'); }
+    document.getElementById('heatAt').textContent = '（' + new Date(d.at).toLocaleString('zh-CN',{hour12:false}) + '）';
+    var keys = ['events','opens','starts','fails','touched','untouched'];
+    ['hEvents','hOpens','hStarts','hFails','hTouched','hCold'].forEach(function(id,i){
+      var v = d.totals[keys[i]];
+      document.getElementById(id).textContent = (v == null) ? '-' : v;
+    });
+    var rows = (d.rows || []).map(function(r, i){
+      return '<tr><td class="mut">' + (i+1) + '</td><td>' + esc(r.name || r.id) + '</td><td class="mut">' + esc(r.group || '-') + '</td>'
+        + '<td>' + (r.opens == null ? '-' : r.opens) + '</td><td>' + (r.starts == null ? '-' : r.starts) + '</td>'
+        + '<td class="' + (r.fails ? 'bad' : '') + '">' + (r.fails == null ? '-' : r.fails) + '</td>'
+        + '<td>' + (r.failRate || 0) + '%</td><td>' + (r.avgLatency || 0) + ' ms</td>'
+        + '<td class="mut">' + esc(r.topError || '-') + '</td></tr>';
+    }).join('');
+    document.getElementById('heatRows').innerHTML = rows
+      || '<tr><td colspan="9" class="empty">近 7 天还没有播放埋点。客户机开始使用后这里才有数据。</td></tr>';
+  }).catch(function(e){
+    document.getElementById('heatRows').innerHTML = '<tr><td colspan="9" class="empty">读取失败：' + esc(e.message) + '（需以开发端模式启动）</td></tr>';
+  });
+}
+function loadAll(){ document.getElementById('hint').textContent = ''; loadHeat(); loadPlay(); loadTrend(); loadFail(); loadRank(); loadSbom(); loadSize(); }
 loadAll();
 setInterval(loadAll, 60000);
 </script>

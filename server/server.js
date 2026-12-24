@@ -766,13 +766,11 @@ const ADMIN_PANELS = [
   ['/admin/extras', '🧩 开关台'],
   ['/admin/config-center', '🎛 远端配置'],
   ['/admin/features', '🧩 功能追踪'],
-  ['/admin/sites', '🌐 平台条目'],
   ['/admin/catalog', '🎬 条目体检'],
   ['/admin/devices', '📱 设备能力表'],
   ['/admin/ops', '🧹 运维台账与告警'],
   ['/admin/hotpatch', '🔥 热补丁'],
   ['/admin/ai-code', '🤖 AI 改源码'],
-  ['/admin/insights', '📊 维护决策'],
   ['/admin/selfupdate', '🔄 自更新'],
   ['/admin/home', '🏠 首页配置']
 ];
@@ -5039,14 +5037,10 @@ function handleRequest(req, res) {
   /* 第三方站点接入：自定义网址 / 批量导入 / 移除（只做入口与可达性，不抓流） */
   // 平台清单管理页：按省筛选、改分类、改名、删除，一屏看全（开发端才有）
   if (u.pathname === '/admin/sites' && req.method === 'GET') {
+    /* 1.7.211：已并入 /admin/catalog 的「平台条目」区块（面板 17→15）；老书签直接跳过去，不报 404。 */
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
-    let html = '';
-    try { html = fs.readFileSync(path.join(__dirname, 'sites-admin.html'), 'utf8'); }
-    catch (e) { send(res, 500, { ok: false, error: 'sites-admin.html 缺失' }); return; }
-    html = withAdminBack(html);
-    cors(res);
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) });
-    res.end(html);
+    res.writeHead(302, { Location: '/admin/catalog#sites', 'Cache-Control': 'no-store' });
+    res.end();
     return;
   }
 
@@ -5591,14 +5585,10 @@ function handleRequest(req, res) {
     return;
   }
   if (u.pathname === '/admin/insights' && req.method === 'GET') {
+    /* 1.7.211：收视热度并入 /admin/metrics；失效源 TOP 那页本就和 metrics 重复（面板 17→15）。 */
     if (!DEV_MODE) { send(res, 404, { ok: false, error: 'not found' }); return; }
-    let html = '';
-    try { html = fs.readFileSync(path.join(__dirname, 'insights-admin.html'), 'utf8'); }
-    catch (e) { send(res, 500, { ok: false, error: 'insights-admin.html 缺失' }); return; }
-    html = withAdminBack(html);
-    cors(res);
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) });
-    res.end(html);
+    res.writeHead(302, { Location: '/admin/metrics#heat', 'Cache-Control': 'no-store' });
+    res.end();
     return;
   }
   /* ------------- 剩余六项能力：开关 / 遥测 / 儿童时段 / 接力 / 选源 / 聚合搜索 ------------- */
