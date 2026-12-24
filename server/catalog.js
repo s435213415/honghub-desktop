@@ -599,12 +599,12 @@ async function fixChannelSource(item) {
   writeJson(MANIFEST_FILE, m);
   return { ok: true, action: 'switch-source', detail: '已把可用源提到首位（' + (pick.label || '可用源') + '），清单版本升到 ' + src.v, from: list.length + 1 + '源' };
 }
-async function verifyChannel(item) {
+async function verifyChannel(item, ms) {
   const m = readManifest();
   const chs = (m.sources && m.sources.channels) || [];
   const hit = chs.find(function (c) { return ('ch:' + (c.id || c.name)) === item.id; });
   if (!hit || !(hit.sources || [])[0]) return false;
-  const r = await probe(hit.sources[0].url, 4000);
+  const r = await probe(hit.sources[0].url, ms || 4000);
   return statusOf(r) === 'ok';
 }
 
@@ -648,6 +648,31 @@ async function runCycle(opts) {
   });
   const play = aggregatePlay(1);
   const d = loadIssues();
+
+  /* 1.7.210：单轮探测失败不再直接开单。中枢刚重启 / 宽带抖动的窗口里，一轮探活会把整排
+     卫视频道同时判 dead，看板上就像「全网关单」，14 分钟后复检又全绿（2026-12-24 19:26 → 19:40 实例）。
+     现在先对失败频道做一次独立复测（并发 6、2.5s、隔开抓源压力），复测通过就按 ok 处理且不开单；
+     复测也失败才建单，真死频道只是晚几十秒被发现。 */
+  const deadNow = items.filter(function (it) { return it.status === 'dead' || it.status === 'blocked'; });
+  if (doProbe && deadNow.length) {
+    try {
+      const rs = await mapLimit(deadNow, 6, async function (it) {
+        try { return await verifyChannel(it, 2500); } catch (e) { return false; }
+      });
+      let healed = 0;
+      deadNow.forEach(function (it, i) {
+        if (!rs[i]) return;
+        it.status = 'ok';
+        it.statusNote = '复测通过（上一轮瞬时失败）';
+        totals.dead = Math.max(0, totals.dead - 1);
+        totals.ok += 1;
+        healed += 1;
+      });
+      if (healed) auditOk('probe-recheck healed ' + healed + '/' + deadNow.length);
+    } catch (e) {
+      auditOk('recheck-error ' + clip(e && e.message, 60));
+    }
+  }
 
   // 1) 自动建单：探测失败或近 24h 失败率 ≥ 30% 且样本 ≥ 5
   items.forEach(function (it) {
