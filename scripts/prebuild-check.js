@@ -22,21 +22,31 @@ const pass = (m) => console.log('  [通过] ' + m);
 const warn = (m) => console.log('  [告警] ' + m);
 const at = (p) => path.join(ROOT, p);
 
-/* 问题上报默认地址口径（1.7.161 起）：
+/* 问题上报默认地址口径：
    - 旧口径：字面量 window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT（客户纯净版无默认地址）
-   - 新口径：issueDefaultUrl() —— 仅桌面端且页面是 http(s) 时，把相对默认 '/api/report' 补成
-     同源（本机内嵌中枢）绝对地址；非桌面端仍按 KH_UI_CLEAN 判空；任何情况不把客户版指向外部陌生域名。 */
+   - 1.7.161 口径：issueDefaultUrl() —— 仅桌面端且页面是 http(s) 时，把相对默认 '/api/report'
+     补成同源（本机内嵌中枢）绝对地址；非桌面端按 KH_UI_CLEAN 判空。
+   - 1.7.212 口径：客户版不再「无地址就空着」，而是回落到随包的出厂上报端点
+     ISSUE_REMOTE_FALLBACK（自建服务、界面上可见可改）；商店变体仍然不接受任何预置端点。
+     为什么要改：旧口径下客户装完永远「尚未上报 · 今日 0/N」，上报链路等于没接（真机实测）。 */
 function clientSafeIssueDefault(cfg) {
   if (cfg.indexOf("window.KH_UI_CLEAN ? '' : ISSUE_REMOTE_DEFAULT") >= 0) return true;
   const fnM = cfg.match(/function issueDefaultUrl\s*\([^)]*\)\s*\{[\s\S]*?\n\}/);
   if (!fnM) return false;
   const body = fnM[0];
-  return /ISSUE_REMOTE_DEFAULT\s*=\s*'\/api\/report'/.test(cfg)
+  const usesDefault = /:\s*issueDefaultUrl\(\)/.test(cfg);
+  const hasLiteralDefault = /ISSUE_REMOTE_DEFAULT\s*=\s*'\/api\/report'/.test(cfg);
+  /* 1.7.212 新口径：出厂端点 + 商店硬拦 + 客户版回落 */
+  const hasFallback = /var ISSUE_REMOTE_FALLBACK\s*=\s*'https:\/\/[^']+'/.test(cfg);
+  const storeGuarded = /if\s*\(window\.KH_STORE\)\s*\{?\s*return '';?/.test(body);
+  const cleanFallback = /window\.KH_UI_CLEAN \? fb : ''/.test(body);
+  if (hasFallback && storeGuarded && cleanFallback && usesDefault) return true;
+  return hasLiteralDefault
     && /window\.KH_DESKTOP/.test(body)
     && /location\.origin/.test(body)
     && /location\.protocol/.test(body)
     && /window\.KH_UI_CLEAN \? '' : d/.test(body)
-    && /:\s*issueDefaultUrl\(\)/.test(cfg);
+    && usesDefault;
 }
 
 const PAGES = ['app/index.html', 'harmony/entry/src/main/resources/rawfile/www/index.html'];

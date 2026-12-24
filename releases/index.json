@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-24T13:05:37.622Z",
+  "generatedAt": "2026-12-24T15:13:47.600Z",
   "latest": {
     "versionName": "1.7.212",
     "versionCode": 1000328
   },
   "versions": [
     {
-      "versionName": "1.7.211",
-      "versionCode": 1000327,
+      "versionName": "1.7.212",
+      "versionCode": 1000328,
       "publishedAt": "2026-12-24T13:00:39.663Z",
       "features": {
         "versionName": "1.7.211",
@@ -57,21 +57,37 @@
         ]
       },
       "channel": "client",
-      "dir": "releases/v1.7.211",
+      "dir": "releases/v1.7.212",
       "artifacts": {
         "desktop": {
-          "path": "releases/v1.7.211/鸿汇影桌面版 Setup 1.7.211.exe",
-          "size": 175720894,
-          "sha256": "9758bfcadac13168f1fe5d5915d0dc77ef11a69221c82efe43d77d334f7eede0"
+          "path": "releases/v1.7.212/鸿汇影桌面版 Setup 1.7.212.exe",
+          "size": 175722513,
+          "sha256": "4c62cfc0b4b5620eea2a7dfe6a2b86d96e77ec74909da18756348f6dd5674197"
         },
         "hap": {
-          "path": "releases/v1.7.211/HongHubMovie.hap",
-          "size": 9939929,
-          "sha256": "f981fa2cda6d6d89bf78460bf2a8521be5e48d16989b0754d9ed12d78b0f0d51"
+          "path": "releases/v1.7.212/HongHubMovie.hap",
+          "size": 9939502,
+          "sha256": "4c67cbf3d0d34cb7c2085faccc907ee424cad9b46eae5aeb20404b833487c33f"
         }
       },
-      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.211.exe",
+      "downloadUrl": "/download/archive/%E9%B8%BF%E6%B1%87%E5%BD%B1%E6%A1%8C%E9%9D%A2%E7%89%88%20Setup%201.7.212.exe",
       "hapUrl": "/download/archive/HongHubMovie.hap",
+      "rollbackUrl": "/api/update/rollback?version=1.7.212"
+    },
+    {
+      "versionName": "1.7.211",
+      "versionCode": null,
+      "dir": "dist/_archive_public_versions/v1.7.211",
+      "historical": true,
+      "artifacts": {
+        "desktop": {
+          "path": "dist/_archive_public_versions/v1.7.211/desktop-setup.exe",
+          "size": 175722513,
+          "sha256": "4c62cfc0b4b5620eea2a7dfe6a2b86d96e77ec74909da18756348f6dd5674197"
+        },
+        "hap": null
+      },
+      "downloadUrl": "/download/archive/v1.7.211/desktop-setup.exe",
       "rollbackUrl": "/api/update/rollback?version=1.7.211"
     },
     {
